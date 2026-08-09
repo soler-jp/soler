@@ -466,7 +466,7 @@ class RecurringIncomeRealizationServiceTest extends TestCase
     }
 
     #[Test]
-    public function aスポーツクラブの1月分予定売上は非課税年度では税抜と消費税入力で実現できない(): void
+    public function aスポーツクラブの1月分予定売上は非課税年度でも税抜と消費税入力で実現できる(): void
     {
         $user = User::factory()->create();
         $unit = $user->createBusinessUnitWithDefaults(['name' => '月次委託収入非課税年度テスト']);
@@ -500,24 +500,30 @@ class RecurringIncomeRealizationServiceTest extends TestCase
 
         $plannedTransaction = $unit->generatePlannedTransactionsForPlan($plan, $fiscalYear, $user)->firstOrFail();
 
-        try {
-            app(RecurringIncomeRealizationService::class)->realize(
-                $plannedTransaction,
-                [
-                    'input_mode' => 'net_tax',
-                    'net_amount' => 100000,
-                    'tax_amount' => 0,
-                    'withholding_tax_amount' => 10210,
-                    'receipt_date' => '2025-01-25',
-                    'receipt_sub_account_id' => $depositSubAccount->id,
-                ],
-                $user,
-            );
+        $realizedTransaction = app(RecurringIncomeRealizationService::class)->realize(
+            $plannedTransaction,
+            [
+                'input_mode' => 'net_tax',
+                'net_amount' => 100000,
+                'tax_amount' => 0,
+                'withholding_tax_amount' => 10210,
+                'receipt_date' => '2025-01-25',
+                'receipt_sub_account_id' => $depositSubAccount->id,
+            ],
+            $user,
+        )->firstOrFail()->fresh('journalEntries');
 
-            $this->fail('ValidationException が発生する想定です。');
-        } catch (ValidationException $exception) {
-            $this->assertArrayHasKey('input_mode', $exception->errors());
-        }
+        $debitEntries = $realizedTransaction->journalEntries
+            ->where('type', JournalEntry::TYPE_DEBIT)
+            ->values();
+        $creditEntry = $realizedTransaction->journalEntries->firstWhere('type', JournalEntry::TYPE_CREDIT);
+
+        $this->assertFalse($realizedTransaction->is_planned);
+        $this->assertSame(89790, $debitEntries[0]->net_amount);
+        $this->assertSame(10210, $debitEntries[1]->net_amount);
+        $this->assertSame(100000, $creditEntry?->net_amount);
+        $this->assertSame(0, $creditEntry?->tax_amount);
+        $this->assertSame(JournalEntry::TAX_TYPE_OUT_OF_SCOPE, $creditEntry?->tax_type);
     }
 
     #[Test]

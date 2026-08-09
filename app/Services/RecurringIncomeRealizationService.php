@@ -73,11 +73,10 @@ class RecurringIncomeRealizationService
         $validator->sometimes('tax_amount', ['required', 'integer', 'min:0'], fn ($payload): bool => $payload->input_mode === 'net_tax');
         $validator->sometimes('tax_option', ['required', 'in:8,10'], fn ($payload): bool => $isTaxableFiscalYear && ($payload->input_mode ?? 'gross') === 'gross');
         $validator->sometimes('tax_option', ['prohibited'], fn ($payload): bool => ($payload->input_mode ?? 'gross') === 'net_tax');
-        $validator->sometimes('input_mode', ['in:gross'], fn (): bool => ! $isTaxableFiscalYear);
 
         $validated = $validator->validate();
 
-        if (($validated['input_mode'] ?? 'gross') === 'net_tax' && $isTaxableFiscalYear) {
+        if (($validated['input_mode'] ?? 'gross') === 'net_tax') {
             $detectedTaxOption = self::detectTaxOptionFromNetTax(
                 (int) ($validated['net_amount'] ?? 0),
                 (int) ($validated['tax_amount'] ?? 0),
