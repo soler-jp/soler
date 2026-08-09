@@ -195,7 +195,7 @@ class TransactionRegistrar
                 'sub_account_id' => $overrides['debit_sub_account_id'] ?? $primaryDebitEntry->sub_account_id,
                 'type' => JournalEntry::TYPE_DEBIT,
                 'gross_amount' => $plan->is_withholding
-                    ? $grossAmount - (int) $plan->withholding_tax_amount
+                    ? $grossAmount - (int) ($overrides['withholding_tax_amount'] ?? $plan->withholding_tax_amount)
                     : $grossAmount,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
@@ -205,7 +205,7 @@ class TransactionRegistrar
             $entries[] = [
                 'sub_account_id' => $plan->withholding_sub_account_id,
                 'type' => JournalEntry::TYPE_DEBIT,
-                'gross_amount' => (int) $plan->withholding_tax_amount,
+                'gross_amount' => (int) ($overrides['withholding_tax_amount'] ?? $plan->withholding_tax_amount),
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ];
         }

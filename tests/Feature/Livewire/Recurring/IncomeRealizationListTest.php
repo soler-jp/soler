@@ -236,6 +236,39 @@ class IncomeRealizationListTest extends TestCase
         $this->assertSame('2025-01-31', $realizedTransaction->date?->toDateString());
     }
 
+    #[Test]
+    public function 税抜と消費税入力で源泉徴収額を上書きして実現できる(): void
+    {
+        [$user, $plannedTransaction, $depositSubAccount] = $this->createMonthlyIncomePlannedTransaction('2025-01-25');
+
+        $this->actingAs($user);
+
+        Livewire::test(IncomeRealizationList::class)
+            ->set('inputMode', 'net_tax')
+            ->set("inputs.{$plannedTransaction->id}.net_amount", 9090)
+            ->set("inputs.{$plannedTransaction->id}.tax_amount", 910)
+            ->set("inputs.{$plannedTransaction->id}.withholding_tax_amount", 400)
+            ->set("inputs.{$plannedTransaction->id}.receipt_date", '2025-01-31')
+            ->set("inputs.{$plannedTransaction->id}.receipt_sub_account_id", $depositSubAccount->id)
+            ->call('realize', $plannedTransaction->id)
+            ->assertSee('定期収入を登録しました。');
+
+        $realizedTransaction = Transaction::query()
+            ->with('journalEntries')
+            ->findOrFail($plannedTransaction->id);
+
+        $debitEntries = $realizedTransaction->journalEntries
+            ->where('type', JournalEntry::TYPE_DEBIT)
+            ->values();
+        $creditEntry = $realizedTransaction->journalEntries->firstWhere('type', JournalEntry::TYPE_CREDIT);
+
+        $this->assertFalse($realizedTransaction->is_planned);
+        $this->assertSame(9600, $debitEntries[0]->net_amount);
+        $this->assertSame(400, $debitEntries[1]->net_amount);
+        $this->assertSame(9090, $creditEntry?->net_amount);
+        $this->assertSame(910, $creditEntry?->tax_amount);
+    }
+
     /**
      * @return array{0: User, 1: Transaction, 2: SubAccount}
      */

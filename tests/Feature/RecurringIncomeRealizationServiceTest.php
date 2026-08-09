@@ -88,6 +88,34 @@ class RecurringIncomeRealizationServiceTest extends TestCase
     }
 
     #[Test]
+    public function aスポーツクラブの1月分予定売上は同月受取で源泉徴収税額を上書きして実現できる(): void
+    {
+        [$user, $plannedTransaction, $depositSubAccount, , $withholdingSubAccount] = $this->createMonthlyIncomePlannedTransactionFixture();
+
+        $realizedTransaction = app(RecurringIncomeRealizationService::class)->realize(
+            $plannedTransaction,
+            [
+                'amount' => 110000,
+                'withholding_tax_amount' => 10000,
+                'receipt_date' => '2025-01-25',
+                'receipt_sub_account_id' => $depositSubAccount->id,
+                'tax_option' => '10',
+            ],
+            $user,
+        )->firstOrFail()->fresh('journalEntries');
+
+        $debitEntries = $realizedTransaction->journalEntries
+            ->where('type', JournalEntry::TYPE_DEBIT)
+            ->values();
+
+        $this->assertCount(2, $debitEntries);
+        $this->assertSame(100000, $debitEntries[0]->net_amount);
+        $this->assertSame($depositSubAccount->id, $debitEntries[0]->sub_account_id);
+        $this->assertSame(10000, $debitEntries[1]->net_amount);
+        $this->assertSame($withholdingSubAccount->id, $debitEntries[1]->sub_account_id);
+    }
+
+    #[Test]
     public function aスポーツクラブの1月分予定売上は実現時に消費税率を8パーセントへ変更できる(): void
     {
         $user = User::factory()->create();
@@ -1069,6 +1097,68 @@ class RecurringIncomeRealizationServiceTest extends TestCase
         $this->assertSame(240000, $creditEntry?->net_amount);
         $this->assertSame(24000, $creditEntry?->tax_amount);
         $this->assertSame($salesSubAccount->id, $creditEntry?->sub_account_id);
+    }
+
+    #[Test]
+    public function 年払いの源泉徴収付き収入は実現時に源泉徴収税額を上書きできる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '年払い源泉徴収上書きテスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+        $fiscalYear->forceFill(['is_taxable' => true])->save();
+
+        $counterparty = Counterparty::factory()->create([
+            'business_unit_id' => $unit->id,
+            'name' => 'B株式会社',
+        ]);
+
+        $depositSubAccount = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+        $salesSubAccount = $unit->getSubAccountByName('売上高', '売上高');
+        $withholdingSubAccount = $unit->getSubAccountByName('事業主貸', RecurringTransactionPlan::WITHHOLDING_SUB_ACCOUNT_NAME);
+
+        $plan = $unit->createRecurringTransactionPlan([
+            'name' => 'HP保守費用',
+            'interval' => 'yearly',
+            'month_of_year' => 4,
+            'day_of_month' => 30,
+            'type' => RecurringTransactionPlan::TYPE_INCOME,
+            'counterparty_id' => $counterparty->id,
+            'is_withholding' => true,
+            'debit_sub_account_id' => $depositSubAccount->id,
+            'credit_sub_account_id' => $salesSubAccount->id,
+            'amount' => 240000,
+            'tax_amount' => 24000,
+            'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_SALES_10,
+            'withholding_tax_amount' => 24000,
+            'withholding_sub_account_id' => $withholdingSubAccount->id,
+        ], $user);
+
+        $plannedTransaction = $unit->generatePlannedTransactionsForPlan($plan, $fiscalYear, $user)->firstOrFail();
+
+        $realizedTransaction = app(RecurringIncomeRealizationService::class)->realize(
+            $plannedTransaction,
+            [
+                'amount' => 264000,
+                'withholding_tax_amount' => 22000,
+                'receipt_date' => '2025-05-31',
+                'receipt_sub_account_id' => $depositSubAccount->id,
+                'tax_option' => '10',
+            ],
+            $user,
+        )->firstOrFail()->fresh('journalEntries');
+
+        $debitEntries = $realizedTransaction->journalEntries
+            ->where('type', JournalEntry::TYPE_DEBIT)
+            ->values();
+        $creditEntry = $realizedTransaction->journalEntries->firstWhere('type', JournalEntry::TYPE_CREDIT);
+
+        $this->assertCount(2, $debitEntries);
+        $this->assertSame(242000, $debitEntries[0]->net_amount);
+        $this->assertSame($depositSubAccount->id, $debitEntries[0]->sub_account_id);
+        $this->assertSame(22000, $debitEntries[1]->net_amount);
+        $this->assertSame($withholdingSubAccount->id, $debitEntries[1]->sub_account_id);
+        $this->assertSame(240000, $creditEntry?->net_amount);
+        $this->assertSame(24000, $creditEntry?->tax_amount);
     }
 
     /**

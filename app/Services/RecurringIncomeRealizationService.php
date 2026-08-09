@@ -113,13 +113,6 @@ class RecurringIncomeRealizationService
         }
 
         $withholdingTaxAmount = (int) ($validated['withholding_tax_amount'] ?? 0);
-        $expectedWithholdingTaxAmount = (int) ($plan->withholding_tax_amount ?? 0);
-
-        if ($withholdingTaxAmount !== $expectedWithholdingTaxAmount) {
-            throw ValidationException::withMessages([
-                'withholding_tax_amount' => ['現時点では、源泉徴収税額は予定どおりの金額でのみ実現できます。'],
-            ]);
-        }
 
         $taxType = $this->resolveTaxType($plan, $validated['tax_option'] ?? null);
         $grossAmount = $this->resolveGrossAmount($validated);
@@ -129,6 +122,7 @@ class RecurringIncomeRealizationService
             $confirmed = $plan->confirmTransaction($plannedTransaction->id, [
                 'date' => $receiptDate->toDateString(),
                 'amount' => $grossAmount,
+                'withholding_tax_amount' => $withholdingTaxAmount,
                 'debit_sub_account_id' => (int) $validated['receipt_sub_account_id'],
                 'tax_type' => $taxType,
                 ...$creditEntryOverrides,
@@ -159,6 +153,7 @@ class RecurringIncomeRealizationService
         $confirmed = $plan->confirmTransaction($plannedTransaction->id, [
             'date' => $receiptDate->toDateString(),
             'amount' => $grossAmount,
+            'withholding_tax_amount' => $withholdingTaxAmount,
             'debit_sub_account_id' => (int) $validated['receipt_sub_account_id'],
             'tax_type' => $taxType,
             ...$creditEntryOverrides,

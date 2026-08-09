@@ -395,6 +395,10 @@ class RecurringTransactionPlan extends Model implements ResolvesBusinessUnit
             $overrides['credit_tax_amount'] = (int) $attributes['credit_tax_amount'];
         }
 
+        if (array_key_exists('withholding_tax_amount', $attributes) && $attributes['withholding_tax_amount'] !== null) {
+            $overrides['withholding_tax_amount'] = (int) $attributes['withholding_tax_amount'];
+        }
+
         if ($this->type === self::TYPE_EXPENSE) {
             $debitEntry = $transaction->journalEntries->first(function ($entry): bool {
                 return $entry->type === JournalEntry::TYPE_DEBIT && $entry->business_ratio !== null;
@@ -426,7 +430,9 @@ class RecurringTransactionPlan extends Model implements ResolvesBusinessUnit
                 ]);
             }
 
-            if ($this->is_withholding && (int) $overrides['amount'] <= (int) $this->withholding_tax_amount) {
+            $withholdingTaxAmount = (int) ($overrides['withholding_tax_amount'] ?? $this->withholding_tax_amount);
+
+            if ($this->is_withholding && (int) $overrides['amount'] <= $withholdingTaxAmount) {
                 throw ValidationException::withMessages([
                     'amount' => ['源泉徴収税額より大きい税込金額を指定してください。'],
                 ]);
