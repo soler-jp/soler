@@ -27,6 +27,7 @@
             'header' => __('navigation.section_other'),
             'items' => [
                 ['label' => __('navigation.fixed_assets'), 'route' => 'fixed-assets.index'],
+                ['label' => __('navigation.counterparties'), 'route' => 'counterparties.index'],
                 ['label' => __('navigation.blue_return_pdf'), 'route' => 'blue-return-statement.pdf.show'],
                 ['label' => __('navigation.audit_logs'), 'route' => 'audit-logs.index'],
             ],

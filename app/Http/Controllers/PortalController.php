@@ -110,6 +110,25 @@ class PortalController extends Controller
         return view('fixed-assets.index');
     }
 
+    public function counterparties(Request $request)
+    {
+        $user = $request->user();
+
+        $unit = $user->selectedBusinessUnit;
+
+        if ($unit === null) {
+            return redirect()->route('initialize');
+        }
+
+        abort_unless($unit->canAccess($user), 403);
+
+        if (! $unit->currentFiscalYear) {
+            return redirect()->route('initialize');
+        }
+
+        return view('counterparties.index');
+    }
+
     public function transactionIndex(Request $request, string $kind)
     {
         $user = $request->user();

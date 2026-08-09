@@ -17,6 +17,7 @@ return [
 
     'section_other' => 'その他',
     'fixed_assets' => '固定資産',
+    'counterparties' => '取引相手',
     'blue_return_pdf' => '青色申告決算書PDF',
 
     'section_settings' => 'Settings',
