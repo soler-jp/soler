@@ -30,7 +30,7 @@ class RecurringIncomeRealizationService
     ): Collection {
         $this->authorizeBusinessUnitAccess($plannedTransaction, $actor, 'この予定取引を実現する権限がありません。');
 
-        $plannedTransaction->loadMissing('recurringTransactionPlan.businessUnit', 'journalEntries');
+        $plannedTransaction->loadMissing('fiscalYear', 'recurringTransactionPlan.businessUnit', 'journalEntries');
 
         if (! $plannedTransaction->is_planned) {
             throw ValidationException::withMessages([
@@ -74,20 +74,15 @@ class RecurringIncomeRealizationService
 
         $validated = $validator->validate();
 
-        if (($validated['input_mode'] ?? 'gross') === 'net_tax') {
-            $detectedTaxOption = self::detectTaxOptionFromNetTax(
-                (int) ($validated['net_amount'] ?? 0),
-                (int) ($validated['tax_amount'] ?? 0),
-            );
+        $fiscalYear = $plannedTransaction->fiscalYear;
 
-            if ($detectedTaxOption === null) {
-                throw ValidationException::withMessages([
-                    'tax_amount' => [__('recurring_income_realizations.validation.net_tax_invalid_rate')],
-                ]);
-            }
-
-            $validated['tax_option'] = $detectedTaxOption;
+        if ($fiscalYear === null) {
+            throw ValidationException::withMessages([
+                'transaction' => ['予定取引の会計年度が見つかりません。'],
+            ]);
         }
+
+        $validated = $this->normalizeValidatedInput($validated, $fiscalYear->is_taxable);
 
         $receiptDate = Carbon::parse($validated['receipt_date']);
         $plannedDate = $plannedTransaction->date?->copy();
@@ -109,29 +104,22 @@ class RecurringIncomeRealizationService
             }
         }
 
-        $withholdingTaxAmount = (int) ($validated['withholding_tax_amount'] ?? 0);
-
-        $taxType = $this->resolveTaxType($plan, $validated['tax_option'] ?? null);
-        $grossAmount = $this->resolveGrossAmount($validated);
-        $creditEntryOverrides = $this->creditEntryOverrides($validated);
+        $realizationData = $this->buildRealizationData(
+            $plannedTransaction,
+            $plan,
+            $validated,
+            $receiptDate,
+        );
 
         if ($plan->interval === 'yearly') {
-            $confirmed = $plan->confirmTransaction($plannedTransaction->id, [
-                'date' => $receiptDate->toDateString(),
-                'amount' => $grossAmount,
-                'withholding_tax_amount' => $withholdingTaxAmount,
-                'debit_sub_account_id' => (int) $validated['receipt_sub_account_id'],
-                'tax_type' => $taxType,
-                ...$creditEntryOverrides,
-            ], $actor);
-
-            if ($confirmed === null) {
-                throw ValidationException::withMessages([
-                    'transaction' => ['予定取引を実現できませんでした。'],
-                ]);
-            }
-
-            return collect([$confirmed]);
+            return collect([
+                $this->confirmPlannedTransaction(
+                    $plannedTransaction,
+                    $actor,
+                    $realizationData['transaction'],
+                    $realizationData['journal_entries'],
+                ),
+            ]);
         }
 
         if (
@@ -141,41 +129,33 @@ class RecurringIncomeRealizationService
             return $this->realizeWithAccountsReceivable(
                 $plannedTransaction,
                 $plan,
-                $validated,
+                $realizationData,
                 $receiptDate,
                 $actor,
             );
         }
 
-        $confirmed = $plan->confirmTransaction($plannedTransaction->id, [
-            'date' => $receiptDate->toDateString(),
-            'amount' => $grossAmount,
-            'withholding_tax_amount' => $withholdingTaxAmount,
-            'debit_sub_account_id' => (int) $validated['receipt_sub_account_id'],
-            'tax_type' => $taxType,
-            ...$creditEntryOverrides,
-        ], $actor);
-
-        if ($confirmed === null) {
-            throw ValidationException::withMessages([
-                'transaction' => ['予定取引を実現できませんでした。'],
-            ]);
-        }
-
-        return collect([$confirmed]);
+        return collect([
+            $this->confirmPlannedTransaction(
+                $plannedTransaction,
+                $actor,
+                $realizationData['transaction'],
+                $realizationData['journal_entries'],
+            ),
+        ]);
     }
 
     private function realizeWithAccountsReceivable(
         Transaction $plannedTransaction,
         RecurringTransactionPlan $plan,
-        array $validated,
+        array $realizationData,
         Carbon $receiptDate,
         User $actor,
     ): Collection {
         return DB::transaction(function () use (
             $plannedTransaction,
             $plan,
-            $validated,
+            $realizationData,
             $receiptDate,
             $actor,
         ): Collection {
@@ -187,31 +167,35 @@ class RecurringIncomeRealizationService
                 ]);
             }
 
-            $plannedGrossAmount = $this->resolveGrossAmount($validated);
-            $withholdingTaxAmount = (int) ($validated['withholding_tax_amount'] ?? 0);
-            $taxType = $this->resolveTaxType($plan, $validated['tax_option'] ?? null);
             $creditEntry = [
                 'sub_account_id' => $plan->credit_sub_account_id,
                 'type' => 'credit',
-                'tax_type' => $taxType,
             ];
 
-            if (($validated['input_mode'] ?? 'gross') === 'net_tax') {
-                $creditEntry['net_amount'] = (int) $validated['net_amount'];
-                $creditEntry['tax_amount'] = (int) $validated['tax_amount'];
+            if (($realizationData['credit_input_mode'] ?? 'gross') === 'net_tax') {
+                $creditEntry['net_amount'] = $realizationData['credit_net_amount'];
+                $creditEntry['tax_amount'] = $realizationData['credit_tax_amount'];
             } else {
-                $creditEntry['gross_amount'] = $plannedGrossAmount;
+                $creditEntry['gross_amount'] = $realizationData['gross_amount'];
+            }
+
+            if (array_key_exists('credit_tax_type', $realizationData) && $realizationData['credit_tax_type'] !== null) {
+                $creditEntry['tax_type'] = $realizationData['credit_tax_type'];
             }
 
             $confirmedSalesTransaction = $this->plannedTransactionConfirmer->confirm(
                 $plannedTransaction,
                 $actor,
-                $this->transactionRegistrar->buildPlannedTransactionData($plannedTransaction),
+                $this->buildTransactionOverrides(
+                    $plannedTransaction,
+                    $plannedTransaction->date ?? $receiptDate,
+                    $realizationData['gross_amount'],
+                ),
                 [
                     [
                         'sub_account_id' => $accountsReceivableSubAccount->id,
                         'type' => 'debit',
-                        'gross_amount' => $plannedGrossAmount,
+                        'gross_amount' => $realizationData['gross_amount'],
                         'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
                     ],
                     $creditEntry,
@@ -220,18 +204,18 @@ class RecurringIncomeRealizationService
 
             $settlementEntries = [
                 [
-                    'sub_account_id' => (int) $validated['receipt_sub_account_id'],
+                    'sub_account_id' => $realizationData['receipt_sub_account_id'],
                     'type' => 'debit',
-                    'gross_amount' => $plannedGrossAmount - $withholdingTaxAmount,
+                    'gross_amount' => $realizationData['gross_amount'] - $realizationData['withholding_tax_amount'],
                     'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
                 ],
             ];
 
-            if ($withholdingTaxAmount > 0) {
+            if ($realizationData['withholding_tax_amount'] > 0) {
                 $settlementEntries[] = [
                     'sub_account_id' => $plan->withholding_sub_account_id,
                     'type' => 'debit',
-                    'gross_amount' => $withholdingTaxAmount,
+                    'gross_amount' => $realizationData['withholding_tax_amount'],
                     'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
                 ];
             }
@@ -239,7 +223,7 @@ class RecurringIncomeRealizationService
             $settlementEntries[] = [
                 'sub_account_id' => $accountsReceivableSubAccount->id,
                 'type' => 'credit',
-                'gross_amount' => $plannedGrossAmount,
+                'gross_amount' => $realizationData['gross_amount'],
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ];
 
@@ -264,41 +248,309 @@ class RecurringIncomeRealizationService
         }, attempts: 5);
     }
 
-    private function resolveTaxType(RecurringTransactionPlan $plan, ?string $taxOption): string
+    private function normalizeValidatedInput(array $validated, bool $isTaxableFiscalYear): array
     {
-        if ($taxOption === '8') {
-            return JournalEntry::TAX_TYPE_TAXABLE_SALES_8;
+        if (($validated['input_mode'] ?? 'gross') !== 'net_tax') {
+            return $validated;
         }
 
-        if ($taxOption === '10') {
-            return JournalEntry::TAX_TYPE_TAXABLE_SALES_10;
+        if (! $isTaxableFiscalYear) {
+            throw ValidationException::withMessages([
+                'input_mode' => ['免税年度では税込金額で入力してください。'],
+            ]);
         }
 
-        return $plan->defaultTaxType();
-    }
+        $detectedTaxOption = self::detectTaxOptionFromNetTax(
+            (int) ($validated['net_amount'] ?? 0),
+            (int) ($validated['tax_amount'] ?? 0),
+        );
 
-    private function resolveGrossAmount(array $validated): int
-    {
-        if (($validated['input_mode'] ?? 'gross') === 'net_tax') {
-            return (int) $validated['net_amount'] + (int) $validated['tax_amount'];
+        if ($detectedTaxOption === null) {
+            throw ValidationException::withMessages([
+                'tax_amount' => [__('recurring_income_realizations.validation.net_tax_invalid_rate')],
+            ]);
         }
 
-        return (int) $validated['amount'];
+        $validated['tax_option'] = $detectedTaxOption;
+
+        return $validated;
     }
 
     /**
-     * @return array<string, int>
+     * @return array{
+     *     transaction: array<string, int|string|null>,
+     *     journal_entries: array<int, array<string, int|string|null>>,
+     *     gross_amount: int,
+     *     withholding_tax_amount: int,
+     *     receipt_sub_account_id: int,
+     *     credit_input_mode: 'gross'|'net_tax',
+     *     credit_tax_type?: string|null,
+     *     credit_net_amount?: int,
+     *     credit_tax_amount?: int
+     * }
      */
-    private function creditEntryOverrides(array $validated): array
-    {
-        if (($validated['input_mode'] ?? 'gross') !== 'net_tax') {
-            return [];
+    private function buildRealizationData(
+        Transaction $plannedTransaction,
+        RecurringTransactionPlan $plan,
+        array $validated,
+        Carbon $receiptDate,
+    ): array {
+        if ($plannedTransaction->fiscalYear?->is_taxable !== true) {
+            return $this->buildExemptGrossRealizationData($plannedTransaction, $plan, $validated, $receiptDate);
         }
 
+        if (($validated['input_mode'] ?? 'gross') === 'net_tax') {
+            return $this->buildTaxableNetTaxRealizationData($plannedTransaction, $plan, $validated, $receiptDate);
+        }
+
+        return $this->buildTaxableGrossRealizationData($plannedTransaction, $plan, $validated, $receiptDate);
+    }
+
+    /**
+     * @return array{
+     *     transaction: array<string, int|string|null>,
+     *     journal_entries: array<int, array<string, int|string|null>>,
+     *     gross_amount: int,
+     *     withholding_tax_amount: int,
+     *     receipt_sub_account_id: int,
+     *     credit_input_mode: 'gross',
+     *     credit_tax_type?: string|null
+     * }
+     */
+    private function buildExemptGrossRealizationData(
+        Transaction $plannedTransaction,
+        RecurringTransactionPlan $plan,
+        array $validated,
+        Carbon $receiptDate,
+    ): array {
+        $grossAmount = (int) $validated['amount'];
+        $withholdingTaxAmount = (int) ($validated['withholding_tax_amount'] ?? 0);
+        $receiptSubAccountId = (int) $validated['receipt_sub_account_id'];
+
         return [
-            'credit_net_amount' => (int) $validated['net_amount'],
-            'credit_tax_amount' => (int) $validated['tax_amount'],
+            'transaction' => $this->buildTransactionOverrides($plannedTransaction, $receiptDate, $grossAmount),
+            'journal_entries' => $this->buildGrossJournalEntries(
+                $plan,
+                $receiptSubAccountId,
+                $grossAmount,
+                $withholdingTaxAmount,
+                null,
+            ),
+            'gross_amount' => $grossAmount,
+            'withholding_tax_amount' => $withholdingTaxAmount,
+            'receipt_sub_account_id' => $receiptSubAccountId,
+            'credit_input_mode' => 'gross',
+            'credit_tax_type' => null,
         ];
+    }
+
+    /**
+     * @return array{
+     *     transaction: array<string, int|string|null>,
+     *     journal_entries: array<int, array<string, int|string|null>>,
+     *     gross_amount: int,
+     *     withholding_tax_amount: int,
+     *     receipt_sub_account_id: int,
+     *     credit_input_mode: 'gross',
+     *     credit_tax_type: string
+     * }
+     */
+    private function buildTaxableGrossRealizationData(
+        Transaction $plannedTransaction,
+        RecurringTransactionPlan $plan,
+        array $validated,
+        Carbon $receiptDate,
+    ): array {
+        $grossAmount = (int) $validated['amount'];
+        $withholdingTaxAmount = (int) ($validated['withholding_tax_amount'] ?? 0);
+        $receiptSubAccountId = (int) $validated['receipt_sub_account_id'];
+        $taxType = $this->resolveTaxType((string) $validated['tax_option']);
+
+        return [
+            'transaction' => $this->buildTransactionOverrides($plannedTransaction, $receiptDate, $grossAmount),
+            'journal_entries' => $this->buildGrossJournalEntries(
+                $plan,
+                $receiptSubAccountId,
+                $grossAmount,
+                $withholdingTaxAmount,
+                $taxType,
+            ),
+            'gross_amount' => $grossAmount,
+            'withholding_tax_amount' => $withholdingTaxAmount,
+            'receipt_sub_account_id' => $receiptSubAccountId,
+            'credit_input_mode' => 'gross',
+            'credit_tax_type' => $taxType,
+        ];
+    }
+
+    /**
+     * @return array{
+     *     transaction: array<string, int|string|null>,
+     *     journal_entries: array<int, array<string, int|string|null>>,
+     *     gross_amount: int,
+     *     withholding_tax_amount: int,
+     *     receipt_sub_account_id: int,
+     *     credit_input_mode: 'net_tax',
+     *     credit_tax_type: string,
+     *     credit_net_amount: int,
+     *     credit_tax_amount: int
+     * }
+     */
+    private function buildTaxableNetTaxRealizationData(
+        Transaction $plannedTransaction,
+        RecurringTransactionPlan $plan,
+        array $validated,
+        Carbon $receiptDate,
+    ): array {
+        $netAmount = (int) $validated['net_amount'];
+        $taxAmount = (int) $validated['tax_amount'];
+        $grossAmount = $netAmount + $taxAmount;
+        $withholdingTaxAmount = (int) ($validated['withholding_tax_amount'] ?? 0);
+        $receiptSubAccountId = (int) $validated['receipt_sub_account_id'];
+        $taxType = $this->resolveTaxType((string) $validated['tax_option']);
+
+        return [
+            'transaction' => $this->buildTransactionOverrides($plannedTransaction, $receiptDate, $grossAmount),
+            'journal_entries' => $this->buildNetTaxJournalEntries(
+                $plan,
+                $receiptSubAccountId,
+                $netAmount,
+                $taxAmount,
+                $withholdingTaxAmount,
+                $taxType,
+            ),
+            'gross_amount' => $grossAmount,
+            'withholding_tax_amount' => $withholdingTaxAmount,
+            'receipt_sub_account_id' => $receiptSubAccountId,
+            'credit_input_mode' => 'net_tax',
+            'credit_tax_type' => $taxType,
+            'credit_net_amount' => $netAmount,
+            'credit_tax_amount' => $taxAmount,
+        ];
+    }
+
+    /**
+     * @return array<string, int|string|null>
+     */
+    private function buildTransactionOverrides(
+        Transaction $plannedTransaction,
+        Carbon $receiptDate,
+        int $grossAmount,
+    ): array {
+        return $this->transactionRegistrar->buildPlannedTransactionData($plannedTransaction, [
+            'date' => $receiptDate->toDateString(),
+            'amount' => $grossAmount,
+        ]);
+    }
+
+    /**
+     * @return array<int, array<string, int|string|null>>
+     */
+    private function buildGrossJournalEntries(
+        RecurringTransactionPlan $plan,
+        int $receiptSubAccountId,
+        int $grossAmount,
+        int $withholdingTaxAmount,
+        ?string $taxType,
+    ): array {
+        $entries = [
+            [
+                'sub_account_id' => $receiptSubAccountId,
+                'type' => JournalEntry::TYPE_DEBIT,
+                'gross_amount' => $plan->is_withholding
+                    ? $grossAmount - $withholdingTaxAmount
+                    : $grossAmount,
+                'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            ],
+        ];
+
+        if ($plan->is_withholding) {
+            $entries[] = [
+                'sub_account_id' => $plan->withholding_sub_account_id,
+                'type' => JournalEntry::TYPE_DEBIT,
+                'gross_amount' => $withholdingTaxAmount,
+                'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            ];
+        }
+
+        $creditEntry = [
+            'sub_account_id' => $plan->credit_sub_account_id,
+            'type' => JournalEntry::TYPE_CREDIT,
+            'gross_amount' => $grossAmount,
+        ];
+
+        if ($taxType !== null) {
+            $creditEntry['tax_type'] = $taxType;
+        }
+
+        $entries[] = $creditEntry;
+
+        return $entries;
+    }
+
+    /**
+     * @return array<int, array<string, int|string|null>>
+     */
+    private function buildNetTaxJournalEntries(
+        RecurringTransactionPlan $plan,
+        int $receiptSubAccountId,
+        int $netAmount,
+        int $taxAmount,
+        int $withholdingTaxAmount,
+        string $taxType,
+    ): array {
+        $grossAmount = $netAmount + $taxAmount;
+        $entries = [
+            [
+                'sub_account_id' => $receiptSubAccountId,
+                'type' => JournalEntry::TYPE_DEBIT,
+                'gross_amount' => $plan->is_withholding
+                    ? $grossAmount - $withholdingTaxAmount
+                    : $grossAmount,
+                'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            ],
+        ];
+
+        if ($plan->is_withholding) {
+            $entries[] = [
+                'sub_account_id' => $plan->withholding_sub_account_id,
+                'type' => JournalEntry::TYPE_DEBIT,
+                'gross_amount' => $withholdingTaxAmount,
+                'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            ];
+        }
+
+        $entries[] = [
+            'sub_account_id' => $plan->credit_sub_account_id,
+            'type' => JournalEntry::TYPE_CREDIT,
+            'net_amount' => $netAmount,
+            'tax_amount' => $taxAmount,
+            'tax_type' => $taxType,
+        ];
+
+        return $entries;
+    }
+
+    private function resolveTaxType(string $taxOption): string
+    {
+        return match ($taxOption) {
+            '8' => JournalEntry::TAX_TYPE_TAXABLE_SALES_8,
+            default => JournalEntry::TAX_TYPE_TAXABLE_SALES_10,
+        };
+    }
+
+    private function confirmPlannedTransaction(
+        Transaction $plannedTransaction,
+        User $actor,
+        array $transactionData,
+        array $journalEntries,
+    ): Transaction {
+        return $this->plannedTransactionConfirmer->confirm(
+            $plannedTransaction,
+            $actor,
+            $transactionData,
+            $journalEntries,
+        );
     }
 
     #[SkipActorGuard('純額+税額から税率オプションを推定する純粋関数。認可対象のリソースを引数に持たない。')]

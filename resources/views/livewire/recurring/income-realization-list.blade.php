@@ -3,22 +3,24 @@
         <x-ui.card-header>
             <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <span>{{ __('recurring_income_realizations.title') }}</span>
-                <div class="grid w-full max-w-sm grid-cols-2 gap-0 overflow-hidden rounded-control border border-line bg-surface-muted sm:w-auto">
-                    @foreach (['gross' => __('recurring_income_realizations.options.input_mode.gross_full'), 'net_tax' => __('recurring_income_realizations.options.input_mode.net_tax_full')] as $inputMode => $label)
-                        <button
-                            type="button"
-                            wire:click="$set('inputMode', '{{ $inputMode }}')"
-                            @class([
-                                'px-3 py-1.5 text-xs font-semibold transition',
-                                'bg-surface text-content shadow-card' => $inputMode === $this->inputMode,
-                                'bg-surface-muted text-content-muted hover:bg-surface hover:text-content' => $inputMode !== $this->inputMode,
-                                'border-l border-line' => $inputMode === 'net_tax',
-                            ])
-                        >
-                            {{ $label }}
-                        </button>
-                    @endforeach
-                </div>
+                @if ($supportsNetTaxInput)
+                    <div class="grid w-full max-w-sm grid-cols-2 gap-0 overflow-hidden rounded-control border border-line bg-surface-muted sm:w-auto">
+                        @foreach (['gross' => __('recurring_income_realizations.options.input_mode.gross_full'), 'net_tax' => __('recurring_income_realizations.options.input_mode.net_tax_full')] as $inputMode => $label)
+                            <button
+                                type="button"
+                                wire:click="$set('inputMode', '{{ $inputMode }}')"
+                                @class([
+                                    'px-3 py-1.5 text-xs font-semibold transition',
+                                    'bg-surface text-content shadow-card' => $inputMode === $this->inputMode,
+                                    'bg-surface-muted text-content-muted hover:bg-surface hover:text-content' => $inputMode !== $this->inputMode,
+                                    'border-l border-line' => $inputMode === 'net_tax',
+                                ])
+                            >
+                                {{ $label }}
+                            </button>
+                        @endforeach
+                    </div>
+                @endif
             </div>
         </x-ui.card-header>
 

@@ -119,6 +119,20 @@ class IncomeRealizationListTest extends TestCase
     }
 
     #[Test]
+    public function 非課税年度では税抜と消費税入力の切り替えを表示しない(): void
+    {
+        [$user] = $this->createMonthlyIncomePlannedTransaction('2025-01-25', isTaxable: false);
+
+        $this->actingAs($user);
+
+        Livewire::test(IncomeRealizationList::class)
+            ->assertSee('売上金額(税込)')
+            ->assertDontSee('税込価格で入力')
+            ->assertDontSee('税抜+消費税で入力')
+            ->assertSet('inputMode', 'gross');
+    }
+
+    #[Test]
     public function 税抜と消費税入力で税率を判定できない場合はエラーにする(): void
     {
         Carbon::setTestNow('2026-08-08 10:00:00');
@@ -191,6 +205,81 @@ class IncomeRealizationListTest extends TestCase
         } finally {
             Carbon::setTestNow();
         }
+    }
+
+    #[Test]
+    public function 非課税年度ではinput_modeをnet_taxにしてもgrossに戻る(): void
+    {
+        Carbon::setTestNow('2026-08-08 10:00:00');
+
+        try {
+            [$user, $plannedTransaction, $depositSubAccount] = $this->createMonthlyIncomePlannedTransaction('2026-07-25', isTaxable: false);
+
+            $this->actingAs($user);
+
+            Livewire::test(IncomeRealizationList::class)
+                ->set('inputMode', 'net_tax')
+                ->set("inputs.{$plannedTransaction->id}.net_amount", 9090)
+                ->set("inputs.{$plannedTransaction->id}.tax_amount", 3)
+                ->set("inputs.{$plannedTransaction->id}.withholding_tax_amount", 10210)
+                ->set("inputs.{$plannedTransaction->id}.receipt_date", '2026-08-25')
+                ->set("inputs.{$plannedTransaction->id}.receipt_sub_account_id", $depositSubAccount->id)
+                ->assertSet('inputMode', 'gross')
+                ->assertDontSee('入力した税抜金額と消費税額は、8%/10% のどちらの明細とも一致しません。');
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    #[Test]
+    public function 非課税年度ではinput_modeをnet_taxにしても実現時はgrossとして扱われる(): void
+    {
+        [$user, $plannedTransaction, $depositSubAccount] = $this->createMonthlyIncomePlannedTransaction('2025-01-25', isTaxable: false);
+
+        $this->actingAs($user);
+
+        Livewire::test(IncomeRealizationList::class)
+            ->set('inputMode', 'net_tax')
+            ->set("inputs.{$plannedTransaction->id}.net_amount", 100000)
+            ->set("inputs.{$plannedTransaction->id}.tax_amount", 10000)
+            ->set("inputs.{$plannedTransaction->id}.withholding_tax_amount", 10210)
+            ->set("inputs.{$plannedTransaction->id}.receipt_date", '2025-01-31')
+            ->set("inputs.{$plannedTransaction->id}.receipt_sub_account_id", $depositSubAccount->id)
+            ->call('realize', $plannedTransaction->id)
+            ->assertHasNoErrors()
+            ->assertSee('定期収入を登録しました。');
+
+        $realizedTransaction = Transaction::query()->findOrFail($plannedTransaction->id)->fresh();
+
+        $this->assertFalse($realizedTransaction->is_planned);
+        $this->assertSame('2025-01-31', $realizedTransaction->date?->toDateString());
+    }
+
+    #[Test]
+    public function 非課税年度の税込入力では税率未指定でもみなし10パーセントを補完して実現できる(): void
+    {
+        [$user, $plannedTransaction, $depositSubAccount] = $this->createMonthlyIncomePlannedTransaction('2025-01-25', isTaxable: false);
+
+        $this->actingAs($user);
+
+        Livewire::test(IncomeRealizationList::class)
+            ->set("inputs.{$plannedTransaction->id}.amount", 110000)
+            ->set("inputs.{$plannedTransaction->id}.tax_option", null)
+            ->set("inputs.{$plannedTransaction->id}.withholding_tax_amount", 10210)
+            ->set("inputs.{$plannedTransaction->id}.receipt_date", '2025-01-31')
+            ->set("inputs.{$plannedTransaction->id}.receipt_sub_account_id", $depositSubAccount->id)
+            ->call('realize', $plannedTransaction->id)
+            ->assertSee('定期収入を登録しました。');
+
+        $realizedTransaction = Transaction::query()
+            ->with('journalEntries')
+            ->findOrFail($plannedTransaction->id);
+
+        $creditEntry = $realizedTransaction->journalEntries->firstWhere('type', JournalEntry::TYPE_CREDIT);
+
+        $this->assertFalse($realizedTransaction->is_planned);
+        $this->assertSame(100000, $creditEntry?->net_amount);
+        $this->assertSame(10000, $creditEntry?->tax_amount);
     }
 
     #[Test]
@@ -272,14 +361,14 @@ class IncomeRealizationListTest extends TestCase
     /**
      * @return array{0: User, 1: Transaction, 2: SubAccount}
      */
-    private function createMonthlyIncomePlannedTransaction(string $plannedDate): array
+    private function createMonthlyIncomePlannedTransaction(string $plannedDate, bool $isTaxable = true): array
     {
         $plannedDateCarbon = Carbon::parse($plannedDate);
 
         $user = User::factory()->create();
         $unit = $user->createBusinessUnitWithDefaults(['name' => '定期収入UIテスト']);
         $fiscalYear = $unit->createFiscalYear((int) $plannedDateCarbon->year, $user);
-        $fiscalYear->forceFill(['is_taxable' => true])->save();
+        $fiscalYear->forceFill(['is_taxable' => $isTaxable])->save();
 
         $counterparty = Counterparty::factory()->create([
             'business_unit_id' => $unit->id,
@@ -300,8 +389,8 @@ class IncomeRealizationListTest extends TestCase
             'debit_sub_account_id' => $depositSubAccount->id,
             'credit_sub_account_id' => $salesSubAccount->id,
             'amount' => 100000,
-            'tax_amount' => 10000,
-            'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_SALES_10,
+            'tax_amount' => $isTaxable ? 10000 : 0,
+            'tax_type' => $isTaxable ? JournalEntry::TAX_TYPE_TAXABLE_SALES_10 : JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             'withholding_tax_amount' => 10210,
             'withholding_sub_account_id' => $withholdingSubAccount->id,
         ], $user);

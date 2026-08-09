@@ -521,7 +521,7 @@ class RecurringIncomeRealizationServiceTest extends TestCase
     }
 
     #[Test]
-    public function aスポーツクラブの1月分予定売上は非課税年度でも税抜と消費税入力で実現できる(): void
+    public function aスポーツクラブの1月分予定売上は非課税年度では税抜と消費税入力で実現できない(): void
     {
         $user = User::factory()->create();
         $unit = $user->createBusinessUnitWithDefaults(['name' => '月次委託収入非課税年度テスト']);
@@ -555,12 +555,66 @@ class RecurringIncomeRealizationServiceTest extends TestCase
 
         $plannedTransaction = $unit->generatePlannedTransactionsForPlan($plan, $fiscalYear, $user)->firstOrFail();
 
+        try {
+            app(RecurringIncomeRealizationService::class)->realize(
+                $plannedTransaction,
+                [
+                    'input_mode' => 'net_tax',
+                    'net_amount' => 100000,
+                    'tax_amount' => 10000,
+                    'withholding_tax_amount' => 10210,
+                    'receipt_date' => '2025-01-25',
+                    'receipt_sub_account_id' => $depositSubAccount->id,
+                ],
+                $user,
+            );
+
+            $this->fail('ValidationException が発生する想定です。');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('input_mode', $exception->errors());
+        }
+    }
+
+    #[Test]
+    public function aスポーツクラブの1月分予定売上は非課税年度では税込入力をみなし10パーセントで実現する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '月次委託収入非課税年度税込テスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+        $fiscalYear->forceFill(['is_taxable' => false])->save();
+
+        $counterparty = Counterparty::factory()->create([
+            'business_unit_id' => $unit->id,
+            'name' => 'Aスポーツクラブ',
+        ]);
+
+        $depositSubAccount = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+        $salesSubAccount = $unit->getSubAccountByName('売上高', '売上高');
+        $withholdingSubAccount = $unit->getSubAccountByName('事業主貸', RecurringTransactionPlan::WITHHOLDING_SUB_ACCOUNT_NAME);
+
+        $plan = $unit->createRecurringTransactionPlan([
+            'name' => 'インストラクター業務委託',
+            'interval' => 'monthly',
+            'day_of_month' => 25,
+            'type' => RecurringTransactionPlan::TYPE_INCOME,
+            'counterparty_id' => $counterparty->id,
+            'is_withholding' => true,
+            'debit_sub_account_id' => $depositSubAccount->id,
+            'credit_sub_account_id' => $salesSubAccount->id,
+            'amount' => 100000,
+            'tax_amount' => 0,
+            'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            'withholding_tax_amount' => 10210,
+            'withholding_sub_account_id' => $withholdingSubAccount->id,
+        ], $user);
+
+        $plannedTransaction = $unit->generatePlannedTransactionsForPlan($plan, $fiscalYear, $user)->firstOrFail();
+
         $realizedTransaction = app(RecurringIncomeRealizationService::class)->realize(
             $plannedTransaction,
             [
-                'input_mode' => 'net_tax',
-                'net_amount' => 100000,
-                'tax_amount' => 10000,
+                'amount' => 110000,
+                'tax_option' => '8',
                 'withholding_tax_amount' => 10210,
                 'receipt_date' => '2025-01-25',
                 'receipt_sub_account_id' => $depositSubAccount->id,
@@ -578,7 +632,7 @@ class RecurringIncomeRealizationServiceTest extends TestCase
         $this->assertSame(10210, $debitEntries[1]->net_amount);
         $this->assertSame(100000, $creditEntry?->net_amount);
         $this->assertSame(10000, $creditEntry?->tax_amount);
-        $this->assertSame(JournalEntry::TAX_TYPE_TAXABLE_SALES_10, $creditEntry?->tax_type);
+        $this->assertSame(JournalEntry::TAX_TYPE_DEEMED_TAXABLE_SALES_10, $creditEntry?->tax_type);
     }
 
     #[Test]

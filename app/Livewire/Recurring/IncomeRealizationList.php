@@ -83,41 +83,10 @@ class IncomeRealizationList extends Component
 
         $actor = $this->currentUser();
         $unit = $actor->selectedBusinessUnitOrFail();
-        $data = $this->normalizeInputNumbers($this->inputs[$transactionId] ?? []);
-        $data['input_mode'] = $this->inputMode;
+        $validated = $this->validateRealizationInput($transactionId, $actor);
 
-        $validator = validator($data, [
-            'input_mode' => ['required', 'in:gross,net_tax'],
-            'amount' => ['nullable', 'integer', 'min:1'],
-            'net_amount' => ['nullable', 'integer', 'min:1'],
-            'tax_amount' => ['nullable', 'integer', 'min:0'],
-            'withholding_tax_amount' => ['nullable', 'integer', 'min:0'],
-            'receipt_date' => ['required', 'date'],
-            'receipt_sub_account_id' => ['required', $unit->subAccountExistsRule()],
-            'tax_option' => ['nullable', 'in:8,10'],
-        ]);
-
-        $validator->sometimes('amount', ['required', 'integer', 'min:1'], fn ($input): bool => $input->input_mode === 'gross');
-        $validator->sometimes('net_amount', ['required', 'integer', 'min:1'], fn ($input): bool => $input->input_mode === 'net_tax');
-        $validator->sometimes('tax_amount', ['required', 'integer', 'min:0'], fn ($input): bool => $input->input_mode === 'net_tax');
-        $validator->sometimes('tax_option', ['required', 'in:8,10'], fn ($input): bool => (bool) $unit->currentFiscalYear?->is_taxable && $input->input_mode === 'gross');
-
-        $validated = $validator->validate();
-
-        if (($validated['input_mode'] ?? 'gross') === 'net_tax' && $unit->currentFiscalYear?->is_taxable) {
-            $detectedTaxOption = RecurringIncomeRealizationService::detectTaxOptionFromNetTax(
-                (int) ($validated['net_amount'] ?? 0),
-                (int) ($validated['tax_amount'] ?? 0),
-            );
-
-            if ($detectedTaxOption === null) {
-                $this->addError("inputs.$transactionId.tax_amount", __('recurring_income_realizations.validation.net_tax_invalid_rate'));
-
-                return;
-            }
-
-            $validated['tax_option'] = $detectedTaxOption;
-            $this->inputs[$transactionId]['tax_option'] = $detectedTaxOption;
+        if ($validated === null) {
+            return;
         }
 
         $transaction = Transaction::query()
@@ -161,6 +130,10 @@ class IncomeRealizationList extends Component
             throw new LogicException('IncomeRealizationList は会計年度が選択されている前提です。');
         }
 
+        if (! $fiscalYear->is_taxable && $this->inputMode !== 'gross') {
+            $this->inputMode = 'gross';
+        }
+
         $plans = $unit->recurringTransactionPlans()
             ->where('type', RecurringTransactionPlan::TYPE_INCOME)
             ->orderBy('name')
@@ -193,6 +166,7 @@ class IncomeRealizationList extends Component
             'plans' => $plans,
             'selectedPlan' => $selectedPlan,
             'transactions' => $transactions,
+            'supportsNetTaxInput' => $fiscalYear->is_taxable,
             'periodLabels' => $transactions
                 ->mapWithKeys(fn (Transaction $transaction): array => [
                     $transaction->id => $this->periodLabel($selectedPlan, $transaction),
@@ -236,6 +210,82 @@ class IncomeRealizationList extends Component
         $this->inputs[$transaction->id]['withholding_tax_amount'] ??= (int) ($plan?->withholding_tax_amount ?? 0);
         $this->inputs[$transaction->id]['receipt_date'] ??= $transaction->date?->toDateString();
         $this->inputs[$transaction->id]['receipt_sub_account_id'] ??= $primaryDebitEntry?->sub_account_id;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function validateRealizationInput(int $transactionId, User $actor): ?array
+    {
+        $unit = $actor->selectedBusinessUnitOrFail();
+        $data = $this->buildRealizationInputData($transactionId, $actor);
+
+        $validator = validator($data, [
+            'input_mode' => ['required', 'in:gross,net_tax'],
+            'amount' => ['nullable', 'integer', 'min:1'],
+            'net_amount' => ['nullable', 'integer', 'min:1'],
+            'tax_amount' => ['nullable', 'integer', 'min:0'],
+            'withholding_tax_amount' => ['nullable', 'integer', 'min:0'],
+            'receipt_date' => ['required', 'date'],
+            'receipt_sub_account_id' => ['required', $unit->subAccountExistsRule()],
+            'tax_option' => ['nullable', 'in:8,10'],
+        ]);
+
+        $validator->sometimes('amount', ['required', 'integer', 'min:1'], fn ($input): bool => $input->input_mode === 'gross');
+        $validator->sometimes('net_amount', ['required', 'integer', 'min:1'], fn ($input): bool => $input->input_mode === 'net_tax');
+        $validator->sometimes('tax_amount', ['required', 'integer', 'min:0'], fn ($input): bool => $input->input_mode === 'net_tax');
+        $validator->sometimes('tax_option', ['required', 'in:8,10'], fn ($input): bool => $input->input_mode === 'gross');
+
+        $validated = $validator->validate();
+
+        return $this->validateNetTaxConsistency($transactionId, $validated);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function buildRealizationInputData(int $transactionId, User $actor): array
+    {
+        $input = $this->normalizeInputNumbers($this->inputs[$transactionId] ?? []);
+        $input['input_mode'] = $this->inputMode;
+
+        if ($input['input_mode'] === 'net_tax') {
+            unset($input['tax_option']);
+
+            return $input;
+        }
+
+        if (! $actor->selectedBusinessUnitOrFail()->currentFiscalYear?->is_taxable && blank($input['tax_option'] ?? null)) {
+            $input['tax_option'] = '10';
+        }
+
+        return $input;
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array<string, mixed>|null
+     */
+    private function validateNetTaxConsistency(int $transactionId, array $validated): ?array
+    {
+        if (($validated['input_mode'] ?? 'gross') !== 'net_tax') {
+            return $validated;
+        }
+
+        $detectedTaxOption = RecurringIncomeRealizationService::detectTaxOptionFromNetTax(
+            (int) ($validated['net_amount'] ?? 0),
+            (int) ($validated['tax_amount'] ?? 0),
+        );
+
+        if ($detectedTaxOption === null) {
+            $this->addError("inputs.$transactionId.tax_amount", __('recurring_income_realizations.validation.net_tax_invalid_rate'));
+
+            return null;
+        }
+
+        $this->inputs[$transactionId]['tax_option'] = $detectedTaxOption;
+
+        return $validated;
     }
 
     private function buildConfirmationMessage(
@@ -371,10 +421,6 @@ class IncomeRealizationList extends Component
     private function previewErrorMessage(Transaction $transaction): ?string
     {
         if (! $transaction->is_planned || $this->inputMode !== 'net_tax') {
-            return null;
-        }
-
-        if (! $this->currentUser()->selectedBusinessUnitOrFail()->currentFiscalYear?->is_taxable) {
             return null;
         }
 
