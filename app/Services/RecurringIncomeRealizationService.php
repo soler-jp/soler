@@ -46,8 +46,6 @@ class RecurringIncomeRealizationService
             ]);
         }
 
-        $isTaxableFiscalYear = (bool) $plan->businessUnit->currentFiscalYear?->is_taxable;
-
         $validator = Validator::make($input, [
             'input_mode' => ['nullable', 'in:gross,net_tax'],
             'amount' => ['nullable', 'integer', 'min:1'],
@@ -71,7 +69,7 @@ class RecurringIncomeRealizationService
         $validator->sometimes('amount', ['required', 'integer', 'min:1'], fn ($payload): bool => ($payload->input_mode ?? 'gross') === 'gross');
         $validator->sometimes('net_amount', ['required', 'integer', 'min:1'], fn ($payload): bool => $payload->input_mode === 'net_tax');
         $validator->sometimes('tax_amount', ['required', 'integer', 'min:0'], fn ($payload): bool => $payload->input_mode === 'net_tax');
-        $validator->sometimes('tax_option', ['required', 'in:8,10'], fn ($payload): bool => $isTaxableFiscalYear && ($payload->input_mode ?? 'gross') === 'gross');
+        $validator->sometimes('tax_option', ['required', 'in:8,10'], fn ($payload): bool => ($payload->input_mode ?? 'gross') === 'gross');
         $validator->sometimes('tax_option', ['prohibited'], fn ($payload): bool => ($payload->input_mode ?? 'gross') === 'net_tax');
 
         $validated = $validator->validate();
