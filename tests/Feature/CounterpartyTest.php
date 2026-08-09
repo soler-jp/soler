@@ -218,6 +218,28 @@ class CounterpartyTest extends TestCase
         $counterparty->setQualificationStatus(Counterparty::QUALIFICATION_STATUS_QUALIFIED, $otherUser);
     }
 
+    #[Test]
+    #[TestWith([null, null])]
+    #[TestWith(['', null])]
+    #[TestWith(['   ', null])]
+    #[TestWith(['T1234567890123', 'T1234567890123'])]
+    #[TestWith(['1234567890123', 'T1234567890123'])]
+    #[TestWith(['t1234567890123', 'T1234567890123'])]
+    #[TestWith(['T 1234 567 890 123', 'T1234567890123'])]
+    #[TestWith(["\tT1234567890123\n", 'T1234567890123'])]
+    #[TestWith(['T123456789012', null])]
+    #[TestWith(['T12345678901234', null])]
+    #[TestWith(['T12345678901A3', null])]
+    #[TestWith(['X1234567890123', null])]
+    #[TestWith(['Ｔ１２３４５６７８９０１２３', 'T1234567890123'])]
+    #[TestWith(['ｔ１２３４５６７８９０１２３', 'T1234567890123'])]
+    #[TestWith(['１２３４５６７８９０１２３', 'T1234567890123'])]
+    #[TestWith(['Ｔ　１２３４　５６７８　９０１２３', 'T1234567890123'])]
+    public function normalize_registration_numberは入力を正規化する(?string $input, ?string $expected)
+    {
+        $this->assertSame($expected, Counterparty::normalizeRegistrationNumber($input));
+    }
+
     /**
      * @param  array<string, mixed>  $attributes
      */

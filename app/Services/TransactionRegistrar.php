@@ -6,6 +6,7 @@ use App\Concerns\AuthorizesBusinessUnitAccess;
 use App\Concerns\SkipActorGuard;
 use App\Models\Account;
 use App\Models\BusinessUnit;
+use App\Models\Counterparty;
 use App\Models\FiscalYear;
 use App\Models\JournalEntry;
 use App\Models\RecurringTransactionPlan;
@@ -338,23 +339,21 @@ class TransactionRegistrar
             return null;
         }
 
-        $number = strtoupper(preg_replace('/\s+/', '', trim((string) $value)));
+        $trimmed = trim((string) $value);
 
-        if ($number === '') {
+        if ($trimmed === '') {
             return null;
         }
 
-        if (preg_match('/^T\d{13}$/', $number) === 1) {
-            return $number;
+        $normalized = Counterparty::normalizeRegistrationNumber($trimmed);
+
+        if ($normalized === null) {
+            throw ValidationException::withMessages([
+                'counterparty_registration_number' => ['適格請求書発行事業者登録番号の形式が正しくありません。'],
+            ]);
         }
 
-        if (preg_match('/^\d{13}$/', $number) === 1) {
-            return 'T'.$number;
-        }
-
-        throw ValidationException::withMessages([
-            'counterparty_registration_number' => ['適格請求書発行事業者登録番号の形式が正しくありません。'],
-        ]);
+        return $normalized;
     }
 
     protected function prepareJournalEntry(FiscalYear $fiscalYear, array $entry, int $index, bool $containsGrossAmountEntry): array

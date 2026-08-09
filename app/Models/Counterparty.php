@@ -17,6 +17,11 @@ class Counterparty extends Model implements ResolvesBusinessUnit
     use AuthorizesBusinessUnitAccess;
     use HasFactory;
 
+    // FIXME: 名称の一意性は現在アプリケーション層の存在確認に依存しており、
+    // 同一 business_unit_id 内で並行作成されると race condition で重複登録が起こり得る。
+    // 根本対応では counterparties に (business_unit_id, name) の unique 制約を追加し、
+    // 既存データの重複解消後に Livewire CRUD / TransactionRegistrar / CounterpartyTodoHandler
+    // の各作成経路で制約違反を一貫して扱う必要がある。
     public const QUALIFICATION_STATUS_UNKNOWN = 'unknown';
 
     public const QUALIFICATION_STATUS_QUALIFIED = 'qualified';
@@ -134,6 +139,34 @@ class Counterparty extends Model implements ResolvesBusinessUnit
 
         $this->saveQuietly();
         $this->recordQualificationEvent($effectiveFrom);
+    }
+
+    /**
+     * インボイス登録番号を正規化する。空白除去・大文字化のうえ、`T\d{13}` に正規化する。
+     * 空入力は null、フォーマット不正は null を返す（呼び出し側で区別する）。
+     */
+    public static function normalizeRegistrationNumber(?string $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        $halfWidth = mb_convert_kana($value, 'as', 'UTF-8');
+        $normalized = strtoupper((string) preg_replace('/\s+/', '', trim($halfWidth)));
+
+        if ($normalized === '') {
+            return null;
+        }
+
+        if (preg_match('/^T\d{13}$/', $normalized) === 1) {
+            return $normalized;
+        }
+
+        if (preg_match('/^\d{13}$/', $normalized) === 1) {
+            return 'T'.$normalized;
+        }
+
+        return null;
     }
 
     public function qualificationStatusAt(Carbon $date): string
