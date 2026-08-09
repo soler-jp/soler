@@ -81,14 +81,14 @@
             </div>
 
             <div class="grid gap-3 xl:grid-cols-2">
-                <section class="space-y-2 rounded-xl border border-rose-100 bg-rose-50/60 p-2.5">
+                <section class="space-y-2 rounded-xl border border-slate-200 p-2.5">
                     <div class="flex items-center justify-between gap-3">
                         <div>
-                            <h2 class="text-xs font-semibold text-rose-900">借方勘定科目</h2>
-                            <p class="text-[10px] text-rose-800/80">未選択なら借方条件なし</p>
+                            <h2 class="text-xs font-semibold text-slate-900">借方勘定科目</h2>
+                            <p class="text-[10px] text-slate-500">未選択なら借方条件なし</p>
                         </div>
                         <button type="button" wire:click="clearDebitAccountNames"
-                            class="text-[10px] font-medium text-rose-700 transition hover:text-rose-900">
+                            class="text-[10px] font-medium text-slate-600 transition hover:text-slate-900">
                             全解除
                         </button>
                     </div>
@@ -100,23 +100,23 @@
                             @php($displayCount = $this->debitAccountOptionCounts[$accountName] ?? $count)
                             <label wire:key="debit-account-{{ md5($accountName) }}" class="cursor-pointer">
                                 <input type="checkbox" value="{{ $accountName }}" wire:model.live="debitAccountNames" class="sr-only">
-                                <span class="{{ $isSelected ? 'border-rose-200 bg-rose-100 text-rose-800' : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300 hover:text-gray-900' }} {{ ! $isAvailable ? 'opacity-40 line-through' : '' }} inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-medium transition">
+                                <span class="{{ $isSelected ? 'border-slate-400 bg-slate-200 text-slate-900' : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300 hover:text-gray-900' }} {{ ! $isAvailable ? 'opacity-40 line-through' : '' }} inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-medium transition">
                                     <span>{{ $accountName }}</span>
-                                    <span class="{{ $isSelected ? 'bg-white/80 text-rose-700' : 'bg-gray-100 text-gray-500' }} rounded-full px-1.5 py-0.5 text-[9px] font-semibold">{{ $displayCount }}</span>
+                                    <span class="{{ $isSelected ? 'bg-white/80 text-slate-700' : 'bg-gray-100 text-gray-500' }} rounded-full px-1.5 py-0.5 text-[9px] font-semibold">{{ $displayCount }}</span>
                                 </span>
                             </label>
                         @endforeach
                     </div>
                 </section>
 
-                <section class="space-y-2 rounded-xl border border-sky-100 bg-sky-50/60 p-2.5">
+                <section class="space-y-2 rounded-xl border border-slate-200 p-2.5">
                     <div class="flex items-center justify-between gap-3">
                         <div>
-                            <h2 class="text-xs font-semibold text-sky-900">貸方勘定科目</h2>
-                            <p class="text-[10px] text-sky-800/80">未選択なら貸方条件なし</p>
+                            <h2 class="text-xs font-semibold text-slate-900">貸方勘定科目</h2>
+                            <p class="text-[10px] text-slate-500">未選択なら貸方条件なし</p>
                         </div>
                         <button type="button" wire:click="clearCreditAccountNames"
-                            class="text-[10px] font-medium text-sky-700 transition hover:text-sky-900">
+                            class="text-[10px] font-medium text-slate-600 transition hover:text-slate-900">
                             全解除
                         </button>
                     </div>
@@ -128,9 +128,9 @@
                             @php($displayCount = $this->creditAccountOptionCounts[$accountName] ?? $count)
                             <label wire:key="credit-account-{{ md5($accountName) }}" class="cursor-pointer">
                                 <input type="checkbox" value="{{ $accountName }}" wire:model.live="creditAccountNames" class="sr-only">
-                                <span class="{{ $isSelected ? 'border-sky-200 bg-sky-100 text-sky-800' : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300 hover:text-gray-900' }} {{ ! $isAvailable ? 'opacity-40 line-through' : '' }} inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-medium transition">
+                                <span class="{{ $isSelected ? 'border-slate-400 bg-slate-200 text-slate-900' : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300 hover:text-gray-900' }} {{ ! $isAvailable ? 'opacity-40 line-through' : '' }} inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-medium transition">
                                     <span>{{ $accountName }}</span>
-                                    <span class="{{ $isSelected ? 'bg-white/80 text-sky-700' : 'bg-gray-100 text-gray-500' }} rounded-full px-1.5 py-0.5 text-[9px] font-semibold">{{ $displayCount }}</span>
+                                    <span class="{{ $isSelected ? 'bg-white/80 text-slate-700' : 'bg-gray-100 text-gray-500' }} rounded-full px-1.5 py-0.5 text-[9px] font-semibold">{{ $displayCount }}</span>
                                 </span>
                             </label>
                         @endforeach
@@ -181,39 +181,45 @@
                     </thead>
                     <tbody class="divide-y divide-slate-200">
                         @forelse ($this->transactions as $transaction)
-                            <tr wire:key="transaction-journal-{{ $transaction->id }}" class="align-top">
+                            <tr wire:key="transaction-journal-{{ $transaction->id }}"
+                                @class([
+                                    'align-top',
+                                    'bg-accent-revenue' => $transaction->kind === \App\Models\Transaction::KIND_REVENUE,
+                                    'bg-accent-expense' => $transaction->kind === \App\Models\Transaction::KIND_EXPENSE,
+                                    'bg-accent-purchase' => $transaction->kind === \App\Models\Transaction::KIND_PURCHASE,
+                                ])>
                                 <td class="whitespace-nowrap px-3 py-2.5 text-slate-500">
                                     {{ $transaction->entry_number }}
                                 </td>
                                 <td class="whitespace-nowrap px-3 py-2.5 font-medium text-slate-700">
                                     {{ $transaction->date->format('Y-m-d') }}
                                 </td>
-                                <td class="border-l border-slate-200 bg-rose-50/40 px-3 py-2.5">
+                                <td class="border-l border-slate-200 px-3 py-2.5">
                                     <div class="space-y-1">
                                         @foreach ($transaction->debitJournalEntries() as $journalEntry)
                                             <div class="flex items-start justify-between gap-3">
                                                 <div class="min-w-0">
-                                                    <p class="font-semibold text-rose-900">{{ $journalEntry->subAccount->account->name }}</p>
+                                                    <p class="font-semibold text-slate-900">{{ $journalEntry->subAccount->account->name }}</p>
                                                     @if ($journalEntry->subAccount->name !== $journalEntry->subAccount->account->name)
-                                                        <p class="truncate text-[11px] text-rose-800/80">{{ $journalEntry->subAccount->name }}</p>
+                                                        <p class="truncate text-[11px] text-slate-600">{{ $journalEntry->subAccount->name }}</p>
                                                     @endif
                                                 </div>
-                                                <p class="shrink-0 whitespace-nowrap font-semibold tabular-nums text-rose-950">{{ number_format($journalEntry->gross_amount) }}</p>
+                                                <p class="shrink-0 whitespace-nowrap font-semibold tabular-nums text-slate-900">{{ number_format($journalEntry->gross_amount) }}</p>
                                             </div>
                                         @endforeach
                                     </div>
                                 </td>
-                                <td class="border-l border-slate-200 bg-sky-50/35 px-3 py-2.5">
+                                <td class="border-l border-slate-200 px-3 py-2.5">
                                     <div class="space-y-1">
                                         @foreach ($transaction->creditJournalEntries() as $journalEntry)
                                             <div class="flex items-start justify-between gap-3">
                                                 <div class="min-w-0">
-                                                    <p class="font-semibold text-sky-900">{{ $journalEntry->subAccount->account->name }}</p>
+                                                    <p class="font-semibold text-slate-900">{{ $journalEntry->subAccount->account->name }}</p>
                                                     @if ($journalEntry->subAccount->name !== $journalEntry->subAccount->account->name)
-                                                        <p class="truncate text-[11px] text-sky-800/80">{{ $journalEntry->subAccount->name }}</p>
+                                                        <p class="truncate text-[11px] text-slate-600">{{ $journalEntry->subAccount->name }}</p>
                                                     @endif
                                                 </div>
-                                                <p class="shrink-0 whitespace-nowrap font-semibold tabular-nums text-sky-950">{{ number_format($journalEntry->gross_amount) }}</p>
+                                                <p class="shrink-0 whitespace-nowrap font-semibold tabular-nums text-slate-900">{{ number_format($journalEntry->gross_amount) }}</p>
                                             </div>
                                         @endforeach
                                     </div>

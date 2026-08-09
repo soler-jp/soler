@@ -34,6 +34,16 @@ class Transaction extends Model implements ResolvesBusinessUnit
 
     public const ADJUSTING_ENTRY_TYPE_DEPRECIATION = 'depreciation';
 
+    public const KIND_REVENUE = 'revenue';
+
+    public const KIND_EXPENSE = 'expense';
+
+    public const KIND_PURCHASE = 'purchase';
+
+    public const KIND_TRANSFER = 'transfer';
+
+    private const PURCHASE_ACCOUNT_NAME = '仕入金額';
+
     protected $fillable = [
         'fiscal_year_id',
         'date',
@@ -68,6 +78,8 @@ class Transaction extends Model implements ResolvesBusinessUnit
     protected $attributes = [
         'is_active' => true,
     ];
+
+    private ?string $resolvedKind = null;
 
     /**
      * 会計年度
@@ -368,6 +380,40 @@ class Transaction extends Model implements ResolvesBusinessUnit
     public function getCreditSummaryAttribute(): string
     {
         return $this->journalEntrySummary($this->creditJournalEntries());
+    }
+
+    /**
+     * 仕訳一覧などで行単位のカラーリングに使う分類。
+     * purchase > revenue > expense > transfer の優先順で判定する。
+     * 同一インスタンスで複数回参照される想定なのでメモ化する。
+     */
+    public function getKindAttribute(): string
+    {
+        return $this->resolvedKind ??= $this->resolveKind();
+    }
+
+    private function resolveKind(): string
+    {
+        $entries = $this->relationLoaded('journalEntries')
+            ? $this->journalEntries
+            : $this->loadMissing('journalEntries.subAccount.account')->journalEntries;
+
+        $accountNames = $entries->map(fn (JournalEntry $entry) => $entry->subAccount?->account?->name);
+        $accountTypes = $entries->map(fn (JournalEntry $entry) => $entry->subAccount?->account?->type);
+
+        if ($accountNames->contains(self::PURCHASE_ACCOUNT_NAME)) {
+            return self::KIND_PURCHASE;
+        }
+
+        if ($accountTypes->contains(Account::TYPE_REVENUE)) {
+            return self::KIND_REVENUE;
+        }
+
+        if ($accountTypes->contains(Account::TYPE_EXPENSE)) {
+            return self::KIND_EXPENSE;
+        }
+
+        return self::KIND_TRANSFER;
     }
 
     public function getJournalTaxTypeSummaryAttribute(): string

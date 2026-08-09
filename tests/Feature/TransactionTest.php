@@ -358,6 +358,90 @@ class TransactionTest extends TestCase
         $this->assertSame('非課税 / 不課税 / 免税', $transaction->journal_tax_type_summary);
     }
 
+    #[Test]
+    public function kindは売上高が絡む取引でrevenueを返す(): void
+    {
+        $transaction = $this->createTransactionWithJournalEntries([
+            [
+                'account' => '現金',
+                'sub_account' => '現金',
+                'type' => JournalEntry::TYPE_DEBIT,
+                'net_amount' => 10000,
+            ],
+            [
+                'account' => '売上高',
+                'sub_account' => '売上高',
+                'type' => JournalEntry::TYPE_CREDIT,
+                'net_amount' => 10000,
+            ],
+        ]);
+
+        $this->assertSame(Transaction::KIND_REVENUE, $transaction->kind);
+    }
+
+    #[Test]
+    public function kindは費用科目が絡む取引でexpenseを返す(): void
+    {
+        $transaction = $this->createTransactionWithJournalEntries([
+            [
+                'account' => '通信費',
+                'sub_account' => '通信費',
+                'type' => JournalEntry::TYPE_DEBIT,
+                'net_amount' => 5000,
+            ],
+            [
+                'account' => '現金',
+                'sub_account' => '現金',
+                'type' => JournalEntry::TYPE_CREDIT,
+                'net_amount' => 5000,
+            ],
+        ]);
+
+        $this->assertSame(Transaction::KIND_EXPENSE, $transaction->kind);
+    }
+
+    #[Test]
+    public function kindは仕入金額が絡む取引でpurchaseを返す(): void
+    {
+        $transaction = $this->createTransactionWithJournalEntries([
+            [
+                'account' => '仕入金額',
+                'sub_account' => '仕入金額',
+                'type' => JournalEntry::TYPE_DEBIT,
+                'net_amount' => 8000,
+            ],
+            [
+                'account' => '現金',
+                'sub_account' => '現金',
+                'type' => JournalEntry::TYPE_CREDIT,
+                'net_amount' => 8000,
+            ],
+        ]);
+
+        $this->assertSame(Transaction::KIND_PURCHASE, $transaction->kind);
+    }
+
+    #[Test]
+    public function kindは損益科目を含まない取引でtransferを返す(): void
+    {
+        $transaction = $this->createTransactionWithJournalEntries([
+            [
+                'account' => '当座預金',
+                'sub_account' => '当座預金',
+                'type' => JournalEntry::TYPE_DEBIT,
+                'net_amount' => 30000,
+            ],
+            [
+                'account' => '現金',
+                'sub_account' => '現金',
+                'type' => JournalEntry::TYPE_CREDIT,
+                'net_amount' => 30000,
+            ],
+        ]);
+
+        $this->assertSame(Transaction::KIND_TRANSFER, $transaction->kind);
+    }
+
     /**
      * @param  array<int, array{
      *     account: string,
