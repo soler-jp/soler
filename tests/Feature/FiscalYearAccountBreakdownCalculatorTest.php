@@ -30,7 +30,7 @@ class FiscalYearAccountBreakdownCalculatorTest extends TestCase
     }
 
     #[Test]
-    public function 他ユーザーはtransactionsForBreakdownで他人の会計年度を参照できない(): void
+    public function 他ユーザーはtransactions_for_breakdownで他人の会計年度を参照できない(): void
     {
         $user = User::factory()->create();
         $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業']);
@@ -90,7 +90,7 @@ class FiscalYearAccountBreakdownCalculatorTest extends TestCase
     }
 
     #[Test]
-    public function 正当なユーザーはtransactionsForBreakdownで明細を取得できる(): void
+    public function 正当なユーザーはtransactions_for_breakdownで明細を取得できる(): void
     {
         $user = User::factory()->create();
         $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業']);
