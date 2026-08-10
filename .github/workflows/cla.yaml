@@ -1,0 +1,233 @@
+name: CLA
+
+on:
+  pull_request_target:
+    types:
+      - opened
+      - reopened
+      - synchronize
+
+  issue_comment:
+    types:
+      - created
+
+permissions:
+  contents: write
+  pull-requests: write
+  statuses: write
+
+jobs:
+  cla:
+    if: >
+      github.event_name == 'pull_request_target' ||
+      (
+        github.event_name == 'issue_comment' &&
+        github.event.issue.pull_request
+      )
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check CLA
+        uses: actions/github-script@v9
+        env:
+          CLA_BRANCH: master
+          CLA_PATH: CLA.md
+          SIGNATURE_BRANCH: cla-signatures
+          SIGNATURE_PATH: signatures/cla.json
+          SIGNATURE_TEXT: I have read the CLA Document and I hereby sign the CLA
+          ALLOWLIST: soler-jp,dependabot[bot]
+
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+
+            const allowlist = new Set(
+              process.env.ALLOWLIST
+                .split(',')
+                .map(value => value.trim())
+                .filter(Boolean)
+            );
+
+            let pullRequest;
+            let signer = null;
+
+            if (context.eventName === 'pull_request_target') {
+              pullRequest = context.payload.pull_request;
+            } else {
+              if (!context.payload.issue.pull_request) {
+                return;
+              }
+
+              const comment = context.payload.comment.body.trim();
+
+              if (comment !== process.env.SIGNATURE_TEXT) {
+                return;
+              }
+
+              const response = await github.rest.pulls.get({
+                owner,
+                repo,
+                pull_number: context.payload.issue.number,
+              });
+
+              pullRequest = response.data;
+              signer = context.payload.comment.user.login;
+
+              if (signer !== pullRequest.user.login) {
+                core.setFailed('Only the pull request author can sign the CLA here.');
+
+                return;
+              }
+            }
+
+            const claResponse = await github.rest.repos.getContent({
+              owner,
+              repo,
+              path: process.env.CLA_PATH,
+              ref: process.env.CLA_BRANCH,
+            });
+
+            if (Array.isArray(claResponse.data)) {
+              throw new Error('CLA_PATH must point to a file.');
+            }
+
+            const claSha = claResponse.data.sha;
+
+            async function loadSignatures() {
+              try {
+                const response = await github.rest.repos.getContent({
+                  owner,
+                  repo,
+                  path: process.env.SIGNATURE_PATH,
+                  ref: process.env.SIGNATURE_BRANCH,
+                });
+
+                if (Array.isArray(response.data)) {
+                  throw new Error('SIGNATURE_PATH must point to a file.');
+                }
+
+                return {
+                  sha: response.data.sha,
+                  data: JSON.parse(
+                    Buffer.from(
+                      response.data.content,
+                      'base64'
+                    ).toString('utf8')
+                  ),
+                };
+              } catch (error) {
+                if (error.status === 404) {
+                  return {
+                    sha: null,
+                    data: {
+                      signatures: {},
+                    },
+                  };
+                }
+
+                throw error;
+              }
+            }
+
+            const signatureState = await loadSignatures();
+
+            signatureState.data.signatures ??= {};
+
+            if (signer !== null) {
+              signatureState.data.signatures[signer] = {
+                signed_at: new Date().toISOString(),
+                pull_request: pullRequest.number,
+                cla_sha: claSha,
+              };
+
+              const content = Buffer.from(
+                JSON.stringify(
+                  signatureState.data,
+                  null,
+                  2
+                ) + '\n'
+              ).toString('base64');
+
+              const parameters = {
+                owner,
+                repo,
+                path: process.env.SIGNATURE_PATH,
+                message: `Record CLA signature for @${signer}`,
+                content,
+                branch: process.env.SIGNATURE_BRANCH,
+              };
+
+              if (signatureState.sha !== null) {
+                parameters.sha = signatureState.sha;
+              }
+
+              await github.rest.repos.createOrUpdateFileContents(parameters);
+
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: pullRequest.number,
+                body: `@${signer} CLAへの同意を記録しました。`,
+              });
+            }
+
+            const login = pullRequest.user.login;
+
+            const signature =
+              signatureState.data.signatures[login];
+
+            const isSigned =
+              allowlist.has(login) ||
+              signature?.cla_sha === claSha;
+
+            await github.rest.repos.createCommitStatus({
+              owner,
+              repo,
+              sha: pullRequest.head.sha,
+              state: isSigned
+                ? 'success'
+                : 'failure',
+              context: 'CLA / signature',
+              description: isSigned
+                ? 'CLA signed'
+                : 'CLA signature required',
+            });
+
+            if (
+              !isSigned &&
+              context.eventName === 'pull_request_target'
+            ) {
+              const marker = '<!-- soler-cla -->';
+
+              const comments = await github.paginate(
+                github.rest.issues.listComments,
+                {
+                  owner,
+                  repo,
+                  issue_number: pullRequest.number,
+                  per_page: 100,
+                }
+              );
+
+              const alreadyCommented = comments.some(
+                comment =>
+                  comment.body?.includes(marker)
+              );
+
+              if (!alreadyCommented) {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: pullRequest.number,
+                  body: `${marker}
+            このPull Requestをマージするには、[CLA](https://github.com/soler-jp/soler/blob/master/CLA.md)への同意が必要です。
+
+            内容を確認したうえで、次の文をこのPull Requestにコメントしてください。
+
+            \`\`\`
+            ${process.env.SIGNATURE_TEXT}
+            \`\`\``,
+                });
+              }
