@@ -322,6 +322,19 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
         ];
     }
 
+    /**
+     * @return list<string>
+     */
+    public function allowedTransferAccountNames(): array
+    {
+        return $this->availableTransferSubAccounts()
+            ->map(fn (SubAccount $subAccount): ?string => $subAccount->account?->name)
+            ->filter(fn (?string $accountName): bool => is_string($accountName))
+            ->unique()
+            ->values()
+            ->all();
+    }
+
     public function subAccounts(): HasManyThrough
     {
         return $this->hasManyThrough(

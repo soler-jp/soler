@@ -486,6 +486,22 @@ class BusinessUnitTest extends TestCase
     }
 
     #[Test]
+    public function 振替に使える勘定科目名だけを返す(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults([
+            'name' => '振替科目名確認',
+        ]);
+
+        $accountNames = $unit->allowedTransferAccountNames();
+
+        $this->assertContains('その他の預金', $accountNames);
+        $this->assertContains('事業主借', $accountNames);
+        $this->assertContains('事業主貸', $accountNames);
+        $this->assertNotContains('棚卸資産', $accountNames);
+    }
+
+    #[Test]
     public function tax_paid_accountは仮払消費税の_accountを返す()
     {
         $user = User::factory()->create();
