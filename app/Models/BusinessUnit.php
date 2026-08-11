@@ -132,6 +132,7 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
     {
         $bankSubAccounts = $this->bankAccounts()
             ->with('subAccount.account')
+            ->where('ownership_type', BankAccount::OWNERSHIP_TYPE_BUSINESS)
             ->where('is_active', true)
             ->get()
             ->map(function (BankAccount $bankAccount): ?SubAccount {
@@ -202,7 +203,8 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
         $subAccount->loadMissing('account', 'bankAccount');
 
         if ($subAccount->hasBankAccountMapping()) {
-            return $subAccount->bankAccount?->business_unit_id === $this->id;
+            return $subAccount->bankAccount?->business_unit_id === $this->id
+                && $subAccount->bankAccount?->ownership_type === BankAccount::OWNERSHIP_TYPE_BUSINESS;
         }
 
         if ($this->bankAccounts()->exists()) {

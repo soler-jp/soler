@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Setup;
 
+use App\Models\BankAccount;
 use App\Models\User;
 use App\Services\BankAccountCreator;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -33,6 +34,7 @@ class BankAccountCreatorTest extends TestCase
             'id' => $bankAccount->id,
             'business_unit_id' => $businessUnit->id,
             'name' => 'ひかり青空銀行',
+            'ownership_type' => BankAccount::OWNERSHIP_TYPE_BUSINESS,
             'display_name' => 'メイン口座',
             'is_active' => true,
         ]);
@@ -94,6 +96,36 @@ class BankAccountCreatorTest extends TestCase
         );
 
         $this->assertSame($subAccount?->id, $bankAccount->sub_account_id);
+    }
+
+    #[Test]
+    public function プライベート口座は事業主借配下に作成できる(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '銀行口座登録テスト']);
+
+        $bankAccount = app(BankAccountCreator::class)->create(
+            $businessUnit,
+            'ひかり青空銀行(1234)',
+            null,
+            null,
+            $user,
+            BankAccount::OWNERSHIP_TYPE_PERSONAL,
+        );
+
+        $ownerLoanAccount = $businessUnit->getAccountByName('事業主借');
+
+        $this->assertDatabaseHas('bank_accounts', [
+            'id' => $bankAccount->id,
+            'business_unit_id' => $businessUnit->id,
+            'name' => 'ひかり青空銀行(1234)',
+            'ownership_type' => BankAccount::OWNERSHIP_TYPE_PERSONAL,
+        ]);
+        $this->assertDatabaseHas('sub_accounts', [
+            'id' => $bankAccount->sub_account_id,
+            'account_id' => $ownerLoanAccount?->id,
+            'name' => 'ひかり青空銀行(1234)',
+        ]);
     }
 
     #[Test]
