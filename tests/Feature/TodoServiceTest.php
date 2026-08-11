@@ -108,6 +108,23 @@ class TodoServiceTest extends TestCase
     }
 
     #[Test]
+    public function プライベート現金handler付きtodoを登録できる(): void
+    {
+        [$user, $businessUnit, $fiscalYear] = $this->createBusinessUnitWithFiscalYear();
+
+        $todo = (new TodoService)->register(
+            $businessUnit,
+            'プライベート現金を登録する',
+            $user,
+            $fiscalYear,
+            todoType: Todo::TODO_TYPE_WIZARD_PRIVATE_CASH,
+        );
+
+        $this->assertSame(Todo::TODO_TYPE_WIZARD_PRIVATE_CASH, $todo->todo_type);
+        $this->assertTrue($todo->isExecutable());
+    }
+
+    #[Test]
     public function 取引先handler付きtodoを登録できる(): void
     {
         [$user, $businessUnit, $fiscalYear] = $this->createBusinessUnitWithFiscalYear();
@@ -547,6 +564,33 @@ class TodoServiceTest extends TestCase
     }
 
     #[Test]
+    public function schema_forはプライベート現金todoの入力スキーマを返す(): void
+    {
+        [$user, $businessUnit] = $this->createBusinessUnitWithFiscalYear();
+        $todo = Todo::factory()->create([
+            'business_unit_id' => $businessUnit->id,
+            'todo_type' => Todo::TODO_TYPE_WIZARD_PRIVATE_CASH,
+        ]);
+
+        $schema = (new TodoService)->schemaFor($todo, $user);
+
+        $this->assertSame([
+            'cash_accounts' => [
+                'rules' => ['required', 'array', 'min:1'],
+                'label' => 'プライベート現金',
+                'type' => 'array',
+                'item_schema' => [
+                    'label' => [
+                        'rules' => ['required', 'string', 'max:255'],
+                        'label' => '現金の名前',
+                        'type' => 'text',
+                    ],
+                ],
+            ],
+        ], $schema);
+    }
+
+    #[Test]
     public function schema_forは定期支出todoの入力スキーマを返す(): void
     {
         [$user, $businessUnit] = $this->createBusinessUnitWithFiscalYear();
@@ -679,6 +723,43 @@ class TodoServiceTest extends TestCase
             'business_unit_id' => $businessUnit->id,
             'name' => '山田商店',
             'notes' => null,
+        ]);
+    }
+
+    #[Test]
+    public function executeはhandlerを通してプライベート現金を登録しtodoを完了する(): void
+    {
+        [$user, $businessUnit, $fiscalYear] = $this->createBusinessUnitWithFiscalYear();
+        $todo = Todo::factory()->create([
+            'business_unit_id' => $businessUnit->id,
+            'fiscal_year_id' => $fiscalYear->id,
+            'todo_type' => Todo::TODO_TYPE_WIZARD_PRIVATE_CASH,
+            'status' => Todo::STATUS_PENDING,
+        ]);
+        $ownerLoanAccount = $businessUnit->getAccountByName('事業主借');
+
+        Carbon::setTestNow('2026-08-01 12:40:00');
+
+        try {
+            $refreshedTodo = (new TodoService)->execute($todo, [
+                'cash_accounts' => [
+                    ['label' => '普段の財布'],
+                    ['label' => '自宅保管の現金'],
+                ],
+            ], $user);
+        } finally {
+            Carbon::setTestNow();
+        }
+
+        $this->assertSame(Todo::STATUS_COMPLETED, $refreshedTodo->status);
+        $this->assertSame('2026-08-01 12:40:00', $refreshedTodo->completed_at?->format('Y-m-d H:i:s'));
+        $this->assertDatabaseHas('sub_accounts', [
+            'account_id' => $ownerLoanAccount?->id,
+            'name' => '普段の財布',
+        ]);
+        $this->assertDatabaseHas('sub_accounts', [
+            'account_id' => $ownerLoanAccount?->id,
+            'name' => '自宅保管の現金',
         ]);
     }
 

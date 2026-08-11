@@ -134,6 +134,31 @@ class TodoCardTest extends TestCase
     }
 
     #[Test]
+    public function private_cash_todoは専用フォームを表示する(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => 'プライベート現金表示事業体']);
+        $fiscalYear = $businessUnit->createFiscalYear(2026, $user);
+        $todo = Todo::factory()->create([
+            'business_unit_id' => $businessUnit->id,
+            'fiscal_year_id' => $fiscalYear->id,
+            'title' => 'プライベート現金の登録',
+            'body' => 'プライベート現金を**補助科目**として登録します。',
+            'todo_type' => Todo::TODO_TYPE_WIZARD_PRIVATE_CASH,
+            'status' => Todo::STATUS_PENDING,
+        ]);
+
+        Livewire::actingAs($user)
+            ->test(TodoCard::class, ['todo' => $todo])
+            ->assertSee('プライベート現金の登録')
+            ->assertSee('現金の名前')
+            ->assertSee('現金を追加')
+            ->assertSee('登録しない')
+            ->assertSee('プライベート現金の管理場所を登録する')
+            ->assertSee('後で追加する場合は、サイドメニューの[入出金の管理場所]から追加できます。');
+    }
+
+    #[Test]
     public function recurring_expense_todoは専用コンポーネントでデフォルト固定費と補足文を表示する(): void
     {
         App::setLocale('ja');

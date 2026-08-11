@@ -681,4 +681,65 @@ class GeneralBusinessInitializerTest extends TestCase
             'title' => 'プライベート中心の口座の登録',
         ]);
     }
+
+    #[Test]
+    public function 初期設定でプライベート現金ありを選ぶと現金登録todoが作成される(): void
+    {
+        $user = User::factory()->create();
+        $initializer = new GeneralBusinessInitializer;
+        $unit = $initializer->initialize($user, [
+            'name' => 'テスト事業体',
+            'type' => 'general',
+            'year' => 2025,
+            'is_taxable' => false,
+            'is_tax_exclusive' => false,
+            'opening_context' => InitialSetupData::OPENING_CONTEXT_FIRST_YEAR,
+            'bank_account_answer' => InitialSetupData::ANSWER_NO,
+            'private_bank_account_answer' => InitialSetupData::ANSWER_NO,
+            'cash_on_hand_answer' => InitialSetupData::ANSWER_NO,
+            'private_cash_answer' => InitialSetupData::ANSWER_YES,
+            'fixed_asset_answer' => InitialSetupData::ANSWER_NO,
+            'recurring_expense_answer' => InitialSetupData::ANSWER_NO,
+            'recurring_income_answer' => InitialSetupData::ANSWER_NO,
+            'counterparty_answer' => InitialSetupData::ANSWER_NO,
+        ]);
+
+        $this->assertDatabaseHas('todos', [
+            'business_unit_id' => $unit->id,
+            'fiscal_year_id' => $unit->currentFiscalYear->id,
+            'title' => 'プライベート現金の登録',
+            'body' => '普段使いの財布や自宅保管の現金など、<strong>事業の支払いに使う個人の現金の管理場所</strong>があれば登録してください。',
+            'source_type' => Todo::SOURCE_TYPE_SYSTEM,
+            'todo_type' => Todo::TODO_TYPE_WIZARD_PRIVATE_CASH,
+            'status' => Todo::STATUS_PENDING,
+        ]);
+    }
+
+    #[Test]
+    public function 初期設定でプライベート現金なしなら現金登録todoは作成されない(): void
+    {
+        $user = User::factory()->create();
+        $initializer = new GeneralBusinessInitializer;
+        $unit = $initializer->initialize($user, [
+            'name' => 'テスト事業体',
+            'type' => 'general',
+            'year' => 2025,
+            'is_taxable' => false,
+            'is_tax_exclusive' => false,
+            'opening_context' => InitialSetupData::OPENING_CONTEXT_FIRST_YEAR,
+            'bank_account_answer' => InitialSetupData::ANSWER_NO,
+            'private_bank_account_answer' => InitialSetupData::ANSWER_NO,
+            'cash_on_hand_answer' => InitialSetupData::ANSWER_NO,
+            'private_cash_answer' => InitialSetupData::ANSWER_NO,
+            'fixed_asset_answer' => InitialSetupData::ANSWER_NO,
+            'recurring_expense_answer' => InitialSetupData::ANSWER_NO,
+            'recurring_income_answer' => InitialSetupData::ANSWER_NO,
+            'counterparty_answer' => InitialSetupData::ANSWER_NO,
+        ]);
+
+        $this->assertDatabaseMissing('todos', [
+            'business_unit_id' => $unit->id,
+            'title' => 'プライベート現金の登録',
+        ]);
+    }
 }

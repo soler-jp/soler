@@ -114,6 +114,18 @@ class GeneralBusinessInitializer
             );
         }
 
+        if ($initialSetupData->private_cash_answer === InitialSetupData::ANSWER_YES) {
+            app(TodoService::class)->register(
+                $businessUnit,
+                __('setup_todos.private_cash.title'),
+                $actor,
+                $fiscalYear,
+                body: __('setup_todos.private_cash.body'),
+                sourceType: Todo::SOURCE_TYPE_SYSTEM,
+                todoType: Todo::TODO_TYPE_WIZARD_PRIVATE_CASH,
+            );
+        }
+
         if ($initialSetupData->cash_on_hand_answer === InitialSetupData::ANSWER_YES) {
             app(TodoService::class)->register(
                 $businessUnit,
