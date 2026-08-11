@@ -173,4 +173,24 @@ class EditTest extends TestCase
             ->call('cancel')
             ->assertDispatched('transaction-edit-cancelled');
     }
+
+    #[Test]
+    public function 編集フォームでも移動元と移動先の候補ラベルを文脈で出し分ける(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user);
+        [$transaction] = $this->createTransferTransaction($user, $unit);
+
+        $component = Livewire::actingAs($user)
+            ->test(Edit::class, ['transactionId' => $transaction->id])
+            ->instance();
+
+        $fromLabels = $component->fromOptions->pluck('label')->all();
+        $toLabels = $component->toOptions->pluck('label')->all();
+
+        $this->assertContains('個人の財布から', $fromLabels);
+        $this->assertNotContains('個人の財布へ', $fromLabels);
+        $this->assertContains('個人の財布へ', $toLabels);
+        $this->assertNotContains('個人の財布から', $toLabels);
+    }
 }

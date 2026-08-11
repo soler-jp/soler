@@ -4,12 +4,11 @@ namespace App\Livewire\SolerUi\TransactionEntry\TransferForm;
 
 use App\Livewire\SolerUi\TransactionEntry\Concerns\FormatsJapaneseAmount;
 use App\Models\JournalEntry;
-use App\Models\SubAccount;
 use App\Models\Transaction;
 use App\Services\TransactionRevisor;
+use App\Support\TransactionEntryOptionFormatter;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
-use Livewire\Attributes\Computed;
 use Livewire\Component;
 
 class Edit extends Component
@@ -32,6 +31,16 @@ class Edit extends Component
 
     public int $fiscalYearYear = 0;
 
+    /**
+     * @var Collection<int, array{sub_account_id:int,label:string}>
+     */
+    public Collection $fromOptions;
+
+    /**
+     * @var Collection<int, array{sub_account_id:int,label:string}>
+     */
+    public Collection $toOptions;
+
     public function mount(int $transactionId): void
     {
         $this->transactionId = $transactionId;
@@ -39,6 +48,7 @@ class Edit extends Component
         $unit = auth()->user()->selectedBusinessUnitOrFail();
         $fiscalYear = $unit->currentFiscalYear;
         $this->fiscalYearYear = (int) $fiscalYear->year;
+        $this->loadFormChoices();
 
         $transaction = Transaction::with(['journalEntries.subAccount.account'])
             ->findOrFail($transactionId);
@@ -80,13 +90,13 @@ class Edit extends Component
             return;
         }
 
-        if (! $this->isAllowedSubAccountId($this->from_sub_account_id)) {
+        if (! $this->isAllowedFromSubAccountId($this->from_sub_account_id)) {
             $this->addError('from_sub_account_id', __('transactions.transfer_form.errors.invalid_transfer_account'));
 
             return;
         }
 
-        if (! $this->isAllowedSubAccountId($this->to_sub_account_id)) {
+        if (! $this->isAllowedToSubAccountId($this->to_sub_account_id)) {
             $this->addError('to_sub_account_id', __('transactions.transfer_form.errors.invalid_transfer_account'));
 
             return;
@@ -160,22 +170,6 @@ class Edit extends Component
         return $this->hasInvalidAmountInput($this->amount, max: self::MAX_AMOUNT);
     }
 
-    /**
-     * @return Collection<int, array{sub_account_id:int,label:string}>
-     */
-    #[Computed]
-    public function accountOptions(): Collection
-    {
-        $unit = auth()->user()->selectedBusinessUnitOrFail();
-
-        return $unit->availableTransferSubAccounts()
-            ->map(fn (SubAccount $subAccount): array => [
-                'sub_account_id' => $subAccount->id,
-                'label' => $subAccount->displayName(),
-            ])
-            ->values();
-    }
-
     public function render()
     {
         return view('livewire.soler-ui.transaction-entry.transfer-form.edit');
@@ -198,30 +192,61 @@ class Edit extends Component
             return $note;
         }
 
-        $fromLabel = $this->findOptionLabel($this->from_sub_account_id) ?? '移動元';
-        $toLabel = $this->findOptionLabel($this->to_sub_account_id) ?? '移動先';
+        $fromLabel = $this->findFromOptionLabel($this->from_sub_account_id) ?? '移動元';
+        $toLabel = $this->findToOptionLabel($this->to_sub_account_id) ?? '移動先';
 
         return $fromLabel.' → '.$toLabel.' 振替';
     }
 
-    protected function isAllowedSubAccountId(?int $subAccountId): bool
+    protected function isAllowedFromSubAccountId(?int $subAccountId): bool
     {
         if ($subAccountId === null) {
             return false;
         }
 
-        return $this->accountOptions->contains(
+        return $this->fromOptions->contains(
             fn (array $option): bool => $option['sub_account_id'] === $subAccountId,
         );
     }
 
-    protected function findOptionLabel(?int $subAccountId): ?string
+    protected function isAllowedToSubAccountId(?int $subAccountId): bool
+    {
+        if ($subAccountId === null) {
+            return false;
+        }
+
+        return $this->toOptions->contains(
+            fn (array $option): bool => $option['sub_account_id'] === $subAccountId,
+        );
+    }
+
+    protected function findFromOptionLabel(?int $subAccountId): ?string
     {
         if ($subAccountId === null) {
             return null;
         }
 
-        return $this->accountOptions
+        return $this->fromOptions
             ->first(fn (array $option): bool => $option['sub_account_id'] === $subAccountId)['label'] ?? null;
+    }
+
+    protected function findToOptionLabel(?int $subAccountId): ?string
+    {
+        if ($subAccountId === null) {
+            return null;
+        }
+
+        return $this->toOptions
+            ->first(fn (array $option): bool => $option['sub_account_id'] === $subAccountId)['label'] ?? null;
+    }
+
+    protected function loadFormChoices(): void
+    {
+        $unit = auth()->user()->selectedBusinessUnitOrFail();
+        $transferGroups = $unit->transferSubAccountGroups();
+        $formatter = app(TransactionEntryOptionFormatter::class);
+
+        $this->fromOptions = $formatter->transferFromOptions($transferGroups['from']);
+        $this->toOptions = $formatter->transferToOptions($transferGroups['to']);
     }
 }

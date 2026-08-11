@@ -51,7 +51,7 @@
                 {{ __('transactions.transfer_form.fields.from_account') }}
             </label>
             <div class="flex flex-wrap gap-2">
-                @foreach ($this->accountOptions as $option)
+                @foreach ($fromOptions as $option)
                     <button type="button"
                         wire:click="$set('from_sub_account_id', {{ $option['sub_account_id'] }})"
                         @class([
@@ -75,7 +75,7 @@
                 {{ __('transactions.transfer_form.fields.to_account') }}
             </label>
             <div class="flex flex-wrap gap-2">
-                @foreach ($this->accountOptions as $option)
+                @foreach ($toOptions as $option)
                     <button type="button"
                         wire:click="$set('to_sub_account_id', {{ $option['sub_account_id'] }})"
                         @class([

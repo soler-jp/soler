@@ -3,13 +3,13 @@
 namespace App\Livewire\SolerUi\TransactionEntry\ExpenseForm;
 
 use App\Livewire\SolerUi\TransactionEntry\Concerns\FormatsJapaneseAmount;
-use App\Models\Account;
 use App\Models\BusinessUnit;
 use App\Models\FiscalYear;
 use App\Models\JournalEntry;
 use App\Models\SubAccount;
 use App\Models\Transaction;
 use App\Services\TransactionRevisor;
+use App\Support\TransactionEntryOptionFormatter;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
@@ -49,6 +49,11 @@ class Edit extends Component
     public Collection $expenseSubAccountsExpanded;
 
     public Collection $creditAccounts;
+
+    /**
+     * @var Collection<int, array{account_id:int, account_name:string, sub_account_id:int, sub_account_display_name:string, example:?string, caution:?string, sort_order:int}>
+     */
+    public Collection $expenseAccountPickerRows;
 
     public function mount(int $transactionId): void
     {
@@ -196,31 +201,14 @@ class Edit extends Component
         $this->fiscalYearYear = (int) $fiscalYear->year;
         $this->isTaxable = (bool) $fiscalYear->is_taxable;
 
-        $expenseSubAccounts = SubAccount::query()
-            ->with('account')
-            ->whereHas('account', fn ($q) => $q
-                ->where('business_unit_id', $unit->id)
-                ->where('type', Account::TYPE_EXPENSE))
-            ->orderBy('sort_order')
-            ->orderBy('id')
-            ->get();
-
-        $this->expenseSubAccountsStandard = $expenseSubAccounts
-            ->filter(fn (SubAccount $sub) => $sub->visibility === SubAccount::VISIBILITY_STANDARD
-                && $sub->system_purpose === null)
-            ->values();
-
-        $this->expenseSubAccountsUnclassified = $expenseSubAccounts
-            ->filter(fn (SubAccount $sub) => $sub->system_purpose === SubAccount::PURPOSE_UNCLASSIFIED
-                && $sub->visibility !== SubAccount::VISIBILITY_HIDDEN)
-            ->values();
-
-        $this->expenseSubAccountsExpanded = $expenseSubAccounts
-            ->filter(fn (SubAccount $sub) => $sub->visibility === SubAccount::VISIBILITY_EXPANDED
-                && $sub->system_purpose === null)
-            ->values();
+        $expenseGroups = $unit->expenseSubAccountGroups();
+        $this->expenseSubAccountsStandard = $expenseGroups['standard'];
+        $this->expenseSubAccountsUnclassified = $expenseGroups['unclassified'];
+        $this->expenseSubAccountsExpanded = $expenseGroups['expanded'];
 
         $this->creditAccounts = $unit->paymentAccounts(BusinessUnit::PAYMENT_ACCOUNT_PRESET_PAYMENT);
+        $this->expenseAccountPickerRows = app(TransactionEntryOptionFormatter::class)
+            ->expensePickerRows($unit->expensePickerAccounts());
     }
 
     protected function parseDateInput(string $input): array

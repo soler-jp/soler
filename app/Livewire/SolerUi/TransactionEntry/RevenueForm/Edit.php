@@ -3,7 +3,6 @@
 namespace App\Livewire\SolerUi\TransactionEntry\RevenueForm;
 
 use App\Livewire\SolerUi\TransactionEntry\Concerns\FormatsJapaneseAmount;
-use App\Models\Account;
 use App\Models\FiscalYear;
 use App\Models\JournalEntry;
 use App\Models\SubAccount;
@@ -186,42 +185,10 @@ class Edit extends Component
         $this->fiscalYearYear = (int) $fiscalYear->year;
         $this->isTaxable = (bool) $fiscalYear->is_taxable;
 
-        $withheldTaxSubAccountId = $unit->getSubAccountByName('事業主貸', '源泉徴収')?->id;
-
-        $cashAccount = $unit->getAccountByName('現金');
-        $ownerDrawAccount = $unit->getAccountByName('事業主貸');
-        $accountsReceivable = $unit->getAccountByName('売掛金');
-
-        $this->receiptStandardSubAccounts = array_merge(
-            $this->collectReceiptSubAccounts($cashAccount),
-            $unit->receiptBankSubAccounts()->all(),
-        );
-
-        $this->receiptOwnerDrawSubAccounts = collect($this->collectReceiptSubAccounts($ownerDrawAccount))
-            ->reject(fn (SubAccount $sub) => $sub->id === $withheldTaxSubAccountId)
-            ->values()
-            ->all();
-
-        $this->receiptSpecialSubAccounts = $this->collectReceiptSubAccounts($accountsReceivable);
-    }
-
-    /**
-     * @return list<SubAccount>
-     */
-    protected function collectReceiptSubAccounts(?Account $account): array
-    {
-        if ($account === null) {
-            return [];
-        }
-
-        return $account->subAccounts
-            ->filter(fn (SubAccount $sub): bool => $sub->name === $account->name
-                || (
-                    $sub->system_purpose === null
-                    && $sub->visibility === SubAccount::VISIBILITY_STANDARD
-                ))
-            ->values()
-            ->all();
+        $receiptGroups = $unit->transactionEntryReceiptSubAccountGroups();
+        $this->receiptStandardSubAccounts = $receiptGroups['standard']->all();
+        $this->receiptOwnerDrawSubAccounts = $receiptGroups['owner_draw']->all();
+        $this->receiptSpecialSubAccounts = $receiptGroups['special']->all();
     }
 
     protected function parseDateInput(string $input): array

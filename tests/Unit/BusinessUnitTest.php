@@ -447,6 +447,45 @@ class BusinessUnitTest extends TestCase
     }
 
     #[Test]
+    public function 取引入力用の経費候補をvisibilityとpurposeで分類できる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults([
+            'name' => '経費候補分類確認',
+        ]);
+
+        $groups = $unit->expenseSubAccountGroups();
+
+        $standardNames = $groups['standard']->pluck('name')->all();
+        $expandedNames = $groups['expanded']->pluck('name')->all();
+        $unclassifiedNames = $groups['unclassified']->pluck('name')->all();
+
+        $this->assertContains('消耗品費', $standardNames);
+        $this->assertNotContains('消耗品費', $expandedNames);
+        $this->assertContains('未分類', $unclassifiedNames);
+        $this->assertNotContains('未分類', $standardNames);
+    }
+
+    #[Test]
+    public function 振替候補は移動方向ごとに私用科目を出し分ける(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults([
+            'name' => '振替候補確認',
+        ]);
+
+        $groups = $unit->transferSubAccountGroups();
+
+        $fromAccountNames = $groups['from']->map(fn (SubAccount $subAccount): string => $subAccount->account->name)->all();
+        $toAccountNames = $groups['to']->map(fn (SubAccount $subAccount): string => $subAccount->account->name)->all();
+
+        $this->assertContains('事業主借', $fromAccountNames);
+        $this->assertNotContains('事業主貸', $fromAccountNames);
+        $this->assertContains('事業主貸', $toAccountNames);
+        $this->assertNotContains('事業主借', $toAccountNames);
+    }
+
+    #[Test]
     public function tax_paid_accountは仮払消費税の_accountを返す()
     {
         $user = User::factory()->create();

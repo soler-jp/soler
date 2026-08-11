@@ -57,7 +57,7 @@ class Standard extends Component
         $this->tax_option = $this->resolveEffectiveTaxOption($fiscalYear);
 
         $this->date_input = now()->format('md');
-        $this->purchase_sub_account_id = $unit->getAccountByName('仕入金額')->subAccounts()->first()?->id;
+        $this->purchase_sub_account_id = $unit->defaultPurchaseSubAccount()?->id;
 
         $this->creditAccounts = $unit->paymentAccounts(BusinessUnit::PAYMENT_ACCOUNT_PRESET_PAYMENT);
     }

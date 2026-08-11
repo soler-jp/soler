@@ -227,6 +227,100 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
             ->values();
     }
 
+    public function defaultRevenueSubAccount(): ?SubAccount
+    {
+        return $this->getAccountByName('売上高')?->subAccounts->first();
+    }
+
+    public function defaultPurchaseSubAccount(): ?SubAccount
+    {
+        return $this->getAccountByName('仕入金額')?->subAccounts->first();
+    }
+
+    /**
+     * @return array{
+     *     standard: Collection<int, SubAccount>,
+     *     owner_draw: Collection<int, SubAccount>,
+     *     special: Collection<int, SubAccount>
+     * }
+     */
+    public function transactionEntryReceiptSubAccountGroups(): array
+    {
+        $withheldTaxSubAccountId = $this->getSubAccountByName('事業主貸', '源泉徴収')?->id;
+
+        return [
+            'standard' => $this->receiptSelectableSubAccounts($this->getAccountByName('現金'))
+                ->concat($this->receiptBankSubAccounts())
+                ->values(),
+            'owner_draw' => $this->receiptSelectableSubAccounts($this->getAccountByName('事業主貸'))
+                ->reject(fn (SubAccount $subAccount): bool => $subAccount->id === $withheldTaxSubAccountId)
+                ->values(),
+            'special' => $this->receiptSelectableSubAccounts($this->getAccountByName('売掛金')),
+        ];
+    }
+
+    /**
+     * @return array{
+     *     standard: Collection<int, SubAccount>,
+     *     expanded: Collection<int, SubAccount>,
+     *     unclassified: Collection<int, SubAccount>
+     * }
+     */
+    public function expenseSubAccountGroups(): array
+    {
+        $expenseSubAccounts = $this->expenseSubAccounts();
+
+        return [
+            'standard' => $expenseSubAccounts
+                ->filter(fn (SubAccount $subAccount): bool => $subAccount->visibility === SubAccount::VISIBILITY_STANDARD
+                    && $subAccount->system_purpose === null)
+                ->values(),
+            'expanded' => $expenseSubAccounts
+                ->filter(fn (SubAccount $subAccount): bool => $subAccount->visibility === SubAccount::VISIBILITY_EXPANDED
+                    && $subAccount->system_purpose === null)
+                ->values(),
+            'unclassified' => $expenseSubAccounts
+                ->filter(fn (SubAccount $subAccount): bool => $subAccount->system_purpose === SubAccount::PURPOSE_UNCLASSIFIED
+                    && $subAccount->visibility !== SubAccount::VISIBILITY_HIDDEN)
+                ->values(),
+        ];
+    }
+
+    /**
+     * @return Collection<int, Account>
+     */
+    public function expensePickerAccounts(): Collection
+    {
+        return $this->accounts()
+            ->with(['subAccounts' => fn ($query) => $query
+                ->where('visibility', '!=', SubAccount::VISIBILITY_HIDDEN)
+                ->whereNull('system_purpose')])
+            ->where('type', Account::TYPE_EXPENSE)
+            ->get()
+            ->filter(fn (Account $account): bool => $account->subAccounts->isNotEmpty())
+            ->values();
+    }
+
+    /**
+     * @return array{
+     *     from: Collection<int, SubAccount>,
+     *     to: Collection<int, SubAccount>
+     * }
+     */
+    public function transferSubAccountGroups(): array
+    {
+        $subAccounts = $this->availableTransferSubAccounts();
+
+        return [
+            'from' => $subAccounts
+                ->reject(fn (SubAccount $subAccount): bool => $subAccount->account?->name === '事業主貸')
+                ->values(),
+            'to' => $subAccounts
+                ->reject(fn (SubAccount $subAccount): bool => $subAccount->account?->name === '事業主借')
+                ->values(),
+        ];
+    }
+
     public function subAccounts(): HasManyThrough
     {
         return $this->hasManyThrough(
@@ -718,6 +812,39 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
 
             return $account;
         });
+    }
+
+    /**
+     * @return Collection<int, SubAccount>
+     */
+    protected function receiptSelectableSubAccounts(?Account $account): Collection
+    {
+        if (! $account instanceof Account) {
+            return collect();
+        }
+
+        return $account->subAccounts
+            ->filter(fn (SubAccount $subAccount): bool => $subAccount->name === $account->name
+                || (
+                    $subAccount->system_purpose === null
+                    && $subAccount->visibility === SubAccount::VISIBILITY_STANDARD
+                ))
+            ->values();
+    }
+
+    /**
+     * @return Collection<int, SubAccount>
+     */
+    protected function expenseSubAccounts(): Collection
+    {
+        return SubAccount::query()
+            ->with('account')
+            ->whereHas('account', fn ($query) => $query
+                ->where('business_unit_id', $this->id)
+                ->where('type', Account::TYPE_EXPENSE))
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get();
     }
 
     public function getSubAccountByName(string $accountName, string $subAccountName): ?SubAccount

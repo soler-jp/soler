@@ -3,12 +3,12 @@
 namespace App\Livewire\SolerUi\TransactionEntry\ExpenseForm;
 
 use App\Livewire\SolerUi\TransactionEntry\Concerns\FormatsJapaneseAmount;
-use App\Models\Account;
 use App\Models\BusinessUnit;
 use App\Models\FiscalYear;
 use App\Models\JournalEntry;
 use App\Models\SubAccount;
 use App\Services\TransactionRegistrar;
+use App\Support\TransactionEntryOptionFormatter;
 use Illuminate\Support\Collection;
 use Livewire\Component;
 
@@ -80,55 +80,15 @@ class Standard extends Component
 
         $this->date_input = now()->format('md');
 
-        $expenseSubAccounts = SubAccount::query()
-            ->with('account')
-            ->whereHas('account', fn ($q) => $q
-                ->where('business_unit_id', $unit->id)
-                ->where('type', Account::TYPE_EXPENSE))
-            ->orderBy('sort_order')
-            ->orderBy('id')
-            ->get();
-
-        $this->expenseSubAccountsStandard = $expenseSubAccounts
-            ->filter(fn (SubAccount $sub) => $sub->visibility === SubAccount::VISIBILITY_STANDARD
-                && $sub->system_purpose === null)
-            ->values();
-
-        $this->expenseSubAccountsUnclassified = $expenseSubAccounts
-            ->filter(fn (SubAccount $sub) => $sub->system_purpose === SubAccount::PURPOSE_UNCLASSIFIED
-                && $sub->visibility !== SubAccount::VISIBILITY_HIDDEN)
-            ->values();
-
-        $this->expenseSubAccountsExpanded = $expenseSubAccounts
-            ->filter(fn (SubAccount $sub) => $sub->visibility === SubAccount::VISIBILITY_EXPANDED
-                && $sub->system_purpose === null)
-            ->values();
+        $expenseGroups = $unit->expenseSubAccountGroups();
+        $this->expenseSubAccountsStandard = $expenseGroups['standard'];
+        $this->expenseSubAccountsUnclassified = $expenseGroups['unclassified'];
+        $this->expenseSubAccountsExpanded = $expenseGroups['expanded'];
 
         $this->creditAccounts = $unit->paymentAccounts(BusinessUnit::PAYMENT_ACCOUNT_PRESET_PAYMENT);
 
-        $this->expenseAccountPickerRows = $unit->accounts()
-            ->with(['subAccounts' => fn ($q) => $q
-                ->where('visibility', '!=', SubAccount::VISIBILITY_HIDDEN)
-                ->whereNull('system_purpose')])
-            ->where('type', Account::TYPE_EXPENSE)
-            ->get()
-            ->filter(fn (Account $account) => $account->subAccounts->isNotEmpty())
-            ->map(function (Account $account): array {
-                /** @var SubAccount $primary */
-                $primary = $account->subAccounts->first();
-
-                return [
-                    'account_id' => $account->id,
-                    'account_name' => $account->name,
-                    'sub_account_id' => $primary->id,
-                    'sub_account_display_name' => $primary->displayName(),
-                    'example' => $account->example,
-                    'caution' => $account->caution,
-                    'sort_order' => (int) $primary->sort_order,
-                ];
-            })
-            ->sortBy(fn (array $row) => [$row['sort_order'], $row['sub_account_id']])
-            ->values();
+        $this->expenseAccountPickerRows = app(TransactionEntryOptionFormatter::class)
+            ->expensePickerRows($unit->expensePickerAccounts());
     }
 
     public function toggleExpanded(): void

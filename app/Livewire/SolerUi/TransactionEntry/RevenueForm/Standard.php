@@ -3,7 +3,6 @@
 namespace App\Livewire\SolerUi\TransactionEntry\RevenueForm;
 
 use App\Livewire\SolerUi\TransactionEntry\Concerns\FormatsJapaneseAmount;
-use App\Models\Account;
 use App\Models\FiscalYear;
 use App\Models\JournalEntry;
 use App\Models\SubAccount;
@@ -83,28 +82,13 @@ class Standard extends Component
 
         $this->date_input = now()->format('md');
 
-        // 売上の種類は固定表示しないため、常に先頭を自動選択する
-        $revenueSubAccounts = $unit->getAccountByName('売上高')->subAccounts;
-        $this->revenue_sub_account_id = $revenueSubAccounts->first()?->id;
+        $this->revenue_sub_account_id = $unit->defaultRevenueSubAccount()?->id;
 
         $this->withheld_tax_sub_account_id = $unit->getSubAccountByName('事業主貸', '源泉徴収')->id;
-
-        $cashAccount = $unit->getAccountByName('現金');
-        $ownerDrawAccount = $unit->getAccountByName('事業主貸');
-        $accountsReceivable = $unit->getAccountByName('売掛金');
-
-        $this->receiptStandardSubAccounts = array_merge(
-            $this->collectReceiptSubAccounts($cashAccount),
-            $unit->receiptBankSubAccounts()->all(),
-        );
-
-        // 事業主貸から源泉徴収科目(withheld_tax_sub_account_id)は入金先の選択肢に含めない
-        $this->receiptOwnerDrawSubAccounts = collect($this->collectReceiptSubAccounts($ownerDrawAccount))
-            ->reject(fn (SubAccount $sub) => $sub->id === $this->withheld_tax_sub_account_id)
-            ->values()
-            ->all();
-
-        $this->receiptSpecialSubAccounts = $this->collectReceiptSubAccounts($accountsReceivable);
+        $receiptGroups = $unit->transactionEntryReceiptSubAccountGroups();
+        $this->receiptStandardSubAccounts = $receiptGroups['standard']->all();
+        $this->receiptOwnerDrawSubAccounts = $receiptGroups['owner_draw']->all();
+        $this->receiptSpecialSubAccounts = $receiptGroups['special']->all();
     }
 
     public function submit(): void
@@ -406,47 +390,6 @@ class Standard extends Component
         $day = (int) substr($normalized, 2, 2);
 
         return [$month, $day];
-    }
-
-    /**
-     * @return list<SubAccount>
-     */
-    protected function materializeSubAccounts(?Account $account, ?callable $filter = null): array
-    {
-        if ($account === null) {
-            return [];
-        }
-
-        $subs = $account->subAccounts;
-
-        if ($filter !== null) {
-            $subs = $subs->filter($filter);
-        }
-
-        return $subs->values()->all();
-    }
-
-    /**
-     * 資産勘定の既定 SubAccount は seed で visibility=expanded になるが、
-     * 「勘定科目と同名の namesake は入金先として standard 扱い」にすることで、
-     * 既定の 現金/現金・売掛金/売掛金 も選択肢に含める。
-     *
-     * @return list<SubAccount>
-     */
-    protected function collectReceiptSubAccounts(?Account $account): array
-    {
-        if ($account === null) {
-            return [];
-        }
-
-        return $this->materializeSubAccounts(
-            $account,
-            fn (SubAccount $sub) => $sub->name === $account->name
-                || (
-                    $sub->system_purpose === null
-                    && $sub->visibility === SubAccount::VISIBILITY_STANDARD
-                ),
-        );
     }
 
     protected function resolveDescription(): string
