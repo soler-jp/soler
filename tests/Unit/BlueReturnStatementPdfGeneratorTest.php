@@ -13,6 +13,8 @@ class BlueReturnStatementPdfGeneratorTest extends TestCase
 {
     use RefreshDatabase;
 
+    private const FROM_2023_SOURCE_PDF_URL = 'https://www.nta.go.jp/taxes/shiraberu/shinkoku/yoshiki/01/shinkokusho/pdf/r05/10.pdf';
+
     private const FROM_2020_SOURCE_PDF_URL = 'https://www.nta.go.jp/taxes/shiraberu/shinkoku/yoshiki/01/shinkokusho/pdf/r03/10.pdf';
 
     private const TAX_RETURN_FORM_INDEX_URL = 'https://www.nta.go.jp/taxes/shiraberu/shinkoku/yoshiki/01/shinkokusho/r06.htm';
@@ -20,6 +22,8 @@ class BlueReturnStatementPdfGeneratorTest extends TestCase
     #[Test]
     public function test_blank_pdf_has_four_pages(): void
     {
+        $this->skipIfFrom2023BackgroundsAreUnavailable();
+
         $generator = app(BlueReturnStatementPdfGenerator::class);
         $user = User::factory()->create();
         $businessUnit = $user->createBusinessUnitWithDefaults([
@@ -37,6 +41,8 @@ class BlueReturnStatementPdfGeneratorTest extends TestCase
     #[Test]
     public function test_fiscal_year_wrapper_generates_pdf(): void
     {
+        $this->skipIfFrom2023BackgroundsAreUnavailable();
+
         $user = User::factory()->create();
         $businessUnit = $user->createBusinessUnitWithDefaults([
             'name' => 'PDF基盤テスト',
@@ -52,6 +58,8 @@ class BlueReturnStatementPdfGeneratorTest extends TestCase
     #[Test]
     public function test_header_values_generate_pdf(): void
     {
+        $this->skipIfFrom2023BackgroundsAreUnavailable();
+
         $generator = app(BlueReturnStatementPdfGenerator::class);
         $user = User::factory()->create();
         $businessUnit = $user->createBusinessUnitWithDefaults([
@@ -141,6 +149,25 @@ class BlueReturnStatementPdfGeneratorTest extends TestCase
                     .' 国税庁の「所得税青色申告決算書（一般用）〖令和2年分以降用〗」PDF から背景PNGを作成して、'
                     .' `resources/blue-return/templates/from2020/background/` に配置してください。'
                     .' 取得元: '.self::FROM_2020_SOURCE_PDF_URL
+                    .' / 一覧ページ: '.self::TAX_RETURN_FORM_INDEX_URL
+            );
+        }
+    }
+
+    private function skipIfFrom2023BackgroundsAreUnavailable(): void
+    {
+        foreach (range(1, 4) as $page) {
+            $backgroundPath = resource_path("blue-return/templates/from2023/background/page{$page}.png");
+
+            if (is_file($backgroundPath)) {
+                continue;
+            }
+
+            $this->markTestSkipped(
+                'from2023 用の背景 PNG はリポジトリに含めていません。'
+                    .' 国税庁の「所得税青色申告決算書（一般用）〖令和5年分以降用〗」PDF から背景PNGを作成して、'
+                    .' `resources/blue-return/templates/from2023/background/` に配置してください。'
+                    .' 取得元: '.self::FROM_2023_SOURCE_PDF_URL
                     .' / 一覧ページ: '.self::TAX_RETURN_FORM_INDEX_URL
             );
         }
