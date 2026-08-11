@@ -559,6 +559,7 @@ class IncomeRealizationList extends Component
      */
     private function receiptContext(Carbon $receiptDate, SubAccount $receiptSubAccount): array
     {
+        $unit = $this->currentUser()->selectedBusinessUnitOrFail();
         $timing = $receiptDate->copy()->startOfDay()->timestamp <=> now()->startOfDay()->timestamp;
         $when = $timing === 0
             ? __('recurring_income_realizations.preview.when_today')
@@ -566,11 +567,9 @@ class IncomeRealizationList extends Component
                 'date' => $receiptDate->format('n/j'),
             ]);
 
-        $accountName = $receiptSubAccount->account?->name ?? $receiptSubAccount->name;
-
-        $category = match ($accountName) {
-            'その他の預金' => 'bank',
-            '売掛金' => 'receivable',
+        $category = match (true) {
+            $unit->isBankSubAccount($receiptSubAccount) => 'bank',
+            $receiptSubAccount->account?->name === '売掛金' => 'receivable',
             default => 'receive',
         };
 

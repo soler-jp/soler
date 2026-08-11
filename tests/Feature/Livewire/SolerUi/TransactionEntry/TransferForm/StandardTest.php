@@ -6,6 +6,7 @@ use App\Livewire\SolerUi\TransactionEntry\TransferForm\Standard;
 use App\Models\JournalEntry;
 use App\Models\SubAccount;
 use App\Models\User;
+use App\Services\BankAccountCreator;
 use App\Setup\Initializers\GeneralBusinessInitializer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -151,12 +152,9 @@ class StandardTest extends TestCase
         $user = User::factory()->create();
         $unit = $this->initializeUnit($user);
 
-        $bankAccount = $unit->getAccountByName('その他の預金');
-        $bankAccount->createSubAccount(['name' => 'メイン口座'], $user);
-        $bankAccount->createSubAccount([
-            'name' => '非表示口座',
-            'visibility' => SubAccount::VISIBILITY_HIDDEN,
-        ], $user);
+        app(BankAccountCreator::class)->create($unit, 'メイン口座', null, null, $user);
+        $hiddenBank = app(BankAccountCreator::class)->create($unit, '非表示口座', null, null, $user);
+        $hiddenBank->update(['is_active' => false]);
 
         $cashAccount = $unit->getAccountByName('現金');
         $cashAccount->addCustomSubAccount('レジ', $user);
@@ -194,11 +192,8 @@ class StandardTest extends TestCase
         $user = User::factory()->create();
         $unit = $this->initializeUnit($user);
 
-        $bankAccount = $unit->getAccountByName('その他の預金');
-        $bankAccount->createSubAccount([
-            'name' => '非表示口座',
-            'visibility' => SubAccount::VISIBILITY_HIDDEN,
-        ], $user);
+        $hiddenBank = app(BankAccountCreator::class)->create($unit, '非表示口座', null, null, $user);
+        $hiddenBank->update(['is_active' => false]);
 
         $ownerDrawAccount = $unit->getAccountByName('事業主貸');
         $ownerDrawAccount->createSubAccount([

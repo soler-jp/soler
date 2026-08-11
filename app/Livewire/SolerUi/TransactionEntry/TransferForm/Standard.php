@@ -249,39 +249,7 @@ class Standard extends Component
     {
         $unit = auth()->user()->selectedBusinessUnitOrFail();
 
-        return $unit->accounts()
-            ->with(['subAccounts' => fn ($query) => $query
-                ->where('visibility', '!=', SubAccount::VISIBILITY_HIDDEN)
-                ->where(fn ($subQuery) => $subQuery
-                    ->whereNull('system_purpose')
-                    ->orWhere('system_purpose', '!=', SubAccount::PURPOSE_HOUSEHOLD_ALLOCATION))
-                ->where('name', '!=', '源泉徴収')])
-            ->whereIn('name', $this->allowedTransferAccountNames())
-            ->orderByRaw(
-                "CASE name
-                    WHEN '現金' THEN 0
-                    WHEN '普通預金' THEN 1
-                    WHEN 'その他の預金' THEN 1
-                    WHEN '事業主借' THEN 2
-                    WHEN '事業主貸' THEN 3
-                    ELSE 99
-                END"
-            )
-            ->get()
-            ->flatMap(fn ($account) => $account->subAccounts->map(function (SubAccount $subAccount) use ($account): SubAccount {
-                $subAccount->setRelation('account', $account);
-
-                return $subAccount;
-            }))
-            ->values();
-    }
-
-    /**
-     * @return list<string>
-     */
-    public static function allowedTransferAccountNames(): array
-    {
-        return ['現金', '普通預金', 'その他の預金', '事業主借', '事業主貸'];
+        return $unit->availableTransferSubAccounts();
     }
 
     protected function resolveFromLabel(SubAccount $subAccount): string

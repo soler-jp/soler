@@ -370,15 +370,19 @@ class Standard extends Component
     public function confirmSettlementMessage(): string
     {
         $sub = $this->confirmReceiptSubAccount();
-        $accountName = $sub?->account?->name;
+        $unit = auth()->user()->selectedBusinessUnitOrFail();
 
-        $key = match ($accountName) {
-            '現金' => 'cash',
-            'その他の預金', '普通預金' => 'bank',
-            '事業主貸' => 'owner_draw',
-            '売掛金' => 'accounts_receivable',
-            default => 'default',
-        };
+        if ($sub?->account?->name === '現金') {
+            $key = 'cash';
+        } elseif ($sub instanceof SubAccount && $unit->isBankSubAccount($sub)) {
+            $key = 'bank';
+        } elseif ($sub?->account?->name === '事業主貸') {
+            $key = 'owner_draw';
+        } elseif ($sub?->account?->name === '売掛金') {
+            $key = 'accounts_receivable';
+        } else {
+            $key = 'default';
+        }
 
         return __('transactions.revenue_form.confirm.settlements.'.$key, [
             'amount' => number_format($this->confirmSettlementAmount()),

@@ -7,6 +7,7 @@ use App\Models\JournalEntry;
 use App\Models\SubAccount;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\BankAccountCreator;
 use App\Services\TransactionRegistrar;
 use App\Setup\Initializers\GeneralBusinessInitializer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -40,7 +41,7 @@ class EditTest extends TestCase
     {
         $fiscalYear = $unit->currentFiscalYear;
         $cash = $unit->getAccountByName('現金')->addCustomSubAccount('レジ', $user);
-        $bank = $unit->getAccountByName('その他の預金')->addCustomSubAccount('メイン口座', $user);
+        $bank = app(BankAccountCreator::class)->create($unit, 'メイン口座', null, null, $user)->subAccount;
 
         $transaction = app(TransactionRegistrar::class)->register(
             $fiscalYear,

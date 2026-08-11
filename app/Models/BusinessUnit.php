@@ -197,6 +197,34 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
             ->values();
     }
 
+    public function isBankSubAccount(SubAccount $subAccount): bool
+    {
+        $subAccount->loadMissing('account', 'bankAccount');
+
+        if ($subAccount->hasBankAccountMapping()) {
+            return $subAccount->bankAccount?->business_unit_id === $this->id;
+        }
+
+        if ($this->bankAccounts()->exists()) {
+            return false;
+        }
+
+        return in_array($subAccount->account?->name, ['その他の預金', '普通預金'], true);
+    }
+
+    /**
+     * @return Collection<int, SubAccount>
+     */
+    public function availableTransferSubAccounts(): Collection
+    {
+        return collect()
+            ->concat($this->collectTransferEligibleSubAccounts($this->getAccountByName('現金')))
+            ->concat($this->receiptBankSubAccounts())
+            ->concat($this->collectTransferEligibleSubAccounts($this->getAccountByName('事業主借')))
+            ->concat($this->collectTransferEligibleSubAccounts($this->getAccountByName('事業主貸')))
+            ->values();
+    }
+
     public function subAccounts(): HasManyThrough
     {
         return $this->hasManyThrough(
@@ -1101,6 +1129,22 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
                     sortOrder: 40,
                 );
             })
+            ->values();
+    }
+
+    /**
+     * @return Collection<int, SubAccount>
+     */
+    private function collectTransferEligibleSubAccounts(?Account $account): Collection
+    {
+        if (! $account instanceof Account) {
+            return collect();
+        }
+
+        return $account->subAccounts
+            ->filter(fn (SubAccount $subAccount): bool => $subAccount->visibility !== SubAccount::VISIBILITY_HIDDEN)
+            ->filter(fn (SubAccount $subAccount): bool => $subAccount->system_purpose !== SubAccount::PURPOSE_HOUSEHOLD_ALLOCATION)
+            ->filter(fn (SubAccount $subAccount): bool => $subAccount->name !== '源泉徴収')
             ->values();
     }
 

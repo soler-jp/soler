@@ -85,6 +85,13 @@ class SubAccount extends Model implements ResolvesBusinessUnit
         return $this->hasOne(BankAccount::class);
     }
 
+    public function hasBankAccountMapping(): bool
+    {
+        $this->loadMissing('bankAccount');
+
+        return $this->bankAccount instanceof BankAccount;
+    }
+
     /**
      * UI 表示名。ui_label があればそれ、無ければ SubAccount の name を返す。
      * Account 名は含めない（Account か SubAccount かの区別は UI 側のコンテキストで示す）。
