@@ -170,6 +170,32 @@ class CreditCardModelsTest extends TestCase
     }
 
     #[Test]
+    public function 個人カード作成時は事業主貸の補助科目を自動作成する(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults([
+            'name' => '個人カード補助科目テスト',
+        ]);
+        $ownerDrawAccount = $businessUnit->getAccountByName('事業主貸');
+
+        $creditCard = $businessUnit->createCreditCard([
+            'name' => '家計Visa',
+            'issuer_name' => 'Visa',
+            'network' => 'visa',
+            'last_four' => '4321',
+            'ownership_type' => CreditCard::OWNERSHIP_TYPE_PERSONAL,
+            'parser_key' => 'generic_csv_v1',
+        ], $user);
+
+        $this->assertNotNull($creditCard->owner_draw_sub_account_id);
+        $this->assertDatabaseHas('sub_accounts', [
+            'id' => $creditCard->owner_draw_sub_account_id,
+            'account_id' => $ownerDrawAccount?->id,
+            'name' => '家計Visa',
+        ]);
+    }
+
+    #[Test]
     public function 未レビュー行が残る明細は完了できない(): void
     {
         $businessUnit = BusinessUnit::factory()->create();

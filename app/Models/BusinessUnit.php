@@ -7,6 +7,7 @@ use App\Contracts\ResolvesBusinessUnit;
 use App\Exceptions\PhysicalDeletionNotAllowed;
 use App\Services\DepreciationService;
 use App\Services\TransactionRegistrar;
+use DomainException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -921,12 +922,52 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
         $this->authorizeBusinessUnitAccess($this, $actor, 'この事業体にクレジットカードを追加する権限がありません。');
 
         $attributes['business_unit_id'] = $this->id;
+        $attributes = $this->populateOwnerDrawSubAccountForPersonalCreditCard($attributes, $actor);
 
         $validated = CreditCard::validate($attributes);
 
         return $this->creditCards()
             ->create($validated)
             ->refresh();
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     * @return array<string, mixed>
+     */
+    protected function populateOwnerDrawSubAccountForPersonalCreditCard(array $attributes, User $actor): array
+    {
+        if (($attributes['ownership_type'] ?? null) !== CreditCard::OWNERSHIP_TYPE_PERSONAL) {
+            return $attributes;
+        }
+
+        if (! empty($attributes['owner_draw_sub_account_id'])) {
+            return $attributes;
+        }
+
+        $cardName = is_string($attributes['name'] ?? null) ? trim($attributes['name']) : '';
+
+        if ($cardName === '') {
+            return $attributes;
+        }
+
+        $ownerDrawAccount = $this->getAccountByName('事業主貸');
+
+        if ($ownerDrawAccount === null) {
+            throw new DomainException('個人カードの登録先となる勘定科目「事業主貸」が存在しません。');
+        }
+
+        $subAccount = $ownerDrawAccount->subAccounts()
+            ->where('name', $cardName)
+            ->first();
+
+        if (! $subAccount instanceof SubAccount) {
+            $subAccount = $ownerDrawAccount->addCustomSubAccount($cardName, $actor);
+        }
+
+        $attributes['owner_draw_sub_account_id'] = $subAccount->id;
+
+        return $attributes;
     }
 
     public function generatePlannedTransactionsForPlan(
