@@ -695,11 +695,27 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
             throw new \InvalidArgumentException("Unknown payment account preset [{$preset}].");
         }
 
-        return $this->accounts()
+        $accounts = $this->accounts()
             ->with(['subAccounts' => fn ($query) => $query->where('visibility', '!=', SubAccount::VISIBILITY_HIDDEN)])
             ->whereIn('name', $config['names'])
             ->orderByRaw($config['order_sql'])
             ->get();
+
+        if ($preset !== self::PAYMENT_ACCOUNT_PRESET_PAYMENT) {
+            return $accounts;
+        }
+
+        $bankSubAccounts = $this->activeBankSubAccounts();
+
+        return $accounts->map(function (Account $account) use ($bankSubAccounts): Account {
+            if ($account->name !== 'その他の預金') {
+                return $account;
+            }
+
+            $account->setRelation('subAccounts', $bankSubAccounts);
+
+            return $account;
+        });
     }
 
     public function getSubAccountByName(string $accountName, string $subAccountName): ?SubAccount
