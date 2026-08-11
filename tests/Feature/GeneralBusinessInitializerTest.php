@@ -45,6 +45,7 @@ class GeneralBusinessInitializerTest extends TestCase
             'opening_context' => InitialSetupData::OPENING_CONTEXT_FIRST_YEAR,
             'is_taxable' => false,
             'bank_account_answer' => InitialSetupData::ANSWER_NO,
+            'private_bank_account_answer' => InitialSetupData::ANSWER_NO,
             'cash_on_hand_answer' => InitialSetupData::ANSWER_NO,
             'fixed_asset_answer' => InitialSetupData::ANSWER_NO,
             'recurring_expense_answer' => InitialSetupData::ANSWER_NO,
@@ -66,6 +67,7 @@ class GeneralBusinessInitializerTest extends TestCase
             'is_tax_exclusive' => false,
             'opening_context' => InitialSetupData::OPENING_CONTEXT_FIRST_YEAR,
             'bank_account_answer' => InitialSetupData::ANSWER_NO,
+            'private_bank_account_answer' => InitialSetupData::ANSWER_NO,
             'cash_on_hand_answer' => InitialSetupData::ANSWER_NO,
             'fixed_asset_answer' => InitialSetupData::ANSWER_NO,
             'recurring_expense_answer' => InitialSetupData::ANSWER_NO,
@@ -389,6 +391,7 @@ class GeneralBusinessInitializerTest extends TestCase
             'is_tax_exclusive' => false,
             'opening_context' => InitialSetupData::OPENING_CONTEXT_FIRST_YEAR,
             'bank_account_answer' => InitialSetupData::ANSWER_YES,
+            'private_bank_account_answer' => InitialSetupData::ANSWER_NO,
             'cash_on_hand_answer' => InitialSetupData::ANSWER_NO,
             'fixed_asset_answer' => InitialSetupData::ANSWER_NO,
             'recurring_expense_answer' => InitialSetupData::ANSWER_NO,
@@ -420,6 +423,7 @@ class GeneralBusinessInitializerTest extends TestCase
             'is_tax_exclusive' => false,
             'opening_context' => InitialSetupData::OPENING_CONTEXT_CARRY_FORWARD,
             'bank_account_answer' => InitialSetupData::ANSWER_NO,
+            'private_bank_account_answer' => InitialSetupData::ANSWER_NO,
             'cash_on_hand_answer' => InitialSetupData::ANSWER_NO,
             'fixed_asset_answer' => InitialSetupData::ANSWER_NO,
             'recurring_expense_answer' => InitialSetupData::ANSWER_NO,
@@ -451,6 +455,7 @@ class GeneralBusinessInitializerTest extends TestCase
             'is_tax_exclusive' => false,
             'opening_context' => InitialSetupData::OPENING_CONTEXT_FIRST_YEAR,
             'bank_account_answer' => InitialSetupData::ANSWER_NO,
+            'private_bank_account_answer' => InitialSetupData::ANSWER_NO,
             'cash_on_hand_answer' => InitialSetupData::ANSWER_NO,
             'fixed_asset_answer' => InitialSetupData::ANSWER_NO,
             'recurring_expense_answer' => InitialSetupData::ANSWER_NO,
@@ -477,6 +482,7 @@ class GeneralBusinessInitializerTest extends TestCase
             'is_tax_exclusive' => false,
             'opening_context' => InitialSetupData::OPENING_CONTEXT_FIRST_YEAR,
             'bank_account_answer' => InitialSetupData::ANSWER_NO,
+            'private_bank_account_answer' => InitialSetupData::ANSWER_NO,
             'cash_on_hand_answer' => InitialSetupData::ANSWER_NO,
             'fixed_asset_answer' => InitialSetupData::ANSWER_NO,
             'recurring_expense_answer' => InitialSetupData::ANSWER_NO,
@@ -504,6 +510,7 @@ class GeneralBusinessInitializerTest extends TestCase
             'is_tax_exclusive' => false,
             'opening_context' => InitialSetupData::OPENING_CONTEXT_FIRST_YEAR,
             'bank_account_answer' => InitialSetupData::ANSWER_NO,
+            'private_bank_account_answer' => InitialSetupData::ANSWER_NO,
             'cash_on_hand_answer' => InitialSetupData::ANSWER_YES,
             'fixed_asset_answer' => InitialSetupData::ANSWER_NO,
             'recurring_expense_answer' => InitialSetupData::ANSWER_NO,
@@ -535,6 +542,7 @@ class GeneralBusinessInitializerTest extends TestCase
             'is_tax_exclusive' => false,
             'opening_context' => InitialSetupData::OPENING_CONTEXT_FIRST_YEAR,
             'bank_account_answer' => InitialSetupData::ANSWER_NO,
+            'private_bank_account_answer' => InitialSetupData::ANSWER_NO,
             'cash_on_hand_answer' => InitialSetupData::ANSWER_NO,
             'fixed_asset_answer' => InitialSetupData::ANSWER_NO,
             'recurring_expense_answer' => InitialSetupData::ANSWER_YES,
@@ -565,6 +573,7 @@ class GeneralBusinessInitializerTest extends TestCase
             'is_tax_exclusive' => false,
             'opening_context' => InitialSetupData::OPENING_CONTEXT_FIRST_YEAR,
             'bank_account_answer' => InitialSetupData::ANSWER_NO,
+            'private_bank_account_answer' => InitialSetupData::ANSWER_NO,
             'cash_on_hand_answer' => InitialSetupData::ANSWER_NO,
             'fixed_asset_answer' => InitialSetupData::ANSWER_NO,
             'recurring_expense_answer' => InitialSetupData::ANSWER_NO,
@@ -592,6 +601,7 @@ class GeneralBusinessInitializerTest extends TestCase
             'is_tax_exclusive' => false,
             'opening_context' => InitialSetupData::OPENING_CONTEXT_FIRST_YEAR,
             'bank_account_answer' => InitialSetupData::ANSWER_NO,
+            'private_bank_account_answer' => InitialSetupData::ANSWER_NO,
             'cash_on_hand_answer' => InitialSetupData::ANSWER_NO,
             'fixed_asset_answer' => InitialSetupData::ANSWER_NO,
             'recurring_expense_answer' => InitialSetupData::ANSWER_NO,
@@ -606,6 +616,65 @@ class GeneralBusinessInitializerTest extends TestCase
             'source_type' => Todo::SOURCE_TYPE_SYSTEM,
             'todo_type' => Todo::TODO_TYPE_WIZARD_COUNTERPARTY,
             'status' => Todo::STATUS_PENDING,
+        ]);
+    }
+
+    #[Test]
+    public function 初期設定でプライベート銀行口座ありを選ぶと口座登録todoが作成される(): void
+    {
+        $user = User::factory()->create();
+        $initializer = new GeneralBusinessInitializer;
+        $unit = $initializer->initialize($user, [
+            'name' => 'テスト事業体',
+            'type' => 'general',
+            'year' => 2025,
+            'is_taxable' => false,
+            'is_tax_exclusive' => false,
+            'opening_context' => InitialSetupData::OPENING_CONTEXT_FIRST_YEAR,
+            'bank_account_answer' => InitialSetupData::ANSWER_NO,
+            'private_bank_account_answer' => InitialSetupData::ANSWER_YES,
+            'cash_on_hand_answer' => InitialSetupData::ANSWER_NO,
+            'fixed_asset_answer' => InitialSetupData::ANSWER_NO,
+            'recurring_expense_answer' => InitialSetupData::ANSWER_NO,
+            'recurring_income_answer' => InitialSetupData::ANSWER_NO,
+            'counterparty_answer' => InitialSetupData::ANSWER_NO,
+        ]);
+
+        $this->assertDatabaseHas('todos', [
+            'business_unit_id' => $unit->id,
+            'fiscal_year_id' => $unit->currentFiscalYear->id,
+            'title' => 'プライベート中心の口座の登録',
+            'body' => '事業で使うプライベート口座を、`事業主借` の補助科目として登録します。',
+            'source_type' => Todo::SOURCE_TYPE_SYSTEM,
+            'todo_type' => Todo::TODO_TYPE_WIZARD_PRIVATE_BANK_ACCOUNT,
+            'status' => Todo::STATUS_PENDING,
+        ]);
+    }
+
+    #[Test]
+    public function 初期設定でプライベート銀行口座なしなら口座登録todoは作成されない(): void
+    {
+        $user = User::factory()->create();
+        $initializer = new GeneralBusinessInitializer;
+        $unit = $initializer->initialize($user, [
+            'name' => 'テスト事業体',
+            'type' => 'general',
+            'year' => 2025,
+            'is_taxable' => false,
+            'is_tax_exclusive' => false,
+            'opening_context' => InitialSetupData::OPENING_CONTEXT_FIRST_YEAR,
+            'bank_account_answer' => InitialSetupData::ANSWER_NO,
+            'private_bank_account_answer' => InitialSetupData::ANSWER_NO,
+            'cash_on_hand_answer' => InitialSetupData::ANSWER_NO,
+            'fixed_asset_answer' => InitialSetupData::ANSWER_NO,
+            'recurring_expense_answer' => InitialSetupData::ANSWER_NO,
+            'recurring_income_answer' => InitialSetupData::ANSWER_NO,
+            'counterparty_answer' => InitialSetupData::ANSWER_NO,
+        ]);
+
+        $this->assertDatabaseMissing('todos', [
+            'business_unit_id' => $unit->id,
+            'title' => 'プライベート中心の口座の登録',
         ]);
     }
 }

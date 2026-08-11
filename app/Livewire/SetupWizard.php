@@ -26,6 +26,8 @@ class SetupWizard extends Component
 
     public string $bank_account_answer = '';
 
+    public string $private_bank_account_answer = '';
+
     public string $cash_on_hand_answer = '';
 
     public string $fixed_asset_answer = '';
@@ -52,6 +54,7 @@ class SetupWizard extends Component
             ],
             4 => [
                 'bank_account_answer' => ['required', 'in:'.implode(',', InitialSetupData::BINARY_ANSWERS)],
+                'private_bank_account_answer' => ['required', 'in:'.implode(',', InitialSetupData::BINARY_ANSWERS)],
                 'cash_on_hand_answer' => ['required', 'in:'.implode(',', InitialSetupData::BINARY_ANSWERS)],
                 'fixed_asset_answer' => ['required', 'in:'.implode(',', InitialSetupData::BINARY_ANSWERS)],
                 'recurring_expense_answer' => ['required', 'in:'.implode(',', InitialSetupData::BINARY_ANSWERS)],
@@ -87,6 +90,7 @@ class SetupWizard extends Component
             'year' => '記録を始める年',
             'opening_context' => '開始状態',
             'bank_account_answer' => '銀行口座の有無',
+            'private_bank_account_answer' => '事業の経費を支払っている個人の銀行口座',
             'cash_on_hand_answer' => '現金の有無',
             'fixed_asset_answer' => '固定資産の有無',
             'recurring_expense_answer' => '定期的な支払いの有無',
@@ -134,6 +138,7 @@ class SetupWizard extends Component
             'is_tax_exclusive' => false,
             'opening_context' => $this->opening_context,
             'bank_account_answer' => $this->bank_account_answer,
+            'private_bank_account_answer' => $this->private_bank_account_answer,
             'cash_on_hand_answer' => $this->cash_on_hand_answer,
             'fixed_asset_answer' => $this->fixed_asset_answer,
             'recurring_expense_answer' => $this->recurring_expense_answer,
@@ -198,6 +203,12 @@ class SetupWizard extends Component
                 'field' => 'bank_account_answer',
                 'title' => '事業専用の銀行口座はありますか？',
                 'description' => '事業専用の銀行口座があれば「はい」を選んでください。生活費にも使っている口座は、この質問には含めません。',
+            ],
+            [
+                'key' => InitialSetupData::KEY_PRIVATE_BANK_ACCOUNT,
+                'field' => 'private_bank_account_answer',
+                'title' => __('setup_wizard.questions.private_bank_account.title'),
+                'description' => __('setup_wizard.questions.private_bank_account.description'),
             ],
             [
                 'key' => InitialSetupData::KEY_CASH_ON_HAND,

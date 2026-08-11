@@ -30,6 +30,7 @@ class SetupWizardTest extends TestCase
             ->assertSet('year', 2026)
             ->assertSet('opening_context', InitialSetupData::OPENING_CONTEXT_FIRST_YEAR)
             ->assertSet('bank_account_answer', '')
+            ->assertSet('private_bank_account_answer', '')
             ->assertSet('is_taxable', false);
     }
 
@@ -101,6 +102,7 @@ class SetupWizardTest extends TestCase
             ->call('next')
             ->assertHasErrors([
                 'bank_account_answer',
+                'private_bank_account_answer',
                 'cash_on_hand_answer',
                 'fixed_asset_answer',
                 'recurring_expense_answer',
@@ -118,6 +120,7 @@ class SetupWizardTest extends TestCase
         Livewire::test(SetupWizard::class)
             ->set('step', 4)
             ->set('bank_account_answer', InitialSetupData::ANSWER_YES)
+            ->set('private_bank_account_answer', InitialSetupData::ANSWER_NO)
             ->set('cash_on_hand_answer', InitialSetupData::ANSWER_NO)
             ->set('fixed_asset_answer', InitialSetupData::ANSWER_NO)
             ->set('recurring_expense_answer', InitialSetupData::ANSWER_YES)
@@ -141,6 +144,7 @@ class SetupWizardTest extends TestCase
             ->set('opening_context', InitialSetupData::OPENING_CONTEXT_CARRY_FORWARD)
             ->call('next')
             ->set('bank_account_answer', InitialSetupData::ANSWER_YES)
+            ->set('private_bank_account_answer', InitialSetupData::ANSWER_YES)
             ->set('cash_on_hand_answer', InitialSetupData::ANSWER_NO)
             ->set('fixed_asset_answer', InitialSetupData::ANSWER_NO)
             ->set('recurring_expense_answer', InitialSetupData::ANSWER_YES)
@@ -172,6 +176,7 @@ class SetupWizardTest extends TestCase
             'opening_context' => InitialSetupData::OPENING_CONTEXT_CARRY_FORWARD,
             'is_taxable' => true,
             'bank_account_answer' => InitialSetupData::ANSWER_YES,
+            'private_bank_account_answer' => InitialSetupData::ANSWER_YES,
             'cash_on_hand_answer' => InitialSetupData::ANSWER_NO,
             'fixed_asset_answer' => InitialSetupData::ANSWER_NO,
             'recurring_expense_answer' => InitialSetupData::ANSWER_YES,
@@ -194,6 +199,7 @@ class SetupWizardTest extends TestCase
             ->set('opening_context', InitialSetupData::OPENING_CONTEXT_FIRST_YEAR)
             ->call('next')
             ->set('bank_account_answer', InitialSetupData::ANSWER_NO)
+            ->set('private_bank_account_answer', InitialSetupData::ANSWER_NO)
             ->set('cash_on_hand_answer', InitialSetupData::ANSWER_NO)
             ->set('fixed_asset_answer', InitialSetupData::ANSWER_NO)
             ->set('recurring_expense_answer', InitialSetupData::ANSWER_NO)
@@ -220,6 +226,7 @@ class SetupWizardTest extends TestCase
             ->set('opening_context', InitialSetupData::OPENING_CONTEXT_CARRY_FORWARD)
             ->call('next')
             ->set('bank_account_answer', InitialSetupData::ANSWER_YES)
+            ->set('private_bank_account_answer', InitialSetupData::ANSWER_YES)
             ->set('cash_on_hand_answer', InitialSetupData::ANSWER_NO)
             ->set('fixed_asset_answer', InitialSetupData::ANSWER_NO)
             ->set('recurring_expense_answer', InitialSetupData::ANSWER_YES)
