@@ -4,8 +4,8 @@ namespace Tests\Feature\Livewire\SolerUi\TransactionEntry\RevenueForm;
 
 use App\Livewire\SolerUi\TransactionEntry\RevenueForm\Standard;
 use App\Models\JournalEntry;
-use App\Models\SubAccount;
 use App\Models\User;
+use App\Services\BankAccountCreator;
 use App\Setup\Initializers\GeneralBusinessInitializer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -239,8 +239,7 @@ class StandardTest extends TestCase
         $unit = $this->initializeUnit($user, isTaxable: true);
 
         $revenueSub = $unit->getAccountByName('売上高')->subAccounts()->first();
-        $bankAccount = $unit->getAccountByName('その他の預金');
-        $bankSub = $bankAccount->createSubAccount(['name' => 'テスト銀行'], $user);
+        $bankAccount = app(BankAccountCreator::class)->create($unit, 'テスト銀行', null, null, $user);
 
         Livewire::actingAs($user)
             ->test(Standard::class)
@@ -250,7 +249,7 @@ class StandardTest extends TestCase
             ->set('withholding', true)
             ->set('withholding_amount', 1000)
             ->set('revenue_sub_account_id', $revenueSub->id)
-            ->set('receipt_sub_account_id', $bankSub->id)
+            ->set('receipt_sub_account_id', $bankAccount->sub_account_id)
             ->call('submit')
             ->assertHasNoErrors()
             ->assertSet('confirming', true)
@@ -473,35 +472,30 @@ class StandardTest extends TestCase
         $unit = $this->initializeUnit($user);
 
         $cashSub = $unit->getAccountByName('現金')->subAccounts()->first();
-        $bankAccount = $unit->getAccountByName('その他の預金');
-        $bankSub = $bankAccount->createSubAccount(
-            ['name' => 'テスト銀行', 'visibility' => SubAccount::VISIBILITY_STANDARD],
-            $user,
-        );
+        $bankAccount = app(BankAccountCreator::class)->create($unit, 'テスト銀行', 'メイン口座', null, $user);
 
         $component = Livewire::actingAs($user)->test(Standard::class);
         $ids = collect($component->instance()->receiptStandardSubAccounts)->pluck('id')->all();
+        $labels = collect($component->instance()->receiptStandardSubAccounts)->map->displayName()->all();
 
         $this->assertContains($cashSub->id, $ids);
-        $this->assertContains($bankSub->id, $ids);
+        $this->assertContains($bankAccount->sub_account_id, $ids);
+        $this->assertContains('メイン口座', $labels);
     }
 
     #[Test]
-    public function 入金先のexpanded補助科目は初期表示に含まれない()
+    public function 非活性の銀行口座は入金先の初期表示に含まれない()
     {
         $user = User::factory()->create();
         $unit = $this->initializeUnit($user);
 
-        $bankAccount = $unit->getAccountByName('その他の預金');
-        $hiddenBank = $bankAccount->createSubAccount(
-            ['name' => '隠し銀行', 'visibility' => SubAccount::VISIBILITY_EXPANDED],
-            $user,
-        );
+        $hiddenBank = app(BankAccountCreator::class)->create($unit, '隠し銀行', null, null, $user);
+        $hiddenBank->update(['is_active' => false]);
 
         $component = Livewire::actingAs($user)->test(Standard::class);
         $ids = collect($component->instance()->receiptStandardSubAccounts)->pluck('id')->all();
 
-        $this->assertNotContains($hiddenBank->id, $ids);
+        $this->assertNotContains($hiddenBank->sub_account_id, $ids);
     }
 
     #[Test]
@@ -632,8 +626,7 @@ class StandardTest extends TestCase
         $unit = $this->initializeUnit($user, isTaxable: true);
 
         $revenueSub = $unit->getAccountByName('売上高')->subAccounts()->first();
-        $bankAccount = $unit->getAccountByName('その他の預金');
-        $bankSub = $bankAccount->createSubAccount(['name' => 'テスト銀行'], $user);
+        $bankAccount = app(BankAccountCreator::class)->create($unit, 'テスト銀行', null, null, $user);
 
         Livewire::actingAs($user)
             ->test(Standard::class)
@@ -642,12 +635,12 @@ class StandardTest extends TestCase
             ->set('tax_option', Standard::TAX_OPTION_EXEMPT)
             ->set('note', '銀行売上テスト')
             ->set('revenue_sub_account_id', $revenueSub->id)
-            ->set('receipt_sub_account_id', $bankSub->id)
+            ->set('receipt_sub_account_id', $bankAccount->sub_account_id)
             ->call('submit')
             ->assertHasNoErrors();
 
         $this->assertDatabaseHas('journal_entries', [
-            'sub_account_id' => $bankSub->id,
+            'sub_account_id' => $bankAccount->sub_account_id,
             'type' => JournalEntry::TYPE_DEBIT,
             'net_amount' => 15000,
         ]);

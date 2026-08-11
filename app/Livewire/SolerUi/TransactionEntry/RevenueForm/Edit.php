@@ -189,13 +189,12 @@ class Edit extends Component
         $withheldTaxSubAccountId = $unit->getSubAccountByName('事業主貸', '源泉徴収')?->id;
 
         $cashAccount = $unit->getAccountByName('現金');
-        $bankAccount = $unit->getAccountByName('その他の預金');
         $ownerDrawAccount = $unit->getAccountByName('事業主貸');
         $accountsReceivable = $unit->getAccountByName('売掛金');
 
         $this->receiptStandardSubAccounts = array_merge(
             $this->collectReceiptSubAccounts($cashAccount),
-            $this->collectReceiptSubAccounts($bankAccount),
+            $unit->receiptBankSubAccounts()->all(),
         );
 
         $this->receiptOwnerDrawSubAccounts = collect($this->collectReceiptSubAccounts($ownerDrawAccount))

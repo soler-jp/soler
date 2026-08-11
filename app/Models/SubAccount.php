@@ -91,6 +91,12 @@ class SubAccount extends Model implements ResolvesBusinessUnit
      */
     public function displayName(): string
     {
+        $this->loadMissing('bankAccount');
+
+        if ($this->bankAccount instanceof BankAccount) {
+            return $this->bankAccount->displayName();
+        }
+
         $label = $this->ui_label;
 
         if (is_string($label) && trim($label) !== '') {

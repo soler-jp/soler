@@ -125,6 +125,78 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
             ->orderBy('id');
     }
 
+    /**
+     * @return Collection<int, SubAccount>
+     */
+    public function activeBankSubAccounts(): Collection
+    {
+        $bankSubAccounts = $this->bankAccounts()
+            ->with('subAccount.account')
+            ->where('is_active', true)
+            ->get()
+            ->map(function (BankAccount $bankAccount): ?SubAccount {
+                $subAccount = $bankAccount->subAccount;
+
+                if (! $subAccount instanceof SubAccount) {
+                    return null;
+                }
+
+                $subAccount->setRelation('bankAccount', $bankAccount);
+
+                return $subAccount;
+            })
+            ->filter()
+            ->values();
+
+        if ($bankSubAccounts->isNotEmpty()) {
+            return $bankSubAccounts;
+        }
+
+        if ($this->bankAccounts()->exists()) {
+            return collect();
+        }
+
+        $legacyAccount = $this->getAccountByName('その他の預金');
+
+        if (! $legacyAccount instanceof Account) {
+            return collect();
+        }
+
+        return $legacyAccount->subAccounts
+            ->filter(fn (SubAccount $subAccount): bool => $subAccount->name !== $legacyAccount->name)
+            ->values();
+    }
+
+    /**
+     * @return Collection<int, SubAccount>
+     */
+    public function receiptBankSubAccounts(): Collection
+    {
+        $bankSubAccounts = $this->activeBankSubAccounts();
+
+        if ($bankSubAccounts->isNotEmpty()) {
+            return $bankSubAccounts;
+        }
+
+        if ($this->bankAccounts()->exists()) {
+            return collect();
+        }
+
+        $legacyAccount = $this->getAccountByName('その他の預金');
+
+        if (! $legacyAccount instanceof Account) {
+            return collect();
+        }
+
+        return $legacyAccount->subAccounts
+            ->filter(fn (SubAccount $subAccount): bool => $subAccount->name === $legacyAccount->name
+                || (
+                    $subAccount->system_purpose === null
+                    && $subAccount->visibility === SubAccount::VISIBILITY_STANDARD
+                ))
+            ->values();
+    }
+
     public function subAccounts(): HasManyThrough
     {
         return $this->hasManyThrough(
@@ -940,26 +1012,17 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
      */
     private function buildBankCreditSources(): Collection
     {
-        $account = $this->getAccountByName('その他の預金');
+        $bankSubAccounts = $this->activeBankSubAccounts();
 
-        if ($account === null) {
+        if ($bankSubAccounts->isEmpty()) {
             return collect();
         }
 
-        $explicitSubAccounts = $account->subAccounts
-            ->filter(fn (SubAccount $subAccount): bool => $subAccount->name !== 'その他の預金');
-
-        $hasUsage = $this->hasAnyActiveJournalEntryForAccount($account);
-
-        if (! $hasUsage && $explicitSubAccounts->isEmpty()) {
-            return collect();
-        }
-
-        return $explicitSubAccounts
+        return $bankSubAccounts
             ->map(fn (SubAccount $subAccount): array => $this->makeCreditSourceOption(
                 key: 'bank-sub-account:'.$subAccount->id,
                 category: self::CREDIT_SOURCE_CATEGORY_BANK,
-                label: $subAccount->name,
+                label: $subAccount->displayName(),
                 description: '事業用の銀行口座から支払う',
                 subAccount: $subAccount,
                 sortOrder: 20,

@@ -50,14 +50,13 @@ class IncomeRealizationList extends Component
         $unit = $this->currentUser()->selectedBusinessUnitOrFail();
 
         $cashAccount = $unit->getAccountByName('現金');
-        $bankAccount = $unit->getAccountByName('その他の預金');
         $ownerDrawAccount = $unit->getAccountByName('事業主貸');
         $accountsReceivableAccount = $unit->getAccountByName('売掛金');
         $withholdingSubAccountId = $unit->getSubAccountByName('事業主貸', RecurringTransactionPlan::WITHHOLDING_SUB_ACCOUNT_NAME)?->id;
 
         $this->receiptStandardSubAccounts = array_merge(
             $this->collectReceiptSubAccounts($cashAccount),
-            $this->collectReceiptSubAccounts($bankAccount),
+            $unit->receiptBankSubAccounts()->all(),
         );
 
         $this->receiptOwnerDrawSubAccounts = collect($this->collectReceiptSubAccounts($ownerDrawAccount))

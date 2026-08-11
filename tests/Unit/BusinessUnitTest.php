@@ -9,6 +9,7 @@ use App\Models\CreditCard;
 use App\Models\FixedAsset;
 use App\Models\SubAccount;
 use App\Models\User;
+use App\Services\BankAccountCreator;
 use App\Services\TransactionRegistrar;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -1066,16 +1067,21 @@ class BusinessUnitTest extends TestCase
             'name' => 'テスト事業所',
         ]);
 
-        $bankAccount = $businessUnit->getAccountByName('その他の預金');
-        $bankSubAccount = $bankAccount?->createSubAccount(['name' => 'XX銀行'], $user);
+        $bankAccount = app(BankAccountCreator::class)->create(
+            $businessUnit,
+            'XX銀行',
+            'メイン口座',
+            null,
+            $user,
+        );
 
         $sources = $businessUnit->availableCreditSources();
 
-        $bankSource = $sources->firstWhere('sub_account_id', $bankSubAccount?->id);
+        $bankSource = $sources->firstWhere('sub_account_id', $bankAccount->sub_account_id);
 
         $this->assertNotNull($bankSource);
         $this->assertSame(BusinessUnit::CREDIT_SOURCE_CATEGORY_BANK, $bankSource['category']);
-        $this->assertSame('XX銀行', $bankSource['label']);
+        $this->assertSame('メイン口座', $bankSource['label']);
         $this->assertFalse($sources->contains(fn (array $source): bool => $source['label'] === 'その他の預金'));
     }
 

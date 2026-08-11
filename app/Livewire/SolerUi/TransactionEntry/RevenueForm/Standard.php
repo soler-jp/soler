@@ -90,13 +90,12 @@ class Standard extends Component
         $this->withheld_tax_sub_account_id = $unit->getSubAccountByName('事業主貸', '源泉徴収')->id;
 
         $cashAccount = $unit->getAccountByName('現金');
-        $bankAccount = $unit->getAccountByName('その他の預金');
         $ownerDrawAccount = $unit->getAccountByName('事業主貸');
         $accountsReceivable = $unit->getAccountByName('売掛金');
 
         $this->receiptStandardSubAccounts = array_merge(
             $this->collectReceiptSubAccounts($cashAccount),
-            $this->collectReceiptSubAccounts($bankAccount),
+            $unit->receiptBankSubAccounts()->all(),
         );
 
         // 事業主貸から源泉徴収科目(withheld_tax_sub_account_id)は入金先の選択肢に含めない
