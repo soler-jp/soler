@@ -32,6 +32,8 @@ class SetupWizard extends Component
 
     public string $private_cash_answer = '';
 
+    public string $private_credit_card_answer = '';
+
     public string $fixed_asset_answer = '';
 
     public string $recurring_expense_answer = '';
@@ -59,6 +61,7 @@ class SetupWizard extends Component
                 'private_bank_account_answer' => ['required', 'in:'.implode(',', InitialSetupData::BINARY_ANSWERS)],
                 'cash_on_hand_answer' => ['required', 'in:'.implode(',', InitialSetupData::BINARY_ANSWERS)],
                 'private_cash_answer' => ['required', 'in:'.implode(',', InitialSetupData::BINARY_ANSWERS)],
+                'private_credit_card_answer' => ['required', 'in:'.implode(',', InitialSetupData::BINARY_ANSWERS)],
                 'fixed_asset_answer' => ['required', 'in:'.implode(',', InitialSetupData::BINARY_ANSWERS)],
                 'recurring_expense_answer' => ['required', 'in:'.implode(',', InitialSetupData::BINARY_ANSWERS)],
                 'recurring_income_answer' => ['required', 'in:'.implode(',', InitialSetupData::BINARY_ANSWERS)],
@@ -96,6 +99,7 @@ class SetupWizard extends Component
             'private_bank_account_answer' => '事業の経費を支払っている個人の銀行口座',
             'cash_on_hand_answer' => '現金の有無',
             'private_cash_answer' => '個人の現金での事業経費の支払い',
+            'private_credit_card_answer' => '個人のクレジットカードでの事業経費の支払い',
             'fixed_asset_answer' => '固定資産の有無',
             'recurring_expense_answer' => '定期的な支払いの有無',
             'recurring_income_answer' => '定期的な収入の有無',
@@ -145,6 +149,7 @@ class SetupWizard extends Component
             'private_bank_account_answer' => $this->private_bank_account_answer,
             'cash_on_hand_answer' => $this->cash_on_hand_answer,
             'private_cash_answer' => $this->private_cash_answer,
+            'private_credit_card_answer' => $this->private_credit_card_answer,
             'fixed_asset_answer' => $this->fixed_asset_answer,
             'recurring_expense_answer' => $this->recurring_expense_answer,
             'recurring_income_answer' => $this->recurring_income_answer,
@@ -226,6 +231,12 @@ class SetupWizard extends Component
                 'field' => 'private_cash_answer',
                 'title' => __('setup_wizard.questions.private_cash.title'),
                 'description' => __('setup_wizard.questions.private_cash.description'),
+            ],
+            [
+                'key' => InitialSetupData::KEY_PRIVATE_CREDIT_CARD,
+                'field' => 'private_credit_card_answer',
+                'title' => __('setup_wizard.questions.private_credit_card.title'),
+                'description' => __('setup_wizard.questions.private_credit_card.description'),
             ],
             [
                 'key' => InitialSetupData::KEY_FIXED_ASSET,
