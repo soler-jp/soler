@@ -33,6 +33,7 @@ class GeneralBusinessInitializer
                 'bank_account_answer' => $inputs['bank_account_answer'] ?? InitialSetupData::ANSWER_NO,
                 'private_bank_account_answer' => $inputs['private_bank_account_answer'] ?? InitialSetupData::ANSWER_NO,
                 'cash_on_hand_answer' => $inputs['cash_on_hand_answer'] ?? InitialSetupData::ANSWER_NO,
+                'private_cash_answer' => $inputs['private_cash_answer'] ?? InitialSetupData::ANSWER_NO,
                 'fixed_asset_answer' => $inputs['fixed_asset_answer'] ?? InitialSetupData::ANSWER_NO,
                 'recurring_expense_answer' => $inputs['recurring_expense_answer'] ?? InitialSetupData::ANSWER_NO,
                 'recurring_income_answer' => $inputs['recurring_income_answer'] ?? InitialSetupData::ANSWER_NO,

@@ -30,6 +30,8 @@ class SetupWizard extends Component
 
     public string $cash_on_hand_answer = '';
 
+    public string $private_cash_answer = '';
+
     public string $fixed_asset_answer = '';
 
     public string $recurring_expense_answer = '';
@@ -56,6 +58,7 @@ class SetupWizard extends Component
                 'bank_account_answer' => ['required', 'in:'.implode(',', InitialSetupData::BINARY_ANSWERS)],
                 'private_bank_account_answer' => ['required', 'in:'.implode(',', InitialSetupData::BINARY_ANSWERS)],
                 'cash_on_hand_answer' => ['required', 'in:'.implode(',', InitialSetupData::BINARY_ANSWERS)],
+                'private_cash_answer' => ['required', 'in:'.implode(',', InitialSetupData::BINARY_ANSWERS)],
                 'fixed_asset_answer' => ['required', 'in:'.implode(',', InitialSetupData::BINARY_ANSWERS)],
                 'recurring_expense_answer' => ['required', 'in:'.implode(',', InitialSetupData::BINARY_ANSWERS)],
                 'recurring_income_answer' => ['required', 'in:'.implode(',', InitialSetupData::BINARY_ANSWERS)],
@@ -92,6 +95,7 @@ class SetupWizard extends Component
             'bank_account_answer' => '銀行口座の有無',
             'private_bank_account_answer' => '事業の経費を支払っている個人の銀行口座',
             'cash_on_hand_answer' => '現金の有無',
+            'private_cash_answer' => '個人の現金での事業経費の支払い',
             'fixed_asset_answer' => '固定資産の有無',
             'recurring_expense_answer' => '定期的な支払いの有無',
             'recurring_income_answer' => '定期的な収入の有無',
@@ -140,6 +144,7 @@ class SetupWizard extends Component
             'bank_account_answer' => $this->bank_account_answer,
             'private_bank_account_answer' => $this->private_bank_account_answer,
             'cash_on_hand_answer' => $this->cash_on_hand_answer,
+            'private_cash_answer' => $this->private_cash_answer,
             'fixed_asset_answer' => $this->fixed_asset_answer,
             'recurring_expense_answer' => $this->recurring_expense_answer,
             'recurring_income_answer' => $this->recurring_income_answer,
@@ -215,6 +220,12 @@ class SetupWizard extends Component
                 'field' => 'cash_on_hand_answer',
                 'title' => '事業用として管理している現金はありますか？',
                 'description' => 'レジ現金、金庫などがある場合は「はい」を選んでください。普段使いの財布の中のお金は関係ありません。',
+            ],
+            [
+                'key' => InitialSetupData::KEY_PRIVATE_CASH,
+                'field' => 'private_cash_answer',
+                'title' => __('setup_wizard.questions.private_cash.title'),
+                'description' => __('setup_wizard.questions.private_cash.description'),
             ],
             [
                 'key' => InitialSetupData::KEY_FIXED_ASSET,

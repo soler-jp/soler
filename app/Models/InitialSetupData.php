@@ -34,6 +34,8 @@ class InitialSetupData extends Model
 
     public const KEY_PRIVATE_BANK_ACCOUNT = 'private_bank_account';
 
+    public const KEY_PRIVATE_CASH = 'private_cash';
+
     public const KEY_FIXED_ASSET = 'fixed_asset';
 
     public const KEY_RECURRING_EXPENSE = 'recurring_expense';
@@ -52,6 +54,7 @@ class InitialSetupData extends Model
         'bank_account_answer',
         'private_bank_account_answer',
         'cash_on_hand_answer',
+        'private_cash_answer',
         'fixed_asset_answer',
         'recurring_expense_answer',
         'recurring_income_answer',
