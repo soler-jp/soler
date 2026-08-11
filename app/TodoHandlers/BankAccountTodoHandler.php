@@ -6,7 +6,8 @@ use App\Concerns\AuthorizesBusinessUnitAccess;
 use App\Contracts\TodoHandler;
 use App\Models\Todo;
 use App\Models\User;
-use App\Services\BankAccountRegistrationService;
+use App\Services\BankAccountCreator;
+use App\Services\OpeningBalanceUpdater;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -21,7 +22,8 @@ class BankAccountTodoHandler implements TodoHandler
     protected const LABEL_REQUIRED_MESSAGE = '銀行名を入力してください。';
 
     public function __construct(
-        protected BankAccountRegistrationService $bankAccountRegistrationService,
+        protected BankAccountCreator $bankAccountCreator,
+        protected OpeningBalanceUpdater $openingBalanceUpdater,
     ) {}
 
     public function todoType(): string
@@ -101,12 +103,21 @@ class BankAccountTodoHandler implements TodoHandler
         }
 
         DB::transaction(function () use ($todo, $validatedInputs, $actor): void {
-            $this->bankAccountRegistrationService->register(
-                $todo->businessUnit,
-                $todo->fiscalYear,
+            $createdBankAccounts = array_map(
+                fn (array $bankAccount): array => [
+                    'bank_account' => $this->bankAccountCreator->create(
+                        $todo->businessUnit,
+                        $bankAccount['label'],
+                        null,
+                        null,
+                        $actor,
+                    ),
+                    'opening_balance' => $bankAccount['opening_balance'],
+                ],
                 $validatedInputs['bank_accounts'],
-                $actor,
             );
+
+            $this->openingBalanceUpdater->update($todo->fiscalYear, $createdBankAccounts, $actor);
 
             $todo->markCompleted();
         });

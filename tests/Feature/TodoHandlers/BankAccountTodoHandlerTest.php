@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\TodoHandlers;
 
+use App\Models\JournalEntry;
 use App\Models\Todo;
 use App\Models\User;
 use App\TodoHandlers\BankAccountTodoHandler;
@@ -108,6 +109,14 @@ class BankAccountTodoHandlerTest extends TestCase
 
         $this->assertSame(Todo::STATUS_COMPLETED, $todo->status);
         $this->assertSame('2026-08-01 13:00:00', $todo->completed_at?->format('Y-m-d H:i:s'));
+        $this->assertDatabaseHas('bank_accounts', [
+            'business_unit_id' => $businessUnit->id,
+            'name' => 'ひかり青空銀行',
+        ]);
+        $this->assertDatabaseHas('bank_accounts', [
+            'business_unit_id' => $businessUnit->id,
+            'name' => 'みらい星銀行',
+        ]);
         $this->assertDatabaseHas('sub_accounts', [
             'account_id' => $bankAccount?->id,
             'name' => 'ひかり青空銀行',
@@ -148,5 +157,54 @@ class BankAccountTodoHandlerTest extends TestCase
                 ['label' => 'ひかり青空銀行', 'opening_balance' => 1000],
             ],
         ], $otherUser);
+    }
+
+    #[Test]
+    public function executeで期首仕訳更新が失敗した場合は銀行口座作成もロールバックする(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '銀行口座登録テスト']);
+        $fiscalYear = $businessUnit->createFiscalYear(2026, $user);
+        $todo = Todo::factory()->create([
+            'business_unit_id' => $businessUnit->id,
+            'fiscal_year_id' => $fiscalYear->id,
+            'todo_type' => Todo::TODO_TYPE_WIZARD_BANK_ACCOUNT,
+            'status' => Todo::STATUS_PENDING,
+        ]);
+
+        $openingEntry = $fiscalYear->registerOpeningEntry([
+            [
+                'account_name' => '現金',
+                'sub_account_name' => '現金',
+                'amount' => 50000,
+            ],
+        ], $user);
+
+        $capitalSubAccount = $businessUnit->getSubAccountByName('元入金', '元入金');
+        $openingEntry->journalEntries()->create([
+            'sub_account_id' => $capitalSubAccount?->id,
+            'type' => JournalEntry::TYPE_CREDIT,
+            'net_amount' => 1,
+        ]);
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('既存の期首仕訳に貸方行が複数存在するため、銀行口座の登録を続行できません。');
+
+        try {
+            app(BankAccountTodoHandler::class)->execute($todo, [
+                'bank_accounts' => [
+                    ['label' => 'ひかり青空銀行', 'opening_balance' => 1000],
+                ],
+            ], $user);
+        } finally {
+            $this->assertDatabaseMissing('bank_accounts', [
+                'business_unit_id' => $businessUnit->id,
+                'name' => 'ひかり青空銀行',
+            ]);
+            $this->assertDatabaseMissing('sub_accounts', [
+                'name' => 'ひかり青空銀行',
+            ]);
+            $this->assertSame(Todo::STATUS_PENDING, $todo->fresh()->status);
+        }
     }
 }

@@ -118,6 +118,13 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
         return $this->hasMany(Account::class);
     }
 
+    public function bankAccounts(): HasMany
+    {
+        return $this->hasMany(BankAccount::class)
+            ->orderBy('sort_order')
+            ->orderBy('id');
+    }
+
     public function subAccounts(): HasManyThrough
     {
         return $this->hasManyThrough(
