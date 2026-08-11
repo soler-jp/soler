@@ -31,6 +31,7 @@ class GeneralBusinessInitializer
                 'opening_context' => $inputs['opening_context'] ?? InitialSetupData::OPENING_CONTEXT_FIRST_YEAR,
                 'is_taxable' => $inputs['is_taxable'],
                 'bank_account_answer' => $inputs['bank_account_answer'] ?? InitialSetupData::ANSWER_NO,
+                'private_bank_account_answer' => $inputs['private_bank_account_answer'] ?? InitialSetupData::ANSWER_NO,
                 'cash_on_hand_answer' => $inputs['cash_on_hand_answer'] ?? InitialSetupData::ANSWER_NO,
                 'fixed_asset_answer' => $inputs['fixed_asset_answer'] ?? InitialSetupData::ANSWER_NO,
                 'recurring_expense_answer' => $inputs['recurring_expense_answer'] ?? InitialSetupData::ANSWER_NO,
@@ -96,6 +97,18 @@ class GeneralBusinessInitializer
                 body: $this->bankAccountTodoBody($fiscalYear),
                 sourceType: Todo::SOURCE_TYPE_SYSTEM,
                 todoType: Todo::TODO_TYPE_WIZARD_BANK_ACCOUNT,
+            );
+        }
+
+        if ($initialSetupData->private_bank_account_answer === InitialSetupData::ANSWER_YES) {
+            app(TodoService::class)->register(
+                $businessUnit,
+                __('setup_todos.private_bank_account.title'),
+                $actor,
+                $fiscalYear,
+                body: __('setup_todos.private_bank_account.body'),
+                sourceType: Todo::SOURCE_TYPE_SYSTEM,
+                todoType: Todo::TODO_TYPE_WIZARD_PRIVATE_BANK_ACCOUNT,
             );
         }
 

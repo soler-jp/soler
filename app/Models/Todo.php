@@ -8,6 +8,7 @@ use App\TodoHandlers\BankAccountTodoHandler;
 use App\TodoHandlers\CashOnHandTodoHandler;
 use App\TodoHandlers\CounterpartyTodoHandler;
 use App\TodoHandlers\OpeningBalanceTodoHandler;
+use App\TodoHandlers\PrivateBankAccountTodoHandler;
 use App\TodoHandlers\RecurringExpenseTodoHandler;
 use App\TodoHandlers\RecurringIncomeTodoHandler;
 use Carbon\CarbonInterface;
@@ -29,6 +30,8 @@ class Todo extends Model implements ResolvesBusinessUnit
     public const SOURCE_TYPE_SYSTEM = 'system';
 
     public const TODO_TYPE_WIZARD_BANK_ACCOUNT = 'wizard_bank_account';
+
+    public const TODO_TYPE_WIZARD_PRIVATE_BANK_ACCOUNT = 'wizard_private_bank_account';
 
     public const TODO_TYPE_WIZARD_CASH_ON_HAND = 'wizard_cash_on_hand';
 
@@ -84,6 +87,7 @@ class Todo extends Model implements ResolvesBusinessUnit
      */
     public static array $handlers = [
         self::TODO_TYPE_WIZARD_BANK_ACCOUNT => BankAccountTodoHandler::class,
+        self::TODO_TYPE_WIZARD_PRIVATE_BANK_ACCOUNT => PrivateBankAccountTodoHandler::class,
         self::TODO_TYPE_WIZARD_CASH_ON_HAND => CashOnHandTodoHandler::class,
         self::TODO_TYPE_WIZARD_COUNTERPARTY => CounterpartyTodoHandler::class,
         self::TODO_TYPE_WIZARD_OPENING_BALANCE => OpeningBalanceTodoHandler::class,

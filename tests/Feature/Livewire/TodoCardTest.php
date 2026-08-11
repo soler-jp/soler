@@ -106,6 +106,34 @@ class TodoCardTest extends TestCase
     }
 
     #[Test]
+    public function private_bank_account_todoは専用フォームを表示する(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => 'プライベート口座表示事業体']);
+        $fiscalYear = $businessUnit->createFiscalYear(2026, $user);
+        $todo = Todo::factory()->create([
+            'business_unit_id' => $businessUnit->id,
+            'fiscal_year_id' => $fiscalYear->id,
+            'title' => 'プライベート中心の口座の登録',
+            'body' => 'プライベート口座を**補助科目**として登録します。',
+            'todo_type' => Todo::TODO_TYPE_WIZARD_PRIVATE_BANK_ACCOUNT,
+            'status' => Todo::STATUS_PENDING,
+        ]);
+
+        Livewire::actingAs($user)
+            ->test(TodoCard::class, ['todo' => $todo])
+            ->assertSee('プライベート中心の口座の登録')
+            ->assertSeeHtml('<strong>補助科目</strong>')
+            ->assertSee('事業の経費を、この口座から引き落として支払うことがある場合に登録します。')
+            ->assertSee('同じ銀行に複数の口座を持つ場合は')
+            ->assertSee('銀行名')
+            ->assertSee('口座を追加')
+            ->assertSee('登録しない')
+            ->assertSee('銀行口座を登録する')
+            ->assertSee('後で追加する場合は、サイドメニューの[銀行口座]から追加できます。');
+    }
+
+    #[Test]
     public function recurring_expense_todoは専用コンポーネントでデフォルト固定費と補足文を表示する(): void
     {
         App::setLocale('ja');
