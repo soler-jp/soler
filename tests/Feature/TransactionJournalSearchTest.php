@@ -430,6 +430,6 @@ class TransactionJournalSearchTest extends TestCase
         array $transactionData,
         array $journalEntriesData,
     ): Transaction {
-        return (new TransactionRegistrar)->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->user);
+        return (new TransactionRegistrar)->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->responsibleUser);
     }
 }

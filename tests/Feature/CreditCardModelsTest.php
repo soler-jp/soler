@@ -285,7 +285,7 @@ class CreditCardModelsTest extends TestCase
     {
         $user = User::factory()->create();
         $businessUnit = BusinessUnit::factory()->create([
-            'user_id' => $user->id,
+            'responsible_user_id' => $user->id,
         ]);
         $creditCard = CreditCard::factory()->create([
             'business_unit_id' => $businessUnit->id,

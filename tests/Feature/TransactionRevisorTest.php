@@ -91,7 +91,7 @@ class TransactionRevisorTest extends TestCase
                 'tax_amount' => 0,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
-        ], $fiscalYear->businessUnit->user, );
+        ], $fiscalYear->businessUnit->responsibleUser, );
 
         $revised = app(TransactionRevisor::class)->revise($transaction, $user, [
             'transaction' => [
@@ -515,7 +515,7 @@ class TransactionRevisorTest extends TestCase
                 'tax_amount' => 0,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
-        ], $fiscalYear->businessUnit->user, );
+        ], $fiscalYear->businessUnit->responsibleUser, );
 
         app(TransactionRevisor::class)->revise($transaction, $user, [
             'transaction' => [
@@ -571,7 +571,7 @@ class TransactionRevisorTest extends TestCase
                 'tax_amount' => 0,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
-        ], $fiscalYear->businessUnit->user, );
+        ], $fiscalYear->businessUnit->responsibleUser, );
 
         $revisor = app(TransactionRevisor::class);
 
@@ -648,7 +648,7 @@ class TransactionRevisorTest extends TestCase
                 'tax_amount' => 0,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
-        ], $fiscalYear->businessUnit->user, );
+        ], $fiscalYear->businessUnit->responsibleUser, );
 
         $fiscalYear->forceFill([
             'is_closed' => true,
@@ -704,7 +704,7 @@ class TransactionRevisorTest extends TestCase
         ], [
             ['sub_account_id' => $debit->id, 'type' => JournalEntry::TYPE_DEBIT, 'net_amount' => 1000],
             ['sub_account_id' => $credit->id, 'type' => JournalEntry::TYPE_CREDIT, 'net_amount' => 1000],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
 
         $this->expectException(AuthorizationException::class);
 

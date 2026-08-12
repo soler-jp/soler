@@ -325,14 +325,14 @@ class BlueReturnStatementCalculatorTest extends TestCase
         $meetingExpense = $businessUnit->createAccount([
             'name' => '研究開発費',
             'type' => Account::TYPE_EXPENSE,
-        ], $businessUnit->user)
+        ], $businessUnit->responsibleUser)
             ->subAccounts()
             ->firstOrFail();
 
         $bookExpense = $businessUnit->createAccount([
             'name' => '事務用品費',
             'type' => Account::TYPE_EXPENSE,
-        ], $businessUnit->user)
+        ], $businessUnit->responsibleUser)
             ->subAccounts()
             ->firstOrFail();
 
@@ -434,7 +434,7 @@ class BlueReturnStatementCalculatorTest extends TestCase
             $expenseSubAccount = $businessUnit->createAccount([
                 'name' => "追加費用{$index}",
                 'type' => Account::TYPE_EXPENSE,
-            ], $businessUnit->user)
+            ], $businessUnit->responsibleUser)
                 ->subAccounts()
                 ->firstOrFail();
 

@@ -43,7 +43,7 @@ class GeneralLedgerServiceTest extends TestCase
                 'type' => 'credit',
                 'net_amount' => 100000,
             ],
-        ], actor: $fiscalYear->businessUnit->user);
+        ], actor: $fiscalYear->businessUnit->responsibleUser);
 
         $ledger = (new GeneralLedgerService)->generate($debitSubAccount->account, $fiscalYear);
 
@@ -86,7 +86,7 @@ class GeneralLedgerServiceTest extends TestCase
                 'type' => 'credit',
                 'net_amount' => 100000,
             ],
-        ], actor: $fiscalYear->businessUnit->user);
+        ], actor: $fiscalYear->businessUnit->responsibleUser);
 
         // 2件目：支払い（貸方）
         $registrar->register(fiscalYear: $fiscalYear, transactionData: [
@@ -103,7 +103,7 @@ class GeneralLedgerServiceTest extends TestCase
                 'type' => 'debit',
                 'net_amount' => 30000,
             ],
-        ], actor: $fiscalYear->businessUnit->user);
+        ], actor: $fiscalYear->businessUnit->responsibleUser);
 
         // 3件目：再入金（借方）
         $registrar->register(fiscalYear: $fiscalYear, transactionData: [
@@ -120,7 +120,7 @@ class GeneralLedgerServiceTest extends TestCase
                 'type' => 'credit',
                 'net_amount' => 50000,
             ],
-        ], actor: $fiscalYear->businessUnit->user);
+        ], actor: $fiscalYear->businessUnit->responsibleUser);
 
         $ledger = (new GeneralLedgerService)->generate($cashSubAccount->account, $fiscalYear);
 
@@ -174,7 +174,7 @@ class GeneralLedgerServiceTest extends TestCase
                 'type' => 'credit',
                 'net_amount' => 50000,
             ],
-        ], actor: $fiscalYear->businessUnit->user);
+        ], actor: $fiscalYear->businessUnit->responsibleUser);
 
         // 2件目
         $registrar->register(fiscalYear: $fiscalYear, transactionData: [
@@ -191,7 +191,7 @@ class GeneralLedgerServiceTest extends TestCase
                 'type' => 'credit',
                 'net_amount' => 80000,
             ],
-        ], actor: $fiscalYear->businessUnit->user);
+        ], actor: $fiscalYear->businessUnit->responsibleUser);
 
         // 事業主借のLedgerだけを生成
         $ledger = (new GeneralLedgerService)->generate($ownerSubAccount->account, $fiscalYear);
@@ -239,7 +239,7 @@ class GeneralLedgerServiceTest extends TestCase
                 'type' => 'credit',
                 'net_amount' => 100000,
             ],
-        ], actor: $fiscalYear->businessUnit->user);
+        ], actor: $fiscalYear->businessUnit->responsibleUser);
 
         $inactiveTransaction = $registrar->register(fiscalYear: $fiscalYear, transactionData: [
             'date' => '2025-01-15',
@@ -255,7 +255,7 @@ class GeneralLedgerServiceTest extends TestCase
                 'type' => 'credit',
                 'net_amount' => 30000,
             ],
-        ], actor: $fiscalYear->businessUnit->user);
+        ], actor: $fiscalYear->businessUnit->responsibleUser);
 
         $inactiveTransaction->deactivate($user, '誤登録');
 
@@ -300,7 +300,7 @@ class GeneralLedgerServiceTest extends TestCase
                 'type' => 'credit',
                 'net_amount' => 100000,
             ],
-        ], actor: $fiscalYear->businessUnit->user);
+        ], actor: $fiscalYear->businessUnit->responsibleUser);
 
         $registrar->register(fiscalYear: $fiscalYear, transactionData: [
             'date' => '2025-01-15',
@@ -317,7 +317,7 @@ class GeneralLedgerServiceTest extends TestCase
                 'type' => 'credit',
                 'net_amount' => 30000,
             ],
-        ], actor: $fiscalYear->businessUnit->user);
+        ], actor: $fiscalYear->businessUnit->responsibleUser);
 
         $ledger = (new GeneralLedgerService)->generate($cashSubAccount->account, $fiscalYear);
 
@@ -359,7 +359,7 @@ class GeneralLedgerServiceTest extends TestCase
                 'type' => 'credit',
                 'net_amount' => 50000,
             ],
-        ], actor: $fiscalYear->businessUnit->user);
+        ], actor: $fiscalYear->businessUnit->responsibleUser);
 
         $registrar->register(fiscalYear: $fiscalYear, transactionData: [
             'date' => '2025-01-15',
@@ -376,7 +376,7 @@ class GeneralLedgerServiceTest extends TestCase
                 'type' => 'credit',
                 'net_amount' => 20000,
             ],
-        ], actor: $fiscalYear->businessUnit->user);
+        ], actor: $fiscalYear->businessUnit->responsibleUser);
 
         $ledger = (new GeneralLedgerService)->generateForSubAccount($cashSubAccount, $fiscalYear);
 
@@ -418,7 +418,7 @@ class GeneralLedgerServiceTest extends TestCase
                 'type' => 'credit',
                 'net_amount' => 30000,
             ],
-        ], actor: $fiscalYear->businessUnit->user);
+        ], actor: $fiscalYear->businessUnit->responsibleUser);
 
         $registrar->register(fiscalYear: $fiscalYear, transactionData: [
             'date' => '2025-01-10',
@@ -435,7 +435,7 @@ class GeneralLedgerServiceTest extends TestCase
                 'type' => 'debit',
                 'net_amount' => 10000,
             ],
-        ], actor: $fiscalYear->businessUnit->user);
+        ], actor: $fiscalYear->businessUnit->responsibleUser);
 
         $cashbook = (new GeneralLedgerService)->generateCashbook($fiscalYear);
 
@@ -479,7 +479,7 @@ class GeneralLedgerServiceTest extends TestCase
                 'type' => 'credit',
                 'net_amount' => 10000,
             ],
-        ], actor: $fiscal2024->businessUnit->user);
+        ], actor: $fiscal2024->businessUnit->responsibleUser);
 
         // 2025年度の取引（含まれるべき）
         $registrar->register(fiscalYear: $fiscal2025, transactionData: [
@@ -496,7 +496,7 @@ class GeneralLedgerServiceTest extends TestCase
                 'type' => 'credit',
                 'net_amount' => 50000,
             ],
-        ], actor: $fiscal2025->businessUnit->user);
+        ], actor: $fiscal2025->businessUnit->responsibleUser);
 
         $ledger = (new GeneralLedgerService)->generate($cashSubAccount->account, $fiscal2025);
 
@@ -560,7 +560,7 @@ class GeneralLedgerServiceTest extends TestCase
                 'type' => 'credit',
                 'net_amount' => 10000,
             ],
-        ], actor: $fiscalYear->businessUnit->user);
+        ], actor: $fiscalYear->businessUnit->responsibleUser);
 
         // 金庫（除外対象）
         $registrar->register(fiscalYear: $fiscalYear, transactionData: [
@@ -577,7 +577,7 @@ class GeneralLedgerServiceTest extends TestCase
                 'type' => 'credit',
                 'net_amount' => 5000,
             ],
-        ], actor: $fiscalYear->businessUnit->user);
+        ], actor: $fiscalYear->businessUnit->responsibleUser);
 
         $ledger = (new GeneralLedgerService)->generateForSubAccount($subAccountA, $fiscalYear);
 
@@ -622,7 +622,7 @@ class GeneralLedgerServiceTest extends TestCase
                 'type' => 'credit',
                 'net_amount' => 30000,
             ],
-        ], actor: $fiscalYear->businessUnit->user);
+        ], actor: $fiscalYear->businessUnit->responsibleUser);
 
         // 2. 現金が貸方
         $registrar->register(fiscalYear: $fiscalYear, transactionData: [
@@ -639,7 +639,7 @@ class GeneralLedgerServiceTest extends TestCase
                 'type' => 'debit',
                 'net_amount' => 10000,
             ],
-        ], actor: $fiscalYear->businessUnit->user);
+        ], actor: $fiscalYear->businessUnit->responsibleUser);
 
         $cashbook = (new GeneralLedgerService)->generateCashbook($fiscalYear);
 

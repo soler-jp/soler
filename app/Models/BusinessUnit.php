@@ -11,6 +11,7 @@ use DomainException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -72,8 +73,9 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
         ],
     ];
 
+    // responsible_user_id は $fillable から除外する。
+    // 値の設定経路は createWithDefaultAccounts() と将来の transferResponsibility() に限定する。
     protected $fillable = [
-        'user_id',
         'name',
         'type',
         'notes',
@@ -94,9 +96,31 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
         });
     }
 
-    public function user()
+    public function responsibleUser(): BelongsTo
     {
-        return $this->belongsTo(User::class);
+        return $this->belongsTo(User::class, 'responsible_user_id');
+    }
+
+    public function users(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'business_unit_memberships')
+            ->withPivot('role')
+            ->withTimestamps();
+    }
+
+    public function memberships(): HasMany
+    {
+        return $this->hasMany(BusinessUnitMembership::class);
+    }
+
+    public function membershipFor(User $user): ?BusinessUnitMembership
+    {
+        return $this->memberships()->where('user_id', $user->id)->first();
+    }
+
+    public function hasMember(User $user): bool
+    {
+        return $this->memberships()->where('user_id', $user->id)->exists();
     }
 
     public function resolveBusinessUnit(): BusinessUnit
@@ -106,7 +130,7 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
 
     public function canAccess(User $user): bool
     {
-        return $this->user_id === $user->id;
+        return $this->hasMember($user);
     }
 
     public function fiscalYears()
@@ -639,13 +663,30 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
      */
     public static function createWithDefaultAccounts(array $attributes): self
     {
-        return DB::transaction(function () use ($attributes) {
-            $businessUnit = self::create(array_merge([
-                'type' => self::TYPE_GENERAL,
-            ], $attributes));
+        $responsibleUserId = $attributes['responsible_user_id'] ?? null;
+
+        if ($responsibleUserId === null) {
+            throw new \InvalidArgumentException('responsible_user_id is required.');
+        }
+
+        return DB::transaction(function () use ($attributes, $responsibleUserId) {
+            // 通常属性は $fillable を尊重して fill、responsible_user_id だけは
+            // 統制された経路として forceFill で設定する。
+            $businessUnit = (new self)
+                ->fill(array_merge(['type' => self::TYPE_GENERAL], $attributes))
+                ->forceFill(['responsible_user_id' => $responsibleUserId]);
+            $businessUnit->save();
+
+            BusinessUnitMembership::forceCreate([
+                'business_unit_id' => $businessUnit->id,
+                'user_id' => $responsibleUserId,
+                'role' => BusinessUnitMembership::ROLE_MANAGER,
+            ]);
+
+            $responsibleUser = $businessUnit->responsibleUser()->firstOrFail();
 
             foreach (self::$defaultAccounts as $account) {
-                $businessUnit->createAccount($account, $businessUnit->user);
+                $businessUnit->createAccount($account, $responsibleUser);
             }
 
             return $businessUnit;

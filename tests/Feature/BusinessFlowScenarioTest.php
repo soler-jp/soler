@@ -49,7 +49,7 @@ class BusinessFlowScenarioTest extends TestCase
 
         $this->assertDatabaseHas('business_units', [
             'id' => $unit->id,
-            'user_id' => $user->id,
+            'responsible_user_id' => $user->id,
             'current_fiscal_year_id' => $fiscalYear->id,
         ]);
 
@@ -156,7 +156,7 @@ class BusinessFlowScenarioTest extends TestCase
                 'type' => JournalEntry::TYPE_DEBIT,
                 'net_amount' => 12000,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
 
         $registrar->register($fiscalYear, [
             'date' => '2025-04-02',
@@ -172,7 +172,7 @@ class BusinessFlowScenarioTest extends TestCase
                 'type' => JournalEntry::TYPE_CREDIT,
                 'net_amount' => 4000,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
 
         $summaryAfterDaily = $fiscalYear->calculateSummary();
         $this->assertSame(12000, $summaryAfterDaily['actual']['total_income']);

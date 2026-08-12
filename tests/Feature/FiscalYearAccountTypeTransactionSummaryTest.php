@@ -163,7 +163,7 @@ class FiscalYearAccountTypeTransactionSummaryTest extends TestCase
                 'gross_amount' => 10000,
                 'tax_type' => JournalEntry::TAX_TYPE_EXEMPT,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
 
         $registrar->register($fiscalYear, [
             'date' => '2025-03-20',
@@ -181,7 +181,7 @@ class FiscalYearAccountTypeTransactionSummaryTest extends TestCase
                 'net_amount' => 12000,
                 'tax_type' => JournalEntry::TAX_TYPE_EXEMPT,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
 
         $groups = $fiscalYear->monthlyAccountTypeTransactionGroups(
             Account::TYPE_EXPENSE,
@@ -573,7 +573,7 @@ class FiscalYearAccountTypeTransactionSummaryTest extends TestCase
                 'net_amount' => $amount,
                 'tax_type' => $reverse ? JournalEntry::TAX_TYPE_EXEMPT : $taxType,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
     }
 
     private function registerExpense(
@@ -605,7 +605,7 @@ class FiscalYearAccountTypeTransactionSummaryTest extends TestCase
                 'net_amount' => $amount,
                 'tax_type' => $reverse ? $taxType : JournalEntry::TAX_TYPE_EXEMPT,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
     }
 
     private function registerClosingInventoryAdjustment(
@@ -633,7 +633,7 @@ class FiscalYearAccountTypeTransactionSummaryTest extends TestCase
                 'net_amount' => $amount,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
     }
 
     private function registerOpeningInventoryAdjustment(
@@ -661,6 +661,6 @@ class FiscalYearAccountTypeTransactionSummaryTest extends TestCase
                 'net_amount' => $amount,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
     }
 }

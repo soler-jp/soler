@@ -82,8 +82,8 @@ class BusinessUnitTest extends TestCase
             'type' => BusinessUnit::TYPE_REAL_ESTATE,
         ]);
 
-        $this->assertInstanceOf(User::class, $unit->user);
-        $this->assertEquals($user->id, $unit->user->id);
+        $this->assertInstanceOf(User::class, $unit->responsibleUser);
+        $this->assertEquals($user->id, $unit->responsibleUser->id);
     }
 
     #[Test]
@@ -92,7 +92,7 @@ class BusinessUnitTest extends TestCase
         $user = User::factory()->create();
 
         $businessUnit = BusinessUnit::createWithDefaultAccounts([
-            'user_id' => $user->id,
+            'responsible_user_id' => $user->id,
             'name' => '新規事業',
             'type' => BusinessUnit::TYPE_GENERAL,
         ]);
@@ -114,7 +114,7 @@ class BusinessUnitTest extends TestCase
         $user = User::factory()->create();
 
         $businessUnit = BusinessUnit::createWithDefaultAccounts([
-            'user_id' => $user->id,
+            'responsible_user_id' => $user->id,
             'name' => 'NTAデータ検証',
             'type' => BusinessUnit::TYPE_GENERAL,
         ]);
@@ -147,7 +147,7 @@ class BusinessUnitTest extends TestCase
         $user = User::factory()->create();
 
         $businessUnit = BusinessUnit::createWithDefaultAccounts([
-            'user_id' => $user->id,
+            'responsible_user_id' => $user->id,
             'name' => '棚卸科目テスト',
             'type' => BusinessUnit::TYPE_GENERAL,
         ]);
@@ -167,7 +167,7 @@ class BusinessUnitTest extends TestCase
         $user = User::factory()->create();
 
         $businessUnit = BusinessUnit::factory()->create([
-            'user_id' => $user->id,
+            'responsible_user_id' => $user->id,
         ]);
 
         // migration より前に作られた「素の」account を用意する（example/caution は null）。
@@ -208,7 +208,7 @@ class BusinessUnitTest extends TestCase
         $user = User::factory()->create();
 
         $businessUnit = BusinessUnit::factory()->create([
-            'user_id' => $user->id,
+            'responsible_user_id' => $user->id,
             'name' => '既存棚卸科目テスト',
             'type' => BusinessUnit::TYPE_GENERAL,
         ]);
@@ -236,7 +236,7 @@ class BusinessUnitTest extends TestCase
         $user = User::factory()->create();
 
         $businessUnit = BusinessUnit::createWithDefaultAccounts([
-            'user_id' => $user->id,
+            'responsible_user_id' => $user->id,
             'name' => '未分類費用テスト',
             'type' => BusinessUnit::TYPE_GENERAL,
         ]);
@@ -258,7 +258,7 @@ class BusinessUnitTest extends TestCase
         $user = User::factory()->create();
 
         $businessUnit = BusinessUnit::factory()->create([
-            'user_id' => $user->id,
+            'responsible_user_id' => $user->id,
             'name' => '既存事業体（未分類費用未作成）',
             'type' => BusinessUnit::TYPE_GENERAL,
         ]);
@@ -820,7 +820,7 @@ class BusinessUnitTest extends TestCase
         $account = $businessUnit->createAccount([
             'name' => '仮払金',
             'type' => 'asset',
-        ], $businessUnit->user);
+        ], $businessUnit->responsibleUser);
 
         $this->assertDatabaseHas('accounts', [
             'id' => $account->id,
@@ -999,7 +999,7 @@ class BusinessUnitTest extends TestCase
                 'type' => 'credit',
                 'net_amount' => 1000,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
 
         (new TransactionRegistrar)->register($fiscalYear, [
             'date' => '2025-01-20',
@@ -1015,7 +1015,7 @@ class BusinessUnitTest extends TestCase
                 'type' => 'credit',
                 'net_amount' => 2000,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
 
         $businessCard = CreditCard::factory()->create([
             'business_unit_id' => $businessUnit->id,

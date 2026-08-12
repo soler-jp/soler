@@ -83,7 +83,7 @@ class AuditLogScopeTest extends TestCase
                         new AuditTarget(AuditTargetRole::Source, $bu),
                         new AuditTarget(AuditTargetRole::Affected, $bu),
                     ],
-                    actor: $bu->user,
+                    actor: $bu->responsibleUser,
                 );
             });
         });
@@ -136,7 +136,7 @@ class AuditLogScopeTest extends TestCase
                 $log = $logger->record(
                     event: AuditEvent::TransactionDeactivated,
                     targets: [new AuditTarget(AuditTargetRole::Subject, $bu)],
-                    actor: $bu->user,
+                    actor: $bu->responsibleUser,
                 );
             });
         });
@@ -153,8 +153,8 @@ class AuditLogScopeTest extends TestCase
         $log->forceFill([
             'business_unit_id' => $businessUnit->id,
             'event_type' => AuditEvent::TransactionDeactivated->value,
-            'actor_id' => $businessUnit->user->id,
-            'actor_label' => $businessUnit->user->name,
+            'actor_id' => $businessUnit->responsibleUser->id,
+            'actor_label' => $businessUnit->responsibleUser->name,
             'reason' => 'scope test',
             'payload_version' => 1,
             'changes' => null,

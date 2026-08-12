@@ -110,7 +110,7 @@ class TransactionRegistrarTest extends TestCase
         ];
 
         $registrar = new TransactionRegistrar;
-        $transaction = $registrar->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->user);
+        $transaction = $registrar->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->responsibleUser);
 
         $this->assertDatabaseHas('transactions', [
             'id' => $transaction->id,
@@ -141,7 +141,7 @@ class TransactionRegistrarTest extends TestCase
                 'type' => 'credit',
                 'net_amount' => 1000,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
 
         $this->assertSame(1000, $transaction->journalEntries()->where('type', 'debit')->first()->net_amount);
         $this->assertDatabaseHas('journal_entries', [
@@ -404,7 +404,7 @@ class TransactionRegistrarTest extends TestCase
                 'type' => 'credit',
                 'net_amount' => 1000,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
 
         $this->assertNull($transaction->counterparty_id);
     }
@@ -538,7 +538,7 @@ class TransactionRegistrarTest extends TestCase
             ],
         ];
 
-        $registrar->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->user);
+        $registrar->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->responsibleUser);
     }
 
     #[Test]
@@ -564,7 +564,7 @@ class TransactionRegistrarTest extends TestCase
                 'type' => 'credit',
                 'net_amount' => 1000,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
     }
 
     #[Test]
@@ -596,7 +596,7 @@ class TransactionRegistrarTest extends TestCase
         $this->expectException(\DomainException::class);
         $this->expectExceptionMessage('仕訳の金額がバランスしていません（借方: 1000 / 貸方: 800 / 差額: +200）');
 
-        $registrar->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->user);
+        $registrar->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->responsibleUser);
     }
 
     #[Test]
@@ -617,7 +617,7 @@ class TransactionRegistrarTest extends TestCase
             ['sub_account_id' => $subAccount->id, 'type' => 'credit', 'net_amount' => 1000],
         ];
 
-        (new TransactionRegistrar)->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->user);
+        (new TransactionRegistrar)->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->responsibleUser);
     }
 
     #[Test]
@@ -637,7 +637,7 @@ class TransactionRegistrarTest extends TestCase
             ['sub_account_id' => $subAccount->id, 'type' => 'debit', 'net_amount' => 1000],
         ];
 
-        (new TransactionRegistrar)->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->user);
+        (new TransactionRegistrar)->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->responsibleUser);
     }
 
     #[Test]
@@ -658,7 +658,7 @@ class TransactionRegistrarTest extends TestCase
             ['sub_account_id' => $subAccount->id, 'type' => 'credit', 'net_amount' => 900],
         ];
 
-        (new TransactionRegistrar)->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->user);
+        (new TransactionRegistrar)->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->responsibleUser);
     }
 
     #[Test]
@@ -679,7 +679,7 @@ class TransactionRegistrarTest extends TestCase
             ['sub_account_id' => $subAccount->id, 'type' => 'credit', 'net_amount' => 500],
         ];
 
-        (new TransactionRegistrar)->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->user);
+        (new TransactionRegistrar)->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->responsibleUser);
     }
 
     #[Test]
@@ -700,7 +700,7 @@ class TransactionRegistrarTest extends TestCase
             ['sub_account_id' => $subAccount->id, 'type' => 'credit', 'net_amount' => 0],
         ];
 
-        (new TransactionRegistrar)->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->user);
+        (new TransactionRegistrar)->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->responsibleUser);
     }
 
     #[Test]
@@ -721,7 +721,7 @@ class TransactionRegistrarTest extends TestCase
             ['sub_account_id' => $subAccount->id, 'type' => 'credit', 'net_amount' => 1000],
         ];
 
-        (new TransactionRegistrar)->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->user);
+        (new TransactionRegistrar)->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->responsibleUser);
     }
 
     #[Test]
@@ -738,7 +738,7 @@ class TransactionRegistrarTest extends TestCase
 
         $journalEntriesData = [];
 
-        (new TransactionRegistrar)->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->user);
+        (new TransactionRegistrar)->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->responsibleUser);
     }
 
     #[Test]
@@ -759,7 +759,7 @@ class TransactionRegistrarTest extends TestCase
             ['sub_account_id' => $subAccount->id, 'type' => 'debit', 'net_amount' => 1000],
         ];
 
-        (new TransactionRegistrar)->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->user);
+        (new TransactionRegistrar)->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->responsibleUser);
     }
 
     #[Test]
@@ -792,7 +792,7 @@ class TransactionRegistrarTest extends TestCase
             ],
         ];
 
-        $transaction = $registrar->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->user);
+        $transaction = $registrar->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->responsibleUser);
 
         $this->assertDatabaseHas('transactions', [
             'id' => $transaction->id,
@@ -833,7 +833,7 @@ class TransactionRegistrarTest extends TestCase
         $this->expectException(\DomainException::class);
         $this->expectExceptionMessage('仕訳の金額がバランスしていません');
 
-        $registrar->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->user);
+        $registrar->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->responsibleUser);
     }
 
     #[Test]
@@ -869,7 +869,7 @@ class TransactionRegistrarTest extends TestCase
         $this->expectException(ValidationException::class);
         $this->expectExceptionMessage('消費税額');
 
-        $registrar->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->user);
+        $registrar->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->responsibleUser);
     }
 
     #[Test]
@@ -906,7 +906,7 @@ class TransactionRegistrarTest extends TestCase
             ],
         ];
 
-        $transaction = $registrar->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->user);
+        $transaction = $registrar->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->responsibleUser);
 
         $this->assertDatabaseHas('transactions', [
             'id' => $transaction->id,
@@ -944,7 +944,7 @@ class TransactionRegistrarTest extends TestCase
             ],
         ];
 
-        $transaction = $registrar->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->user);
+        $transaction = $registrar->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->responsibleUser);
 
         $this->assertDatabaseHas('transactions', [
             'id' => $transaction->id,
@@ -980,7 +980,7 @@ class TransactionRegistrarTest extends TestCase
             ],
         ];
 
-        $transaction = $registrar->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->user);
+        $transaction = $registrar->register($fiscalYear, $transactionData, $journalEntriesData, $fiscalYear->businessUnit->responsibleUser);
 
         $this->assertDatabaseHas('transactions', [
             'id' => $transaction->id,
@@ -1010,7 +1010,7 @@ class TransactionRegistrarTest extends TestCase
                 'net_amount' => 3000,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
 
         $this->assertSame(0, $transaction->journalEntries()->where('type', 'debit')->first()->tax_amount);
         $this->assertSame(0, $transaction->journalEntries()->where('type', 'credit')->first()->tax_amount);
@@ -1040,7 +1040,7 @@ class TransactionRegistrarTest extends TestCase
                 'tax_amount' => 0,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
 
         $this->assertSame(
             JournalEntry::TAX_AMOUNT_SOURCE_USER_INPUT,
@@ -1076,7 +1076,7 @@ class TransactionRegistrarTest extends TestCase
                 'gross_amount' => 1100,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
 
         $debit = $transaction->journalEntries()->where('type', 'debit')->firstOrFail();
         $credit = $transaction->journalEntries()->where('type', 'credit')->firstOrFail();
@@ -1119,7 +1119,7 @@ class TransactionRegistrarTest extends TestCase
                 'gross_amount' => 1000,
                 'tax_type' => JournalEntry::TAX_TYPE_EXEMPT,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
 
         $this->assertTrue($transaction->journalEntries->every(function ($entry) {
             return $entry->net_amount === 1000
@@ -1156,7 +1156,7 @@ class TransactionRegistrarTest extends TestCase
                 'gross_amount' => 10000,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
 
         $this->assertCount(3, $transaction->journalEntries);
         $this->assertSame(60, $transaction->business_ratio);
@@ -1201,7 +1201,7 @@ class TransactionRegistrarTest extends TestCase
                 'gross_amount' => 10000,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
 
         $this->assertCount(2, $transaction->journalEntries);
         $this->assertSame(100, $transaction->business_ratio);
@@ -1240,7 +1240,7 @@ class TransactionRegistrarTest extends TestCase
                 'gross_amount' => 10000,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
 
         $this->assertCount(2, $transaction->journalEntries);
 
@@ -1280,7 +1280,7 @@ class TransactionRegistrarTest extends TestCase
                 'gross_amount' => 10000,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
     }
 
     #[Test]
@@ -1312,7 +1312,7 @@ class TransactionRegistrarTest extends TestCase
                 'gross_amount' => 10000,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
     }
 
     #[Test]
@@ -1340,7 +1340,7 @@ class TransactionRegistrarTest extends TestCase
                 'gross_amount' => 1100,
                 'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_SALES_10,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
 
         $debit = $transaction->journalEntries()->where('type', 'debit')->firstOrFail();
         $credit = $transaction->journalEntries()->where('type', 'credit')->firstOrFail();
@@ -1411,7 +1411,7 @@ class TransactionRegistrarTest extends TestCase
                 'net_amount' => 1000,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
     }
 
     #[Test]
@@ -1442,7 +1442,7 @@ class TransactionRegistrarTest extends TestCase
                 'gross_amount' => 1100,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
     }
 
     #[Test]
@@ -1470,7 +1470,7 @@ class TransactionRegistrarTest extends TestCase
                 'gross_amount' => 1000,
                 'tax_type' => JournalEntry::TAX_TYPE_EXEMPT,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
 
         $this->assertTrue($transaction->journalEntries->every(function ($entry) {
             return $entry->net_amount === 1000
@@ -1505,7 +1505,7 @@ class TransactionRegistrarTest extends TestCase
                 'gross_amount' => 1000,
                 'tax_type' => JournalEntry::TAX_TYPE_ZERO_RATED,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
 
         $credit = $transaction->journalEntries()->where('type', 'credit')->firstOrFail();
 
@@ -1837,7 +1837,7 @@ class TransactionRegistrarTest extends TestCase
                 'gross_amount' => 1100,
                 'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
     }
 
     #[Test]
@@ -1868,7 +1868,7 @@ class TransactionRegistrarTest extends TestCase
                 'gross_amount' => 1100,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
     }
 
     #[Test]
@@ -1900,7 +1900,7 @@ class TransactionRegistrarTest extends TestCase
                 'type' => 'credit',
                 'net_amount' => 1000,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
     }
 
     #[Test]

@@ -26,7 +26,7 @@ class BusinessUnitFiscalYearTest extends TestCase
     public function create_fiscal_yearは年だけ指定して正しく作成される()
     {
         $user = User::factory()->create();
-        $businessUnit = BusinessUnit::factory()->create(['user_id' => $user->id]);
+        $businessUnit = BusinessUnit::factory()->create(['responsible_user_id' => $user->id]);
 
         $fiscalYear = $businessUnit->createFiscalYear(2025, $user);
 
@@ -48,7 +48,7 @@ class BusinessUnitFiscalYearTest extends TestCase
     {
         $user = User::factory()->create();
         $otherUser = User::factory()->create();
-        $businessUnit = BusinessUnit::factory()->create(['user_id' => $user->id]);
+        $businessUnit = BusinessUnit::factory()->create(['responsible_user_id' => $user->id]);
 
         $this->expectException(AuthorizationException::class);
 
@@ -83,7 +83,7 @@ class BusinessUnitFiscalYearTest extends TestCase
     public function 初回作成した_fiscal_yearは自動でis_activeになる()
     {
         $user = User::factory()->create();
-        $businessUnit = BusinessUnit::factory()->create(['user_id' => $user->id]);
+        $businessUnit = BusinessUnit::factory()->create(['responsible_user_id' => $user->id]);
 
         $this->assertDatabaseMissing('fiscal_years', [
             'business_unit_id' => $businessUnit->id,
@@ -103,7 +103,7 @@ class BusinessUnitFiscalYearTest extends TestCase
     public function fiscal_year作成時に2つ目以降はis_activeがfalseで作成される()
     {
         $user = User::factory()->create();
-        $businessUnit = BusinessUnit::factory()->create(['user_id' => $user->id]);
+        $businessUnit = BusinessUnit::factory()->create(['responsible_user_id' => $user->id]);
 
         // 1つ目作成でactiveになる
         $businessUnit->createFiscalYear(2024, $user);
@@ -122,7 +122,7 @@ class BusinessUnitFiscalYearTest extends TestCase
     public function closeで会計年度を決算済みにできる()
     {
         $user = User::factory()->create();
-        $businessUnit = BusinessUnit::factory()->create(['user_id' => $user->id]);
+        $businessUnit = BusinessUnit::factory()->create(['responsible_user_id' => $user->id]);
 
         $fiscalYear = $businessUnit->createFiscalYear(2025, $user);
 
@@ -144,7 +144,7 @@ class BusinessUnitFiscalYearTest extends TestCase
     public function blue_return_statementの集計はサービスに委譲される()
     {
         $user = User::factory()->create();
-        $businessUnit = BusinessUnit::factory()->create(['user_id' => $user->id]);
+        $businessUnit = BusinessUnit::factory()->create(['responsible_user_id' => $user->id]);
 
         $fiscalYear = $businessUnit->createFiscalYear(2025, $user);
 
@@ -176,7 +176,7 @@ class BusinessUnitFiscalYearTest extends TestCase
     public function すでに決算済みの会計年度を_closeしようとすると例外になる()
     {
         $user = User::factory()->create();
-        $businessUnit = BusinessUnit::factory()->create(['user_id' => $user->id]);
+        $businessUnit = BusinessUnit::factory()->create(['responsible_user_id' => $user->id]);
 
         $fiscalYear = $businessUnit->createFiscalYear(2025, $user);
         $fiscalYear->update(['is_closed' => true, 'is_active' => false]);
@@ -224,7 +224,7 @@ class BusinessUnitFiscalYearTest extends TestCase
                 'type' => JournalEntry::TYPE_CREDIT,
                 'net_amount' => 30000,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
 
         (new TransactionRegistrar)->register($fiscalYear, [
             'date' => '2025-05-10',
@@ -240,7 +240,7 @@ class BusinessUnitFiscalYearTest extends TestCase
                 'type' => JournalEntry::TYPE_CREDIT,
                 'net_amount' => 5000,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
 
         $fiscalYear->close($user);
 
@@ -316,7 +316,7 @@ class BusinessUnitFiscalYearTest extends TestCase
                 'type' => JournalEntry::TYPE_CREDIT,
                 'net_amount' => 10000,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
 
         $fiscalYear->close($user);
 
@@ -379,7 +379,7 @@ class BusinessUnitFiscalYearTest extends TestCase
                 'type' => JournalEntry::TYPE_CREDIT,
                 'net_amount' => 50000,
             ],
-        ], $fiscalYear->businessUnit->user);
+        ], $fiscalYear->businessUnit->responsibleUser);
 
         $fiscalYear->close($user);
 

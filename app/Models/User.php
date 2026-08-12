@@ -7,6 +7,8 @@ use App\Exceptions\PhysicalDeletionNotAllowed;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
@@ -63,17 +65,23 @@ class User extends Authenticatable
         ];
     }
 
-    public function businessUnits()
+    public function businessUnits(): BelongsToMany
     {
-        return $this->hasMany(BusinessUnit::class);
+        return $this->belongsToMany(BusinessUnit::class, 'business_unit_memberships')
+            ->withPivot('role')
+            ->withTimestamps();
+    }
+
+    public function businessUnitMemberships(): HasMany
+    {
+        return $this->hasMany(BusinessUnitMembership::class);
     }
 
     public function createBusinessUnitWithDefaults(array $attributes): BusinessUnit
     {
-
         return \DB::transaction(function () use ($attributes) {
             $bu = BusinessUnit::createWithDefaultAccounts(
-                array_merge($attributes, ['user_id' => $this->id])
+                array_merge($attributes, ['responsible_user_id' => $this->id])
             );
 
             $this->current_business_unit_id = $bu->id;
@@ -101,8 +109,8 @@ class User extends Authenticatable
 
     public function setSelectedBusinessUnit(BusinessUnit $unit): void
     {
-        if ($unit->user_id !== $this->id) {
-            throw new \InvalidArgumentException('他人の事業体は選択できません');
+        if (! $unit->hasMember($this)) {
+            throw new \InvalidArgumentException('所属していない事業体は選択できません');
         }
 
         $this->update([

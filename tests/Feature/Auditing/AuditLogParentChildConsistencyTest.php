@@ -29,7 +29,7 @@ class AuditLogParentChildConsistencyTest extends TestCase
     public function test_normal_write_via_audit_logger_keeps_parent_and_target_in_sync(): void
     {
         $bu = BusinessUnit::factory()->create();
-        $actor = $bu->user;
+        $actor = $bu->responsibleUser;
         $logger = app(AuditLogger::class);
 
         DB::transaction(function () use ($logger, $bu, $actor) {
@@ -48,7 +48,7 @@ class AuditLogParentChildConsistencyTest extends TestCase
     public function test_normal_write_with_multiple_targets_keeps_all_in_sync(): void
     {
         $bu = BusinessUnit::factory()->create();
-        $actor = $bu->user;
+        $actor = $bu->responsibleUser;
         $logger = app(AuditLogger::class);
 
         DB::transaction(function () use ($logger, $bu, $actor) {
@@ -72,7 +72,7 @@ class AuditLogParentChildConsistencyTest extends TestCase
     public function test_multiple_sequential_writes_keep_each_pair_consistent(): void
     {
         $bu = BusinessUnit::factory()->create();
-        $actor = $bu->user;
+        $actor = $bu->responsibleUser;
         $logger = app(AuditLogger::class);
 
         for ($i = 0; $i < 5; $i++) {

@@ -138,7 +138,7 @@ class DashboardManagementSummaryTest extends TestCase
                 'net_amount' => $amount,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
-        ], $unit->user);
+        ], $unit->responsibleUser);
     }
 
     private function registerExpense(
@@ -164,7 +164,7 @@ class DashboardManagementSummaryTest extends TestCase
                 'net_amount' => $amount,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
-        ], $unit->user);
+        ], $unit->responsibleUser);
     }
 
     private function registerClosingInventoryAdjustment(
@@ -191,6 +191,6 @@ class DashboardManagementSummaryTest extends TestCase
                 'net_amount' => $amount,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
-        ], $unit->user);
+        ], $unit->responsibleUser);
     }
 }

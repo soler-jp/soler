@@ -156,7 +156,7 @@ class AuditLogForeignKeyGuardTest extends TestCase
                 $log = $logger->record(
                     event: AuditEvent::TransactionDeactivated,
                     targets: [new AuditTarget(AuditTargetRole::Subject, $bu)],
-                    actor: $actor ?? $bu->user,
+                    actor: $actor ?? $bu->responsibleUser,
                 );
             });
         });

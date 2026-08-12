@@ -211,7 +211,7 @@ class SetupWizardTest extends TestCase
             ->call('submit');
 
         $this->assertDatabaseHas('business_units', [
-            'user_id' => $user->id,
+            'responsible_user_id' => $user->id,
             'name' => 'テスト事業',
             'type' => 'general',
         ]);

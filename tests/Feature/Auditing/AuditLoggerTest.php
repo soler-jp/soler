@@ -158,7 +158,7 @@ class AuditLoggerTest extends TestCase
     {
         $bu1 = BusinessUnit::factory()->create();
         $bu2 = BusinessUnit::factory()->create();
-        $actor = $bu1->user;
+        $actor = $bu1->responsibleUser;
         $logger = app(AuditLogger::class);
 
         $this->expectException(InvalidArgumentException::class);
@@ -502,7 +502,7 @@ class AuditLoggerTest extends TestCase
     {
         [$businessUnit, $actor] = $this->makeActorAndBusinessUnit();
         // 同じ BU 内の 2 つのリソースを模す
-        $another = BusinessUnit::factory()->create(['user_id' => $businessUnit->user_id]);
+        $another = BusinessUnit::factory()->create(['responsible_user_id' => $businessUnit->responsible_user_id]);
         // 同じ BU にしたいので resolveBusinessUnit の一致を保つよう $businessUnit の複製を渡す
         $logger = app(AuditLogger::class);
 
@@ -534,6 +534,6 @@ class AuditLoggerTest extends TestCase
     {
         $bu = BusinessUnit::factory()->create();
 
-        return [$bu, $bu->user];
+        return [$bu, $bu->responsibleUser];
     }
 }
