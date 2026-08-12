@@ -28,6 +28,7 @@
             'items' => [
                 ['label' => __('navigation.fixed_assets'), 'route' => 'fixed-assets.index'],
                 ['label' => __('navigation.counterparties'), 'route' => 'counterparties.index'],
+                ['label' => __('navigation.credit_cards'), 'route' => 'credit-cards.index', 'active' => 'credit-cards.*'],
                 ['label' => __('navigation.blue_return_pdf'), 'route' => 'blue-return-statement.pdf.show'],
                 ['label' => __('navigation.audit_logs'), 'route' => 'audit-logs.index'],
             ],
@@ -109,7 +110,7 @@
                         @foreach ($section['items'] as $item)
                             @if (isset($item['route']))
                                 @php
-                                    $isActive = request()->routeIs($item['route']);
+                                    $isActive = request()->routeIs($item['active'] ?? $item['route']);
                                 @endphp
                                 <a href="{{ route($item['route']) }}"
                                     @class([
@@ -189,7 +190,7 @@
                 @foreach ($section['items'] as $item)
                     @if (isset($item['route']))
                         @php
-                            $isActive = request()->routeIs($item['route']);
+                            $isActive = request()->routeIs($item['active'] ?? $item['route']);
                             $linkClasses = $isActive
                                 ? 'border-brand bg-canvas font-semibold text-content'
                                 : 'border-transparent text-chrome-fg hover:border-chrome-muted/40 hover:bg-chrome-hover';

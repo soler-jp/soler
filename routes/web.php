@@ -32,6 +32,10 @@ Route::middleware(['auth'])->group(function () {
 
     Route::get('/counterparties', [PortalController::class, 'counterparties'])
         ->name('counterparties.index');
+    Route::get('/credit-cards', [PortalController::class, 'creditCards'])
+        ->name('credit-cards.index');
+    Route::get('/credit-cards/{creditCard}', [PortalController::class, 'creditCardShow'])
+        ->name('credit-cards.show');
 
     Route::get('/blue-return-statement/pdf', [BlueReturnStatementPdfController::class, 'show'])
         ->name('blue-return-statement.pdf.show');

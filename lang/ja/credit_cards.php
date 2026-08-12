@@ -1,0 +1,67 @@
+<?php
+
+return [
+    'title' => 'クレジットカード',
+    'description' => '登録済みのクレジットカードごとに、月別の取込状況と明細レビュー状況を確認します。',
+    'index' => [
+        'empty_title' => 'クレジットカードがまだ登録されていません',
+        'empty_description' => 'まずは入出金の場所からクレジットカードを登録してください。',
+        'empty_action' => '入出金の場所を開く',
+        'open' => '明細を見る',
+        'imported_symbol' => '○',
+        'not_imported_symbol' => '×',
+    ],
+    'show' => [
+        'back' => '一覧へ戻る',
+        'upload' => 'CSV取り込み',
+        'upload_hint' => '次のコミットで接続します。ここにD&Dも対応予定です。',
+        'month_tabs' => '取込月',
+        'parser_format' => 'CSV形式: :parser',
+        'tab_summary' => ':status / 未処理 :count件',
+        'empty_title' => 'まだ取込データがありません',
+        'empty_description' => '右上の CSV取り込み から、このカードの利用明細CSVを取り込めるようにします。',
+        'summary' => [
+            'period' => '利用期間',
+            'billed_on' => '請求日',
+            'paid_on' => '支払日',
+            'total_amount' => '請求額',
+            'line_count' => '件数',
+            'unreviewed_count' => '未処理',
+            'imported_at' => '取込日時',
+            'count_format' => ':count件',
+        ],
+        'table' => [
+            'used_on' => '利用日',
+            'merchant_name' => '利用先',
+            'description' => '摘要',
+            'amount' => '金額',
+            'status' => '状態',
+        ],
+        'no_description' => '摘要なし',
+        'no_merchant' => '利用先なし',
+        'no_lines' => 'この月の明細はありません。',
+    ],
+    'ownership_types' => [
+        'business' => '事業用',
+        'personal' => 'プライベート',
+    ],
+    'parser_labels' => [
+        'orico_csv_v1' => 'Orico',
+        'aeon_csv_v1' => 'イオンカード',
+        'rakuten_csv_v1' => '楽天カード',
+        'generic_csv_v1' => '自動判別',
+    ],
+    'statement_statuses' => [
+        'empty' => '未取込',
+        'imported' => '取込済み',
+        'reviewing' => 'レビュー中',
+        'completed' => '完了',
+    ],
+    'line_statuses' => [
+        'unreviewed' => '未レビュー',
+        'registered' => '登録済み',
+        'private' => '私用',
+        'duplicate' => '重複',
+        'ignored' => '無視',
+    ],
+];
