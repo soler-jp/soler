@@ -13,7 +13,7 @@
 
     <form wire:submit="submit" class="mt-6 space-y-5">
         <p class="text-sm leading-6 text-slate-700">
-            ここで登録できるのは<strong>普通預金</strong>のみです。当座預金・定期預金は、サイドメニューの[銀行口座]から追加してください。
+            {{ __('setup_todos.bank_account.form.description', ['date' => $todo->fiscalYear?->start_date?->format('Y/n/j')]) }}
         </p>
 
         <div class="space-y-4">
@@ -22,15 +22,15 @@
                     class="rounded border border-slate-200 bg-slate-50 p-4">
                     <div class="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] md:items-start">
                         <div>
-                            <x-input-label value="銀行名" />
+                            <x-input-label :value="__('setup_todos.bank_account.form.name_label')" />
                             <x-text-input wire:model="inputs.bank_accounts.{{ $index }}.label"
                                 class="mt-1 block w-full"
-                                placeholder="例: 〇〇銀行 ( 1234 )" />
+                                :placeholder="__('setup_todos.bank_account.form.placeholder')" />
                             <x-input-error :messages="$errors->get('inputs.bank_accounts.'.$index.'.label')" class="mt-2" />
                         </div>
 
                         <div>
-                            <x-input-label value="残高" />
+                            <x-input-label :value="__('setup_todos.bank_account.form.opening_balance_label')" />
                             <x-text-input type="number"
                                 wire:model="inputs.bank_accounts.{{ $index }}.opening_balance"
                                 class="mt-1 block w-full"
@@ -46,20 +46,20 @@
             @endforeach
 
             <div>
-                <x-ui.button-add type="button" wire:click="addItem('bank_accounts')">口座を追加</x-ui.button-add>
+                <x-ui.button-add type="button" wire:click="addItem('bank_accounts')">{{ __('setup_todos.bank_account.form.add_button') }}</x-ui.button-add>
             </div>
 
             <x-input-error :messages="$errors->get('inputs.bank_accounts')" />
         </div>
 
         <div class="flex flex-wrap items-center justify-end gap-3 pt-2">
-            <x-ui.button-cancel type="button" wire:click="complete" wire:loading.attr="disabled">登録しない</x-ui.button-cancel>
+            <x-ui.button-cancel type="button" wire:click="complete" wire:loading.attr="disabled">{{ __('setup_todos.bank_account.form.skip_button') }}</x-ui.button-cancel>
 
-            <x-ui.button-submit wire:loading.attr="disabled">銀行口座を登録する</x-ui.button-submit>
+            <x-ui.button-submit wire:loading.attr="disabled">{{ __('setup_todos.bank_account.form.submit_button') }}</x-ui.button-submit>
         </div>
 
         <p class="text-sm text-slate-500">
-            後で追加する場合は、サイドメニューの[銀行口座]から追加できます。
+            {{ __('setup_todos.bank_account.form.footer') }}
         </p>
 
     </form>

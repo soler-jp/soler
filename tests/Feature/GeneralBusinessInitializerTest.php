@@ -408,8 +408,8 @@ class GeneralBusinessInitializerTest extends TestCase
         $this->assertDatabaseHas('todos', [
             'business_unit_id' => $unit->id,
             'fiscal_year_id' => $unit->currentFiscalYear->id,
-            'title' => '銀行口座を登録する',
-            'body' => "事業専用の銀行口座の銀行名と、2023/1/1時点での残高を入力してください。\n銀行名のところは`〇〇銀行(1234)`のように、銀行口座の下4桁を入れておくと、同じ銀行で複数の口座がある時に見分けやすいのでオススメです。",
+            'title' => '事業用銀行口座の登録',
+            'body' => "事業のお金の出入りが中心となる銀行口座を登録します。\n完全に事業専用でなくても、プライベートな入出金が混ざっていても構いません。",
             'source_type' => Todo::SOURCE_TYPE_SYSTEM,
             'todo_type' => Todo::TODO_TYPE_WIZARD_BANK_ACCOUNT,
             'status' => Todo::STATUS_PENDING,
@@ -498,7 +498,7 @@ class GeneralBusinessInitializerTest extends TestCase
 
         $this->assertDatabaseMissing('todos', [
             'business_unit_id' => $unit->id,
-            'title' => '銀行口座を登録する',
+            'title' => '事業用銀行口座の登録',
             'todo_type' => Todo::TODO_TYPE_WIZARD_BANK_ACCOUNT,
         ]);
     }

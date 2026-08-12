@@ -57,7 +57,7 @@ class TodoCardTest extends TestCase
         $todo = Todo::factory()->create([
             'business_unit_id' => $businessUnit->id,
             'fiscal_year_id' => $fiscalYear->id,
-            'title' => '銀行口座を登録する',
+            'title' => '事業用銀行口座の登録',
             'body' => "口座を**まとめて**登録します\n\n- 銀行名\n- 期首残高",
             'todo_type' => Todo::TODO_TYPE_WIZARD_BANK_ACCOUNT,
             'status' => Todo::STATUS_PENDING,
@@ -65,15 +65,15 @@ class TodoCardTest extends TestCase
 
         Livewire::actingAs($user)
             ->test(TodoCard::class, ['todo' => $todo])
-            ->assertSee('銀行口座を登録する')
+            ->assertSee('事業用銀行口座の登録')
             ->assertSeeHtml('<strong>まとめて</strong>')
             ->assertSeeHtml('<li>銀行名</li>')
-            ->assertSee('普通預金')
+            ->assertSee('2026/1/1 時点での残高を入力してください。あとで修正することもできます。1つの銀行で複数の口座がある場合は 〇〇銀行(1234) などと区別できるようにしてください。')
             ->assertSee('銀行名')
             ->assertSee('残高')
             ->assertSee('口座を追加')
             ->assertSee('登録しない')
-            ->assertSee('後で追加する場合は、サイドメニューの[銀行口座]から追加できます');
+            ->assertSee('あとから追加する場合は、サイドメニューの［入出金の場所］から追加できます。');
     }
 
     #[Test]

@@ -22,7 +22,7 @@ class PortalControllerTodoTest extends TestCase
         Todo::factory()->create([
             'business_unit_id' => $businessUnit->id,
             'fiscal_year_id' => $fiscalYear->id,
-            'title' => '銀行口座を登録する',
+            'title' => '事業用銀行口座の登録',
             'todo_type' => Todo::TODO_TYPE_WIZARD_BANK_ACCOUNT,
             'status' => Todo::STATUS_PENDING,
         ]);
@@ -31,7 +31,7 @@ class PortalControllerTodoTest extends TestCase
             ->get(route('dashboard'))
             ->assertOk()
             ->assertSee('先に進める準備')
-            ->assertSee('銀行口座を登録する')
+            ->assertSee('事業用銀行口座の登録')
             ->assertSeeLivewire('todo-card');
     }
 }
