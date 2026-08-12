@@ -65,7 +65,13 @@
     ];
 @endphp
 
-<div x-data="{ guidePage: 1 }" class="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-sm sm:p-10">
+<div x-data="{
+    guidePage: 1,
+    setGuidePage(page) {
+        this.guidePage = page;
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+}" class="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-sm sm:p-10">
     <div class="space-y-6">
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="rounded-full bg-slate-100 px-4 py-2 text-sm font-medium text-slate-600">
@@ -89,13 +95,13 @@
 
         <div class="flex items-center justify-between gap-4 border-t border-slate-200 pt-6">
             <x-ui.button-back type="button"
-                @click="guidePage = Math.max(1, guidePage - 1)"
+                @click="setGuidePage(Math.max(1, guidePage - 1))"
                 ::disabled="guidePage === 1" />
 
             <div class="flex items-center gap-3">
                 <x-ui.button-next type="button"
                     x-show="guidePage < {{ count($pages) }}"
-                    @click="guidePage = Math.min({{ count($pages) }}, guidePage + 1)" />
+                    @click="setGuidePage(Math.min({{ count($pages) }}, guidePage + 1))" />
 
                 @if (($mode ?? 'initialize') === 'initialize')
                     <x-ui.button-submit type="button"

@@ -118,6 +118,7 @@ class SetupWizard extends Component
         $this->validate($rules);
         $this->step++;
         $this->max_unlocked_step = max($this->max_unlocked_step, $this->step);
+        $this->dispatch('setup-wizard-step-changed');
     }
 
     public function goToStep(int $targetStep): void
@@ -135,6 +136,17 @@ class SetupWizard extends Component
         }
 
         $this->step = $targetStep;
+        $this->dispatch('setup-wizard-step-changed');
+    }
+
+    public function previous(): void
+    {
+        if ($this->step <= 1) {
+            return;
+        }
+
+        $this->step--;
+        $this->dispatch('setup-wizard-step-changed');
     }
 
     public function submit()
@@ -199,6 +211,7 @@ class SetupWizard extends Component
         return view('livewire.setup-wizard', [
             'availableYears' => $this->availableYears(),
             'setupQuestions' => $this->setupQuestions(),
+            'setupQuestionSections' => $this->setupQuestionSections(),
         ]);
     }
 
@@ -216,26 +229,8 @@ class SetupWizard extends Component
             [
                 'key' => InitialSetupData::KEY_BANK_ACCOUNT,
                 'field' => 'bank_account_answer',
-                'title' => '事業専用の銀行口座はありますか？',
-                'description' => '事業専用の銀行口座があれば「はい」を選んでください。生活費にも使っている口座は、この質問には含めません。',
-            ],
-            [
-                'key' => InitialSetupData::KEY_PRIVATE_BANK_ACCOUNT,
-                'field' => 'private_bank_account_answer',
-                'title' => __('setup_wizard.questions.private_bank_account.title'),
-                'description' => __('setup_wizard.questions.private_bank_account.description'),
-            ],
-            [
-                'key' => InitialSetupData::KEY_CASH_ON_HAND,
-                'field' => 'cash_on_hand_answer',
-                'title' => '事業用として管理している現金はありますか？',
-                'description' => 'レジ現金、金庫などがある場合は「はい」を選んでください。普段使いの財布の中のお金は関係ありません。',
-            ],
-            [
-                'key' => InitialSetupData::KEY_PRIVATE_CASH,
-                'field' => 'private_cash_answer',
-                'title' => __('setup_wizard.questions.private_cash.title'),
-                'description' => __('setup_wizard.questions.private_cash.description'),
+                'title' => '事業用に使う銀行口座はありますか？',
+                'description' => '事業のお金の出入りが中心になる銀行口座があれば「はい」を選んでください。',
             ],
             [
                 'key' => InitialSetupData::KEY_BUSINESS_CREDIT_CARD,
@@ -244,34 +239,91 @@ class SetupWizard extends Component
                 'description' => __('setup_wizard.questions.business_credit_card.description'),
             ],
             [
+                'key' => InitialSetupData::KEY_CASH_ON_HAND,
+                'field' => 'cash_on_hand_answer',
+                'title' => '事業用の現金（レジ・金庫など）はありますか？',
+                'description' => 'レジ現金や金庫など、事業用として分けて管理している現金があれば「はい」を選んでください。',
+            ],
+            [
+                'key' => InitialSetupData::KEY_PRIVATE_BANK_ACCOUNT,
+                'field' => 'private_bank_account_answer',
+                'title' => __('setup_wizard.questions.private_bank_account.title'),
+                'description' => __('setup_wizard.questions.private_bank_account.description'),
+            ],
+            [
                 'key' => InitialSetupData::KEY_PRIVATE_CREDIT_CARD,
                 'field' => 'private_credit_card_answer',
                 'title' => __('setup_wizard.questions.private_credit_card.title'),
                 'description' => __('setup_wizard.questions.private_credit_card.description'),
             ],
             [
+                'key' => InitialSetupData::KEY_PRIVATE_CASH,
+                'field' => 'private_cash_answer',
+                'title' => __('setup_wizard.questions.private_cash.title'),
+                'description' => __('setup_wizard.questions.private_cash.description'),
+            ],
+            [
                 'key' => InitialSetupData::KEY_FIXED_ASSET,
                 'field' => 'fixed_asset_answer',
-                'title' => '仕事で1年以上使うもののうち、1つ（または1組）で10万円以上したものはありますか？',
+                'title' => '仕事で1年以上使うもので、1点10万円以上したものはありますか？',
                 'description' => 'パソコン、車、家具など。開業前から持っていたものや、仕事と私生活の両方で使うものも含みます。',
             ],
             [
                 'key' => InitialSetupData::KEY_RECURRING_EXPENSE,
                 'field' => 'recurring_expense_answer',
-                'title' => '定期的な支払いはありますか？',
-                'description' => '家賃・スマホ代・インターネット代・車検代などの支払いがある場合は「はい」を選んでください。',
+                'title' => '毎月または毎年、決まって発生する支払いはありますか？',
+                'description' => '家賃、スマホ代、インターネット代、サブスクリプション（Adobe、AWS、Notionなど）が該当します。',
             ],
             [
                 'key' => InitialSetupData::KEY_RECURRING_INCOME,
                 'field' => 'recurring_income_answer',
-                'title' => '定期的な収入はありますか？',
-                'description' => 'ピアノ教室で月謝を受け取ったり、業務委託で毎月の謝金があったり、1年分のHPの運用管理費などの収入がある場合は「はい」を選んでください。',
+                'title' => '毎月または毎年、決まって発生する収入はありますか？',
+                'description' => 'ピアノ教室の月謝、業務委託の月額報酬、年間契約のサービス提供料などが該当します。',
             ],
             [
                 'key' => InitialSetupData::KEY_COUNTERPARTY,
                 'field' => 'counterparty_answer',
                 'title' => 'よく請求する相手や、よく支払う相手はありますか？',
                 'description' => '登録しておくと、売上や支払いの入力が楽になります。あとからでも登録できます。',
+            ],
+        ];
+    }
+
+    /**
+     * @return array<int, array{title: string, description: string, questions: array<int, array{key: string, field: string, title: string, description: string}>}>
+     */
+    private function setupQuestionSections(): array
+    {
+        $questionsByKey = collect($this->setupQuestions())->keyBy('key');
+
+        return [
+            [
+                'title' => __('setup_wizard.sections.business_resources.title'),
+                'description' => __('setup_wizard.sections.business_resources.description'),
+                'questions' => [
+                    $questionsByKey[InitialSetupData::KEY_BANK_ACCOUNT],
+                    $questionsByKey[InitialSetupData::KEY_BUSINESS_CREDIT_CARD],
+                    $questionsByKey[InitialSetupData::KEY_CASH_ON_HAND],
+                ],
+            ],
+            [
+                'title' => __('setup_wizard.sections.private_resources.title'),
+                'description' => __('setup_wizard.sections.private_resources.description'),
+                'questions' => [
+                    $questionsByKey[InitialSetupData::KEY_PRIVATE_BANK_ACCOUNT],
+                    $questionsByKey[InitialSetupData::KEY_PRIVATE_CREDIT_CARD],
+                    $questionsByKey[InitialSetupData::KEY_PRIVATE_CASH],
+                ],
+            ],
+            [
+                'title' => __('setup_wizard.sections.other_preparation.title'),
+                'description' => __('setup_wizard.sections.other_preparation.description'),
+                'questions' => [
+                    $questionsByKey[InitialSetupData::KEY_FIXED_ASSET],
+                    $questionsByKey[InitialSetupData::KEY_RECURRING_EXPENSE],
+                    $questionsByKey[InitialSetupData::KEY_RECURRING_INCOME],
+                    $questionsByKey[InitialSetupData::KEY_COUNTERPARTY],
+                ],
             ],
         ];
     }

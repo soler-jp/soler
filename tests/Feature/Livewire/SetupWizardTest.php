@@ -47,12 +47,17 @@ class SetupWizardTest extends TestCase
             ->set('name', 'テスト事業')
             ->call('next')
             ->assertSet('step', 2)
+            ->assertDispatched('setup-wizard-step-changed')
             ->set('year', 2026)
             ->call('next')
+            ->assertSet('step', 3)
+            ->assertDispatched('setup-wizard-step-changed')
+            ->call('goToStep', 1)
+            ->assertSet('step', 1)
+            ->assertDispatched('setup-wizard-step-changed')
             ->call('goToStep', 3)
             ->assertSet('step', 3)
-            ->call('goToStep', 1)
-            ->assertSet('step', 1);
+            ->assertDispatched('setup-wizard-step-changed');
     }
 
     #[Test]
@@ -67,6 +72,19 @@ class SetupWizardTest extends TestCase
             ->set('name', 'テスト事業')
             ->call('goToStep', 3)
             ->assertSet('step', 1);
+    }
+
+    #[Test]
+    public function previousで前のstepに戻るとスクロールイベントを発火する(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        Livewire::test(SetupWizard::class)
+            ->set('step', 3)
+            ->call('previous')
+            ->assertSet('step', 2)
+            ->assertDispatched('setup-wizard-step-changed');
     }
 
     #[Test]
@@ -137,6 +155,31 @@ class SetupWizardTest extends TestCase
             ->set('counterparty_answer', InitialSetupData::ANSWER_YES)
             ->call('next')
             ->assertSet('step', 5);
+    }
+
+    #[Test]
+    public function step4の資金周りの質問は事業用と個人用に分かれて表示される(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        Livewire::test(SetupWizard::class)
+            ->set('step', 4)
+            ->assertSee('■ 事業用のもの')
+            ->assertSee('事業のお金の出入りが中心で、その全体をSolerに記録します。')
+            ->assertSeeHtml('md:grid-cols-[minmax(0,1fr)_13rem]')
+            ->assertSee('事業用に使う銀行口座はありますか？')
+            ->assertSee('事業用に使うクレジットカードはありますか？')
+            ->assertSee('事業用の現金（レジ・金庫など）はありますか？')
+            ->assertSee('■ プライベート中心だけれど、事業の支払いにも使うもの')
+            ->assertSee('事業の経費として支払ったときだけ、Solerに記録します。')
+            ->assertSee('プライベート中心の銀行口座から、事業の経費を支払うことはありますか？')
+            ->assertSee('プライベート中心のクレジットカードで、事業の経費を支払うことはありますか？')
+            ->assertSee('プライベートのお財布から、事業の経費を支払うことはありますか？')
+            ->assertSee('その他の状況')
+            ->assertSee('以下に当てはまるものがあれば「はい」を選んでください。')
+            ->assertSee('毎月または毎年、決まって発生する支払いはありますか？')
+            ->assertSee('毎月または毎年、決まって発生する収入はありますか？');
     }
 
     #[Test]
@@ -272,7 +315,7 @@ class SetupWizardTest extends TestCase
 
         Livewire::test(SetupWizard::class)
             ->set('step', 4)
-            ->assertSee('主に、事業専用に使っているクレジットカードはありますか？')
-            ->assertSee('経費にならない支出があっても構いません。');
+            ->assertSee('事業用に使うクレジットカードはありますか？')
+            ->assertSee('事業の支払いが中心のクレジットカードがあれば「はい」を選んでください。');
     }
 }
