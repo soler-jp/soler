@@ -67,6 +67,17 @@ class BusinessUnitMembership extends Model
                 );
             }
         });
+
+        // membership を失ったユーザーが同じ BusinessUnit を選択したまま
+        // 残らないよう、current_business_unit_id を掃除する。
+        // 認可判定は selectedBusinessUnit アクセサ側でも検証しているため、
+        // これは housekeeping であり最後の砦ではない。
+        static::deleted(function (BusinessUnitMembership $membership): void {
+            User::query()
+                ->where('id', $membership->user_id)
+                ->where('current_business_unit_id', $membership->business_unit_id)
+                ->update(['current_business_unit_id' => null]);
+        });
     }
 
     public function businessUnit(): BelongsTo

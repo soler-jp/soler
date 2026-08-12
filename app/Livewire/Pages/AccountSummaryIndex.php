@@ -39,7 +39,7 @@ class AccountSummaryIndex extends Component
 
     public function mount(FiscalYearAccountBreakdownCalculator $calculator): void
     {
-        $fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+        $fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
 
         $this->accountTypeCards = $calculator->calculate($fiscalYear, auth()->user());
     }
@@ -50,7 +50,7 @@ class AccountSummaryIndex extends Component
         ?int $subAccountId,
         string $label,
     ): void {
-        $fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+        $fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
         $calculator = app(FiscalYearAccountBreakdownCalculator::class);
 
         $this->selectedLabel = $label;

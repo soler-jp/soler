@@ -121,7 +121,7 @@ class AccountTypeTransactionIndex extends Component
         $this->accountNames = $config['account_names'];
         $this->excludedAccountNames = $config['excluded_account_names'];
 
-        $fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+        $fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
         $this->fiscalYearYear = $fiscalYear?->year ?? now()->year;
         $this->showTaxTypeColumn = (bool) $fiscalYear?->is_taxable;
         $this->availableAccountCounts = $this->resolveAvailableAccountCounts();
@@ -421,7 +421,7 @@ class AccountTypeTransactionIndex extends Component
 
     private function reloadTransactions(): void
     {
-        $fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+        $fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
 
         if ($this->groupByMonth) {
             $groupedMonths = $this->kind === self::KIND_OTHER
@@ -495,7 +495,7 @@ class AccountTypeTransactionIndex extends Component
             return [];
         }
 
-        $fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+        $fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
         $candidateAccountNames = auth()->user()
             ->selectedBusinessUnit
             ->accounts()

@@ -96,6 +96,29 @@ class User extends Authenticatable
         return $this->belongsTo(BusinessUnit::class, 'current_business_unit_id');
     }
 
+    /**
+     * `$user->selectedBusinessUnit` プロパティアクセスをアクセサで包み、
+     * membership を失った BusinessUnit が漏れないようにする。
+     * 関係自体は eager load 可能なまま残しつつ、読み取り側で必ず所属を検証する。
+     */
+    protected function getSelectedBusinessUnitAttribute(): ?BusinessUnit
+    {
+        /** @var BusinessUnit|null $businessUnit */
+        $businessUnit = $this->getRelationValue('selectedBusinessUnit');
+
+        if ($businessUnit === null) {
+            return null;
+        }
+
+        if (! $businessUnit->hasMember($this)) {
+            $this->unsetRelation('selectedBusinessUnit');
+
+            return null;
+        }
+
+        return $businessUnit;
+    }
+
     public function selectedBusinessUnitOrFail(): BusinessUnit
     {
         $businessUnit = $this->selectedBusinessUnit;

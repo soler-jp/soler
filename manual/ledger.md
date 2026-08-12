@@ -22,7 +22,7 @@
 ```php
 use App\Services\GeneralLedgerService;
 
-$businessUnit = auth()->user()->selectedBusinessUnit;
+$businessUnit = auth()->user()->selectedBusinessUnitOrFail();
 $fiscalYear = $businessUnit->currentFiscalYear;
 $cashAccount = $businessUnit->getAccountByName('現金');
 
@@ -67,7 +67,7 @@ $ledger = app(GeneralLedgerService::class)->generate($cashAccount, $fiscalYear);
 ```php
 use App\Services\GeneralLedgerService;
 
-$businessUnit = auth()->user()->selectedBusinessUnit;
+$businessUnit = auth()->user()->selectedBusinessUnitOrFail();
 $fiscalYear = $businessUnit->currentFiscalYear;
 $subAccount = $businessUnit->getSubAccountByName('現金', 'レジ現金');
 
@@ -81,7 +81,7 @@ $ledger = app(GeneralLedgerService::class)->generateForSubAccount($subAccount, $
 ```php
 use App\Services\GeneralLedgerService;
 
-$fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+$fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
 
 $cashbook = app(GeneralLedgerService::class)->generateCashbook($fiscalYear);
 ```

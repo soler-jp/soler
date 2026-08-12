@@ -17,7 +17,7 @@
 ### code例
 
 ```php
-$fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+$fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
 
 $balanceSummary = $fiscalYear->calculateBalanceSummary();
 ```

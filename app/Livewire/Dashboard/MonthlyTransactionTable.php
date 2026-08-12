@@ -50,9 +50,9 @@ class MonthlyTransactionTable extends Component
         $this->variant = $variant ?? $accountType;
         $this->accountNames = $accountNames;
         $this->excludedAccountNames = $excludedAccountNames;
-        $this->showTaxTypeColumn = (bool) auth()->user()->selectedBusinessUnit->currentFiscalYear?->is_taxable;
+        $this->showTaxTypeColumn = (bool) auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear?->is_taxable;
 
-        $fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+        $fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
         $this->transactions = $fiscalYear?->monthlyAccountTypeTransactions(
             $this->accountType,
             $this->yearMonth,

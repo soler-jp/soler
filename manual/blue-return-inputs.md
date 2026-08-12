@@ -14,7 +14,7 @@
 ```php
 use App\Models\BlueReturnInput;
 
-$fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+$fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
 
 $fiscalYear->saveBlueReturnInput(BlueReturnInput::KEY_FAMILY_EMPLOYEE_SALARIES, [
     'rows' => [

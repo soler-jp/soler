@@ -17,7 +17,7 @@
 ### code例
 
 ```php
-$fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+$fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
 
 $summary = $fiscalYear->calculateSummary();
 ```
@@ -53,7 +53,7 @@ $summary = $fiscalYear->calculateSummary();
 ### code例
 
 ```php
-$fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+$fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
 
 $amountSummary = $fiscalYear->calculateAmountSummary();
 ```
@@ -106,7 +106,7 @@ $amountSummary = $fiscalYear->calculateAmountSummary();
 ```php
 use App\Models\Account;
 
-$fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+$fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
 
 $months = $fiscalYear->monthlyAccountTypeSummaries(Account::TYPE_REVENUE);
 ```
@@ -135,7 +135,7 @@ $months = $fiscalYear->monthlyAccountTypeSummaries(Account::TYPE_REVENUE);
 ```php
 use App\Models\Account;
 
-$fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+$fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
 
 $transactions = $fiscalYear->monthlyAccountTypeTransactions(
     Account::TYPE_EXPENSE,
@@ -174,7 +174,7 @@ $transactions = $fiscalYear->monthlyAccountTypeTransactions(
 ```php
 use App\Models\Account;
 
-$fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+$fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
 
 $groups = $fiscalYear->monthlyAccountTypeTransactionGroups(Account::TYPE_REVENUE);
 ```

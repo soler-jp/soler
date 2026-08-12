@@ -76,7 +76,7 @@ class MonthlyAccountTypePanel extends Component
     #[On('dashboard-transaction-created')]
     public function reload(): void
     {
-        $fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+        $fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
         $summary = $fiscalYear?->monthlyAccountTypeSummaryData(
             $this->accountType,
             $this->accountNames,

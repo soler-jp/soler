@@ -5,8 +5,10 @@ namespace Tests\Unit;
 use App\Models\BusinessUnit;
 use App\Models\BusinessUnitMembership;
 use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -200,6 +202,75 @@ class BusinessUnitMembershipTest extends TestCase
         $membership->delete();
 
         $this->assertFalse($businessUnit->hasMember($other));
+    }
+
+    #[Test]
+    public function 非責任者のmembership削除で該当ユーザーのcurrent_business_unit_idもクリアされる(): void
+    {
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+        $businessUnit = BusinessUnit::factory()->create(['responsible_user_id' => $owner->id]);
+
+        $membership = BusinessUnitMembership::forceCreate([
+            'business_unit_id' => $businessUnit->id,
+            'user_id' => $other->id,
+            'role' => BusinessUnitMembership::ROLE_VIEWER,
+        ]);
+        $other->setSelectedBusinessUnit($businessUnit);
+        $this->assertSame($businessUnit->id, $other->fresh()->current_business_unit_id);
+
+        $membership->delete();
+
+        $this->assertNull($other->fresh()->current_business_unit_id);
+    }
+
+    #[Test]
+    public function 所属を失った状態ではselected_business_unitはnullを返す(): void
+    {
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+        $businessUnit = BusinessUnit::factory()->create(['responsible_user_id' => $owner->id]);
+
+        $membership = BusinessUnitMembership::forceCreate([
+            'business_unit_id' => $businessUnit->id,
+            'user_id' => $other->id,
+            'role' => BusinessUnitMembership::ROLE_VIEWER,
+        ]);
+        $other->setSelectedBusinessUnit($businessUnit);
+
+        // membership を無理やり剥がす（削除フックが current_business_unit_id を掃除する経路を回避）
+        DB::table('business_unit_memberships')
+            ->where('id', $membership->id)
+            ->delete();
+
+        $other = $other->fresh();
+
+        $this->assertSame($businessUnit->id, $other->current_business_unit_id);
+        $this->assertNull($other->selectedBusinessUnit);
+    }
+
+    #[Test]
+    public function 所属を失った状態ではselected_business_unit_or_failが例外を投げる(): void
+    {
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+        $businessUnit = BusinessUnit::factory()->create(['responsible_user_id' => $owner->id]);
+
+        $membership = BusinessUnitMembership::forceCreate([
+            'business_unit_id' => $businessUnit->id,
+            'user_id' => $other->id,
+            'role' => BusinessUnitMembership::ROLE_VIEWER,
+        ]);
+        $other->setSelectedBusinessUnit($businessUnit);
+
+        DB::table('business_unit_memberships')
+            ->where('id', $membership->id)
+            ->delete();
+
+        $other = $other->fresh();
+
+        $this->expectException(AuthorizationException::class);
+        $other->selectedBusinessUnitOrFail();
     }
 
     #[Test]

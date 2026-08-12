@@ -9,7 +9,7 @@
 `FiscalYear` 経由で生成します。戻り値はPDFのバイナリ文字列です。
 
 ```php
-$fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+$fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
 
 $pdf = $fiscalYear->generateBlueReturnStatementPdf(650_000, [
     'address' => '東京都千代田区霞が関1-2-3',

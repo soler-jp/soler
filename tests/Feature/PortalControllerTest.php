@@ -32,9 +32,12 @@ class PortalControllerTest extends TestCase
             'current_business_unit_id' => $otherUnit->id,
         ])->save();
 
+        // membership を持たない BusinessUnit は selectedBusinessUnit から見えず、
+        // 「選択中の事業体がない」状態として扱われる。ダッシュボードは開けず、
+        // initialize へ誘導される。
         $this->actingAs($user)
             ->get(route('dashboard'))
-            ->assertForbidden();
+            ->assertRedirect(route('initialize'));
     }
 
     #[Test]

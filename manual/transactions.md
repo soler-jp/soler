@@ -79,7 +79,7 @@ app(TransactionRegistrar::class)->register(
 use App\Models\JournalEntry;
 use App\Services\TransactionRegistrar;
 
-$fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+$fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
 $businessUnit = $fiscalYear->businessUnit;
 
 $receiptSubAccount = $businessUnit->getSubAccountByName('現金', '現金');
@@ -120,7 +120,7 @@ app(TransactionRegistrar::class)->register(
 use App\Models\JournalEntry;
 use App\Services\TransactionRegistrar;
 
-$fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+$fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
 $businessUnit = $fiscalYear->businessUnit;
 
 $receiptSubAccount = $businessUnit->getSubAccountByName('現金', '現金');
@@ -161,7 +161,7 @@ app(TransactionRegistrar::class)->register(
 use App\Models\JournalEntry;
 use App\Services\TransactionRegistrar;
 
-$fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+$fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
 $businessUnit = $fiscalYear->businessUnit;
 
 $cashSubAccount = $businessUnit->getSubAccountByName('現金', '現金');
@@ -214,7 +214,7 @@ app(TransactionRegistrar::class)->register(
 use App\Models\JournalEntry;
 use App\Services\TransactionRegistrar;
 
-$fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+$fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
 $businessUnit = $fiscalYear->businessUnit;
 
 $expenseSubAccount = $businessUnit->getSubAccountByName('消耗品費', '消耗品費');
@@ -346,7 +346,7 @@ app(TransactionRevisor::class)->reviseSinglePair(
 use App\Models\JournalEntry;
 use App\Services\TransactionRegistrar;
 
-$fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+$fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
 $businessUnit = $fiscalYear->businessUnit;
 
 $expenseSubAccount = $businessUnit->getSubAccountByName('消耗品費', '消耗品費');
@@ -386,7 +386,7 @@ app(TransactionRegistrar::class)->register(
 use App\Models\JournalEntry;
 use App\Services\TransactionRegistrar;
 
-$fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+$fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
 $businessUnit = $fiscalYear->businessUnit;
 
 $expenseSubAccount = $businessUnit->getSubAccountByName('通信費', '通信費');
@@ -428,7 +428,7 @@ app(TransactionRegistrar::class)->register(
 use App\Models\JournalEntry;
 use App\Services\TransactionRegistrar;
 
-$fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+$fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
 $businessUnit = $fiscalYear->businessUnit;
 
 $expenseSubAccount = $businessUnit->getSubAccountByName('仕入金額', '仕入金額');

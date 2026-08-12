@@ -98,7 +98,7 @@ class TransactionJournalIndex extends Component
 
     protected function refreshAvailableAccountCounts(): void
     {
-        $fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+        $fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
 
         $this->availableDebitAccountCounts = $fiscalYear->transactionJournalAccountNameCounts('debit');
         $this->availableCreditAccountCounts = $fiscalYear->transactionJournalAccountNameCounts('credit');
@@ -219,7 +219,7 @@ class TransactionJournalIndex extends Component
     #[Computed]
     public function debitAccountOptionCounts(): array
     {
-        $fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+        $fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
 
         return $fiscalYear->transactionJournalAvailableAccountNameCounts(
             'debit',
@@ -233,7 +233,7 @@ class TransactionJournalIndex extends Component
     #[Computed]
     public function creditAccountOptionCounts(): array
     {
-        $fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+        $fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
 
         return $fiscalYear->transactionJournalAvailableAccountNameCounts(
             'credit',
@@ -244,7 +244,7 @@ class TransactionJournalIndex extends Component
     #[Computed]
     public function transactions(): LengthAwarePaginator
     {
-        $fiscalYear = auth()->user()->selectedBusinessUnit->currentFiscalYear;
+        $fiscalYear = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear;
 
         return $fiscalYear->searchTransactionsForJournal($this->filters());
     }
