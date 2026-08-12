@@ -26,9 +26,7 @@ class CreditCardModelsTest extends TestCase
         $businessUnit = $user->createBusinessUnitWithDefaults([
             'name' => 'クレジットカード作成テスト',
         ]);
-        $liabilitySubAccount = $businessUnit->getAccountByName('未払金')
-            ?->subAccounts()
-            ->firstOrFail();
+        $liabilityAccount = $businessUnit->getAccountByName('未払金');
 
         $creditCard = $businessUnit->createCreditCard([
             'name' => '事業用Orico',
@@ -37,12 +35,17 @@ class CreditCardModelsTest extends TestCase
             'last_four' => '8765',
             'ownership_type' => CreditCard::OWNERSHIP_TYPE_BUSINESS,
             'parser_key' => 'orico_csv_v1',
-            'liability_sub_account_id' => $liabilitySubAccount->id,
         ], $user);
 
         $this->assertTrue($businessUnit->creditCards->contains($creditCard));
         $this->assertTrue($creditCard->requiresFullRegistration());
         $this->assertSame('Orico VISA ****8765', $creditCard->display_label);
+        $this->assertNotNull($creditCard->liability_sub_account_id);
+        $this->assertDatabaseHas('sub_accounts', [
+            'id' => $creditCard->liability_sub_account_id,
+            'account_id' => $liabilityAccount?->id,
+            'name' => '事業用Orico',
+        ]);
     }
 
     #[Test]
@@ -192,6 +195,32 @@ class CreditCardModelsTest extends TestCase
             'id' => $creditCard->owner_draw_sub_account_id,
             'account_id' => $ownerDrawAccount?->id,
             'name' => '家計Visa',
+        ]);
+    }
+
+    #[Test]
+    public function 事業用カード作成時は未払金の補助科目を自動作成する(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults([
+            'name' => '事業用カード補助科目テスト',
+        ]);
+        $liabilityAccount = $businessUnit->getAccountByName('未払金');
+
+        $creditCard = $businessUnit->createCreditCard([
+            'name' => '事業用Master',
+            'issuer_name' => 'Master',
+            'network' => 'mastercard',
+            'last_four' => '1234',
+            'ownership_type' => CreditCard::OWNERSHIP_TYPE_BUSINESS,
+            'parser_key' => 'generic_csv_v1',
+        ], $user);
+
+        $this->assertNotNull($creditCard->liability_sub_account_id);
+        $this->assertDatabaseHas('sub_accounts', [
+            'id' => $creditCard->liability_sub_account_id,
+            'account_id' => $liabilityAccount?->id,
+            'name' => '事業用Master',
         ]);
     }
 

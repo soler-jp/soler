@@ -935,6 +935,7 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
         $this->authorizeBusinessUnitAccess($this, $actor, 'この事業体にクレジットカードを追加する権限がありません。');
 
         $attributes['business_unit_id'] = $this->id;
+        $attributes = $this->populateLiabilitySubAccountForBusinessCreditCard($attributes, $actor);
         $attributes = $this->populateOwnerDrawSubAccountForPersonalCreditCard($attributes, $actor);
 
         $validated = CreditCard::validate($attributes);
@@ -942,6 +943,45 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
         return $this->creditCards()
             ->create($validated)
             ->refresh();
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     * @return array<string, mixed>
+     */
+    protected function populateLiabilitySubAccountForBusinessCreditCard(array $attributes, User $actor): array
+    {
+        if (($attributes['ownership_type'] ?? null) !== CreditCard::OWNERSHIP_TYPE_BUSINESS) {
+            return $attributes;
+        }
+
+        if (! empty($attributes['liability_sub_account_id'])) {
+            return $attributes;
+        }
+
+        $cardName = is_string($attributes['name'] ?? null) ? trim($attributes['name']) : '';
+
+        if ($cardName === '') {
+            return $attributes;
+        }
+
+        $liabilityAccount = $this->getAccountByName('未払金');
+
+        if ($liabilityAccount === null) {
+            throw new DomainException('事業用カードの登録先となる勘定科目「未払金」が存在しません。');
+        }
+
+        $subAccount = $liabilityAccount->subAccounts()
+            ->where('name', $cardName)
+            ->first();
+
+        if (! $subAccount instanceof SubAccount) {
+            $subAccount = $liabilityAccount->addCustomSubAccount($cardName, $actor);
+        }
+
+        $attributes['liability_sub_account_id'] = $subAccount->id;
+
+        return $attributes;
     }
 
     /**
