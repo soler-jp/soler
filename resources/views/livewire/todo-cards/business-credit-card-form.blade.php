@@ -29,7 +29,7 @@
                                 @foreach (($itemSchema['issuer_key']['options'] ?? []) as $value => $label)
                                     <button type="button"
                                         wire:click="$set('inputs.credit_cards.{{ $index }}.issuer_key', '{{ $value }}')"
-                                        class="{{ data_get($inputs, 'credit_cards.'.$index.'.issuer_key') === $value ? 'border-blue-600 bg-blue-50 text-blue-700 ring-2 ring-blue-200' : 'border-slate-200 text-slate-700 hover:border-slate-300' }} rounded-xl border px-4 py-3 text-sm font-medium transition">
+                                        class="{{ data_get($inputs, 'credit_cards.'.$index.'.issuer_key') === $value ? 'border-transparent bg-action-primary text-action-primary-fg font-semibold' : 'border-line bg-surface text-content hover:bg-surface-muted' }} rounded-xl border px-4 py-3 text-sm font-medium transition">
                                         {{ $label }}
                                     </button>
                                 @endforeach
@@ -53,7 +53,7 @@
                                 @foreach (($itemSchema['network']['options'] ?? []) as $value => $label)
                                     <button type="button"
                                         wire:click="$set('inputs.credit_cards.{{ $index }}.network', '{{ $value }}')"
-                                        class="{{ data_get($inputs, 'credit_cards.'.$index.'.network') === $value ? 'border-blue-600 bg-blue-50 text-blue-700 ring-2 ring-blue-200' : 'border-slate-200 text-slate-700 hover:border-slate-300' }} rounded-xl border px-4 py-3 text-sm font-medium transition">
+                                        class="{{ data_get($inputs, 'credit_cards.'.$index.'.network') === $value ? 'border-transparent bg-action-primary text-action-primary-fg font-semibold' : 'border-line bg-surface text-content hover:bg-surface-muted' }} rounded-xl border px-4 py-3 text-sm font-medium transition">
                                         {{ $label }}
                                     </button>
                                 @endforeach
@@ -61,21 +61,15 @@
                             <x-input-error :messages="$errors->get('inputs.credit_cards.'.$index.'.network')" class="mt-1" />
                         </div>
 
-                        <div class="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
-                            <div>
-                                <x-input-label :value="__('setup_todos.business_credit_card.form.last_four_label')" />
-                                <x-text-input wire:model="inputs.credit_cards.{{ $index }}.last_four"
-                                    class="mt-1 block w-full"
-                                    :placeholder="__('setup_todos.business_credit_card.form.last_four_placeholder')" />
-                                <p class="mt-2 text-sm text-slate-500">
-                                    {{ __('setup_todos.business_credit_card.form.last_four_help') }}
-                                </p>
-                                <x-input-error :messages="$errors->get('inputs.credit_cards.'.$index.'.last_four')" class="mt-2" />
-                            </div>
-
-                            <div class="md:pt-7">
-                                <x-ui.button-delete type="button" wire:click="removeItem('credit_cards', {{ $index }})" class="w-full md:w-auto" />
-                            </div>
+                        <div>
+                            <x-input-label :value="__('setup_todos.business_credit_card.form.last_four_label')" />
+                            <x-text-input wire:model="inputs.credit_cards.{{ $index }}.last_four"
+                                class="mt-1 block w-full"
+                                :placeholder="__('setup_todos.business_credit_card.form.last_four_placeholder')" />
+                            <p class="mt-2 text-sm text-slate-500">
+                                {{ __('setup_todos.business_credit_card.form.last_four_help') }}
+                            </p>
+                            <x-input-error :messages="$errors->get('inputs.credit_cards.'.$index.'.last_four')" class="mt-2" />
                         </div>
                     </div>
                 </section>

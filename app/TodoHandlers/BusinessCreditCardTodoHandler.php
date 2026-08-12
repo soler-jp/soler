@@ -41,7 +41,7 @@ class BusinessCreditCardTodoHandler implements TodoHandler
 
     public function todoType(): string
     {
-        return self::TODO_TYPE;
+        return static::TODO_TYPE;
     }
 
     public function inputSchema(Todo $todo): array
@@ -147,7 +147,7 @@ class BusinessCreditCardTodoHandler implements TodoHandler
                     'issuer_name' => $this->issuerName($issuerKey, $issuerOther),
                     'network' => $this->storedNetworkValue($networkKey),
                     'last_four' => $lastFour !== '' ? $lastFour : null,
-                    'ownership_type' => CreditCard::OWNERSHIP_TYPE_BUSINESS,
+                    'ownership_type' => $this->ownershipType(),
                     'parser_key' => $this->parserKey($issuerKey),
                     'is_active' => true,
                 ];
@@ -251,6 +251,11 @@ class BusinessCreditCardTodoHandler implements TodoHandler
             'rakuten' => 'rakuten_csv_v1',
             default => 'generic_csv_v1',
         };
+    }
+
+    protected function ownershipType(): string
+    {
+        return CreditCard::OWNERSHIP_TYPE_BUSINESS;
     }
 
     /**

@@ -139,6 +139,18 @@ class GeneralBusinessInitializer
             );
         }
 
+        if ($initialSetupData->private_credit_card_answer === InitialSetupData::ANSWER_YES) {
+            app(TodoService::class)->register(
+                $businessUnit,
+                __('setup_todos.private_credit_card.title'),
+                $actor,
+                $fiscalYear,
+                body: __('setup_todos.private_credit_card.body'),
+                sourceType: Todo::SOURCE_TYPE_SYSTEM,
+                todoType: Todo::TODO_TYPE_WIZARD_PRIVATE_CREDIT_CARD,
+            );
+        }
+
         if ($initialSetupData->cash_on_hand_answer === InitialSetupData::ANSWER_YES) {
             app(TodoService::class)->register(
                 $businessUnit,
