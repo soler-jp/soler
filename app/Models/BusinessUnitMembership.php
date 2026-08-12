@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use DomainException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -35,6 +36,39 @@ class BusinessUnitMembership extends Model
         'user_id',
     ];
 
+    protected static function booted(): void
+    {
+        // 責任者の membership は role を manager 以外に降格できない。
+        // 責任者の変更経路は将来の transferResponsibility() に限定するため、
+        // 通常の save で不変条件が崩れるのを塞ぐ。
+        static::updating(function (BusinessUnitMembership $membership): void {
+            if (! $membership->isDirty('role')) {
+                return;
+            }
+
+            if ($membership->role === self::ROLE_MANAGER) {
+                return;
+            }
+
+            if ($membership->isResponsibleUserMembership()) {
+                throw new DomainException(
+                    '責任者の membership は manager 以外に変更できません。'
+                    .'責任者を変更する場合は責任者移譲の経路を利用してください。'
+                );
+            }
+        });
+
+        // 責任者の membership は単独では削除できない。
+        static::deleting(function (BusinessUnitMembership $membership): void {
+            if ($membership->isResponsibleUserMembership()) {
+                throw new DomainException(
+                    '責任者の membership は削除できません。'
+                    .'責任者を変更する場合は責任者移譲の経路を利用してください。'
+                );
+            }
+        });
+    }
+
     public function businessUnit(): BelongsTo
     {
         return $this->belongsTo(BusinessUnit::class);
@@ -43,6 +77,18 @@ class BusinessUnitMembership extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function isResponsibleUserMembership(): bool
+    {
+        if ($this->business_unit_id === null || $this->user_id === null) {
+            return false;
+        }
+
+        return BusinessUnit::query()
+            ->whereKey($this->business_unit_id)
+            ->where('responsible_user_id', $this->user_id)
+            ->exists();
     }
 
     public function isManager(): bool

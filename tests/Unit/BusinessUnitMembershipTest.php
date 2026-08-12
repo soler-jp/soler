@@ -160,6 +160,49 @@ class BusinessUnitMembershipTest extends TestCase
     }
 
     #[Test]
+    public function 責任者のmembershipは削除できない(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = BusinessUnit::factory()->create(['responsible_user_id' => $user->id]);
+
+        $membership = $businessUnit->membershipFor($user);
+
+        $this->expectException(\DomainException::class);
+        $membership->delete();
+    }
+
+    #[Test]
+    public function 責任者のmembershipはmanager以外に降格できない(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = BusinessUnit::factory()->create(['responsible_user_id' => $user->id]);
+
+        $membership = $businessUnit->membershipFor($user);
+        $membership->role = BusinessUnitMembership::ROLE_VIEWER;
+
+        $this->expectException(\DomainException::class);
+        $membership->save();
+    }
+
+    #[Test]
+    public function 非責任者のmembershipは削除できる(): void
+    {
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+        $businessUnit = BusinessUnit::factory()->create(['responsible_user_id' => $owner->id]);
+
+        $membership = BusinessUnitMembership::forceCreate([
+            'business_unit_id' => $businessUnit->id,
+            'user_id' => $other->id,
+            'role' => BusinessUnitMembership::ROLE_REGISTRAR,
+        ]);
+
+        $membership->delete();
+
+        $this->assertFalse($businessUnit->hasMember($other));
+    }
+
+    #[Test]
     public function role判定ヘルパが正しく動作する(): void
     {
         $manager = new BusinessUnitMembership(['business_unit_id' => 1, 'user_id' => 1]);
