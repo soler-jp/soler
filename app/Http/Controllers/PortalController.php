@@ -175,6 +175,24 @@ class PortalController extends Controller
         return view('fiscal-years.index');
     }
 
+    public function paymentLocations(Request $request)
+    {
+        $user = $request->user();
+        $unit = $user->selectedBusinessUnit;
+
+        if ($unit === null) {
+            return redirect()->route('initialize');
+        }
+
+        abort_unless($unit->canAccess($user), 403);
+
+        if (! $unit->currentFiscalYear) {
+            return redirect()->route('initialize');
+        }
+
+        return view('payment-locations.index');
+    }
+
     public function fiscalYearClosing(Request $request)
     {
         $user = $request->user();

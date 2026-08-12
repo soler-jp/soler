@@ -61,6 +61,8 @@ Route::middleware(['auth'])->group(function () {
 
     Route::get('/fiscal-years', [PortalController::class, 'fiscalYears'])
         ->name('fiscal-years.index');
+    Route::get('/payment-locations', [PortalController::class, 'paymentLocations'])
+        ->name('payment-locations.index');
 
     Route::get('/audit-logs', [PortalController::class, 'auditLogs'])
         ->name('audit-logs.index');

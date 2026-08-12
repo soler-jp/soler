@@ -41,6 +41,23 @@ class PortalControllerTest extends TestCase
     }
 
     #[Test]
+    public function 選択中事業体が未所属なら入出金の場所はinitializeへリダイレクトされる(): void
+    {
+        $user = User::factory()->create();
+        $otherUser = User::factory()->create();
+        $otherUnit = $otherUser->createBusinessUnitWithDefaults(['name' => '他人の事業体']);
+        $otherUnit->createFiscalYear(2026, $otherUser);
+
+        $user->forceFill([
+            'current_business_unit_id' => $otherUnit->id,
+        ])->save();
+
+        $this->actingAs($user)
+            ->get(route('payment-locations.index'))
+            ->assertRedirect(route('initialize'));
+    }
+
+    #[Test]
     public function initialize画面ではサイドメニューを表示しない(): void
     {
         $user = User::factory()->create();

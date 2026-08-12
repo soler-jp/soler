@@ -36,6 +36,7 @@
             'header' => __('navigation.section_settings'),
             'items' => [
                 ['label' => __('navigation.fiscal_years'), 'route' => 'fiscal-years.index'],
+                ['label' => __('navigation.payment_locations'), 'route' => 'payment-locations.index'],
             ],
         ],
         [
