@@ -718,6 +718,40 @@ class GeneralBusinessInitializerTest extends TestCase
     }
 
     #[Test]
+    public function 初期設定で事業用クレジットカードありを選ぶとカード登録todoが作成される(): void
+    {
+        $user = User::factory()->create();
+        $initializer = new GeneralBusinessInitializer;
+        $unit = $initializer->initialize($user, [
+            'name' => 'テスト事業体',
+            'type' => 'general',
+            'year' => 2025,
+            'is_taxable' => false,
+            'is_tax_exclusive' => false,
+            'opening_context' => InitialSetupData::OPENING_CONTEXT_FIRST_YEAR,
+            'bank_account_answer' => InitialSetupData::ANSWER_NO,
+            'private_bank_account_answer' => InitialSetupData::ANSWER_NO,
+            'cash_on_hand_answer' => InitialSetupData::ANSWER_NO,
+            'private_cash_answer' => InitialSetupData::ANSWER_NO,
+            'business_credit_card_answer' => InitialSetupData::ANSWER_YES,
+            'fixed_asset_answer' => InitialSetupData::ANSWER_NO,
+            'recurring_expense_answer' => InitialSetupData::ANSWER_NO,
+            'recurring_income_answer' => InitialSetupData::ANSWER_NO,
+            'counterparty_answer' => InitialSetupData::ANSWER_NO,
+        ]);
+
+        $this->assertDatabaseHas('todos', [
+            'business_unit_id' => $unit->id,
+            'fiscal_year_id' => $unit->currentFiscalYear->id,
+            'title' => '事業で使うクレジットカードの登録',
+            'body' => '主に事業の支払いに使っているクレジットカードがあれば登録してください。一般的な個人向けクレジットカードでもかまいません。',
+            'source_type' => Todo::SOURCE_TYPE_SYSTEM,
+            'todo_type' => Todo::TODO_TYPE_WIZARD_BUSINESS_CREDIT_CARD,
+            'status' => Todo::STATUS_PENDING,
+        ]);
+    }
+
+    #[Test]
     public function 初期設定でプライベート現金なしなら現金登録todoは作成されない(): void
     {
         $user = User::factory()->create();
@@ -742,6 +776,36 @@ class GeneralBusinessInitializerTest extends TestCase
         $this->assertDatabaseMissing('todos', [
             'business_unit_id' => $unit->id,
             'title' => 'プライベート現金の登録',
+        ]);
+    }
+
+    #[Test]
+    public function 初期設定で事業用クレジットカードなしならカード登録todoは作成されない(): void
+    {
+        $user = User::factory()->create();
+        $initializer = new GeneralBusinessInitializer;
+        $unit = $initializer->initialize($user, [
+            'name' => 'テスト事業体',
+            'type' => 'general',
+            'year' => 2025,
+            'is_taxable' => false,
+            'is_tax_exclusive' => false,
+            'opening_context' => InitialSetupData::OPENING_CONTEXT_FIRST_YEAR,
+            'bank_account_answer' => InitialSetupData::ANSWER_NO,
+            'private_bank_account_answer' => InitialSetupData::ANSWER_NO,
+            'cash_on_hand_answer' => InitialSetupData::ANSWER_NO,
+            'private_cash_answer' => InitialSetupData::ANSWER_NO,
+            'business_credit_card_answer' => InitialSetupData::ANSWER_NO,
+            'fixed_asset_answer' => InitialSetupData::ANSWER_NO,
+            'recurring_expense_answer' => InitialSetupData::ANSWER_NO,
+            'recurring_income_answer' => InitialSetupData::ANSWER_NO,
+            'counterparty_answer' => InitialSetupData::ANSWER_NO,
+        ]);
+
+        $this->assertDatabaseMissing('todos', [
+            'business_unit_id' => $unit->id,
+            'title' => '事業で使うクレジットカードの登録',
+            'todo_type' => Todo::TODO_TYPE_WIZARD_BUSINESS_CREDIT_CARD,
         ]);
     }
 }
