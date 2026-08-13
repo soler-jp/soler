@@ -3,6 +3,7 @@
 namespace App\Livewire\SolerUi\TransactionEntry\TransferForm;
 
 use App\Livewire\SolerUi\TransactionEntry\Concerns\FormatsJapaneseAmount;
+use App\Livewire\SolerUi\TransactionEntry\Concerns\ResolvesTransferOptions;
 use App\Models\JournalEntry;
 use App\Services\TransactionRegistrar;
 use App\Support\TransactionEntryOptionFormatter;
@@ -12,6 +13,7 @@ use Livewire\Component;
 class Standard extends Component
 {
     use FormatsJapaneseAmount;
+    use ResolvesTransferOptions;
 
     private const MAX_AMOUNT = 10000000;
 
@@ -28,12 +30,12 @@ class Standard extends Component
     public int $fiscalYearYear = 0;
 
     /**
-     * @var Collection<int, array{sub_account_id:int,label:string}>
+     * @var Collection<int, array{sub_account_id:int,label:string,display_name:string}>
      */
     public Collection $fromOptions;
 
     /**
-     * @var Collection<int, array{sub_account_id:int,label:string}>
+     * @var Collection<int, array{sub_account_id:int,label:string,display_name:string}>
      */
     public Collection $toOptions;
 
@@ -69,13 +71,13 @@ class Standard extends Component
             return;
         }
 
-        if (! $this->isAllowedFromSubAccountId($this->from_sub_account_id)) {
+        if (! $this->isAllowedSubAccountId($this->fromOptions, $this->from_sub_account_id)) {
             $this->addError('from_sub_account_id', __('transactions.transfer_form.errors.invalid_transfer_account'));
 
             return;
         }
 
-        if (! $this->isAllowedToSubAccountId($this->to_sub_account_id)) {
+        if (! $this->isAllowedSubAccountId($this->toOptions, $this->to_sub_account_id)) {
             $this->addError('to_sub_account_id', __('transactions.transfer_form.errors.invalid_transfer_account'));
 
             return;
@@ -178,48 +180,10 @@ class Standard extends Component
             return $note;
         }
 
-        $fromLabel = $this->findFromOptionLabel($this->from_sub_account_id) ?? '移動元';
-        $toLabel = $this->findToOptionLabel($this->to_sub_account_id) ?? '移動先';
+        $fromName = $this->findOptionDisplayName($this->fromOptions, $this->from_sub_account_id) ?? '移動元';
+        $toName = $this->findOptionDisplayName($this->toOptions, $this->to_sub_account_id) ?? '移動先';
 
-        return $fromLabel.' → '.$toLabel.' 振替';
-    }
-
-    protected function isAllowedFromSubAccountId(?int $subAccountId): bool
-    {
-        if ($subAccountId === null) {
-            return false;
-        }
-
-        return $this->fromOptions->contains(fn (array $option): bool => $option['sub_account_id'] === $subAccountId);
-    }
-
-    protected function isAllowedToSubAccountId(?int $subAccountId): bool
-    {
-        if ($subAccountId === null) {
-            return false;
-        }
-
-        return $this->toOptions->contains(fn (array $option): bool => $option['sub_account_id'] === $subAccountId);
-    }
-
-    protected function findFromOptionLabel(?int $subAccountId): ?string
-    {
-        if ($subAccountId === null) {
-            return null;
-        }
-
-        return $this->fromOptions
-            ->first(fn (array $option): bool => $option['sub_account_id'] === $subAccountId)['label'] ?? null;
-    }
-
-    protected function findToOptionLabel(?int $subAccountId): ?string
-    {
-        if ($subAccountId === null) {
-            return null;
-        }
-
-        return $this->toOptions
-            ->first(fn (array $option): bool => $option['sub_account_id'] === $subAccountId)['label'] ?? null;
+        return $fromName.' → '.$toName.' 振替';
     }
 
     protected function loadFormChoices(): void

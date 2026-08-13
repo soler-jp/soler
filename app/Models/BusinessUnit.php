@@ -340,13 +340,18 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
     public function transferSubAccountGroups(): array
     {
         $subAccounts = $this->availableTransferSubAccounts();
+        $creditCardSubAccountIds = $this->creditCards()
+            ->whereNotNull('owner_draw_sub_account_id')
+            ->pluck('owner_draw_sub_account_id')
+            ->all();
 
         return [
             'from' => $subAccounts
                 ->reject(fn (SubAccount $subAccount): bool => $subAccount->account?->name === '事業主貸')
                 ->values(),
             'to' => $subAccounts
-                ->reject(fn (SubAccount $subAccount): bool => $subAccount->account?->name === '事業主借')
+                ->reject(fn (SubAccount $subAccount): bool => $subAccount->account?->name === '事業主借'
+                    || in_array($subAccount->id, $creditCardSubAccountIds, true))
                 ->values(),
         ];
     }

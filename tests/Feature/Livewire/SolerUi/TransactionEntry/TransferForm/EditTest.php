@@ -188,9 +188,9 @@ class EditTest extends TestCase
         $fromLabels = $component->fromOptions->pluck('label')->all();
         $toLabels = $component->toOptions->pluck('label')->all();
 
-        $this->assertContains('個人の財布から', $fromLabels);
-        $this->assertNotContains('個人の財布へ', $fromLabels);
-        $this->assertContains('個人の財布へ', $toLabels);
-        $this->assertNotContains('個人の財布から', $toLabels);
+        $this->assertContains('その他から', $fromLabels);
+        $this->assertNotContains('その他へ', $fromLabels);
+        $this->assertContains('その他へ', $toLabels);
+        $this->assertNotContains('その他から', $toLabels);
     }
 }

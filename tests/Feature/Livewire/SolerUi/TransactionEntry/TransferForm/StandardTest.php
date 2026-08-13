@@ -120,7 +120,7 @@ class StandardTest extends TestCase
 
         $this->assertDatabaseHas('transactions', [
             'date' => '2025-05-11 00:00:00',
-            'description' => 'レジ → 個人の財布へ 振替',
+            'description' => 'レジ → その他 振替',
         ]);
     }
 
@@ -173,17 +173,17 @@ class StandardTest extends TestCase
             ->values()
             ->all();
 
-        $this->assertContains('レジ', $fromLabels);
-        $this->assertContains('メイン口座', $fromLabels);
-        $this->assertContains('個人の財布から', $fromLabels);
-        $this->assertNotContains('個人の財布へ', $fromLabels);
-        $this->assertNotContains('非表示口座', $fromLabels);
+        $this->assertContains('レジから', $fromLabels);
+        $this->assertContains('メイン口座から', $fromLabels);
+        $this->assertContains('その他から', $fromLabels);
+        $this->assertNotContains('その他へ', $fromLabels);
+        $this->assertNotContains('非表示口座から', $fromLabels);
 
-        $this->assertContains('レジ', $toLabels);
-        $this->assertContains('メイン口座', $toLabels);
-        $this->assertContains('個人の財布へ', $toLabels);
-        $this->assertNotContains('個人の財布から', $toLabels);
-        $this->assertNotContains('非表示口座', $toLabels);
+        $this->assertContains('レジへ', $toLabels);
+        $this->assertContains('メイン口座へ', $toLabels);
+        $this->assertContains('その他へ', $toLabels);
+        $this->assertNotContains('その他から', $toLabels);
+        $this->assertNotContains('非表示口座へ', $toLabels);
     }
 
     #[Test]

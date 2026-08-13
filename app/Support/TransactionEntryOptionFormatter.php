@@ -9,31 +9,41 @@ use Illuminate\Support\Collection;
 class TransactionEntryOptionFormatter
 {
     /**
-     * @return Collection<int, array{sub_account_id:int,label:string}>
+     * 振替の「移動元」選択肢。表示ラベルは displayName に「から」を足すだけの一律ルール。
+     *
+     * @return Collection<int, array{sub_account_id:int,label:string,display_name:string}>
      */
     public function transferFromOptions(Collection $subAccounts): Collection
     {
-        return $this->subAccountsToOptions(
-            $subAccounts,
-            fn (SubAccount $subAccount): string => match ($subAccount->account?->name) {
-                '事業主借' => '個人の財布から',
-                default => $subAccount->displayName(),
-            },
-        );
+        return $this->transferOptions($subAccounts, 'から');
     }
 
     /**
-     * @return Collection<int, array{sub_account_id:int,label:string}>
+     * 振替の「移動先」選択肢。表示ラベルは displayName に「へ」を足すだけの一律ルール。
+     *
+     * @return Collection<int, array{sub_account_id:int,label:string,display_name:string}>
      */
     public function transferToOptions(Collection $subAccounts): Collection
     {
-        return $this->subAccountsToOptions(
-            $subAccounts,
-            fn (SubAccount $subAccount): string => match ($subAccount->account?->name) {
-                '事業主貸' => '個人の財布へ',
-                default => $subAccount->displayName(),
-            },
-        );
+        return $this->transferOptions($subAccounts, 'へ');
+    }
+
+    /**
+     * @return Collection<int, array{sub_account_id:int,label:string,display_name:string}>
+     */
+    protected function transferOptions(Collection $subAccounts, string $suffix): Collection
+    {
+        return $subAccounts
+            ->map(function (SubAccount $subAccount) use ($suffix): array {
+                $displayName = $subAccount->displayName();
+
+                return [
+                    'sub_account_id' => $subAccount->id,
+                    'label' => $displayName.$suffix,
+                    'display_name' => $displayName,
+                ];
+            })
+            ->values();
     }
 
     /**
@@ -65,20 +75,6 @@ class TransactionEntryOptionFormatter
                 ];
             })
             ->sortBy(fn (array $row) => [$row['sort_order'], $row['sub_account_id']])
-            ->values();
-    }
-
-    /**
-     * @param  callable(SubAccount): string  $labelResolver
-     * @return Collection<int, array{sub_account_id:int,label:string}>
-     */
-    protected function subAccountsToOptions(Collection $subAccounts, callable $labelResolver): Collection
-    {
-        return $subAccounts
-            ->map(fn (SubAccount $subAccount): array => [
-                'sub_account_id' => $subAccount->id,
-                'label' => $labelResolver($subAccount),
-            ])
             ->values();
     }
 }
