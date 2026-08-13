@@ -159,6 +159,23 @@ class TodoServiceTest extends TestCase
     }
 
     #[Test]
+    public function プライベート銀行口座component付きtodoを登録できる(): void
+    {
+        [$user, $businessUnit, $fiscalYear] = $this->createBusinessUnitWithFiscalYear();
+
+        $todo = (new TodoService)->register(
+            $businessUnit,
+            'プライベート中心の口座の登録',
+            $user,
+            $fiscalYear,
+            todoType: Todo::TODO_TYPE_WIZARD_PRIVATE_BANK_ACCOUNT,
+        );
+
+        $this->assertSame(Todo::TODO_TYPE_WIZARD_PRIVATE_BANK_ACCOUNT, $todo->todo_type);
+        $this->assertTrue($todo->isExecutable());
+    }
+
+    #[Test]
     public function 取引先handler付きtodoを登録できる(): void
     {
         [$user, $businessUnit, $fiscalYear] = $this->createBusinessUnitWithFiscalYear();
@@ -232,7 +249,7 @@ class TodoServiceTest extends TestCase
         [$user, $businessUnit] = $this->createBusinessUnitWithFiscalYear();
 
         $this->expectException(DomainException::class);
-        $this->expectExceptionMessage('この todo_type に対応する Handler が登録されていません。');
+        $this->expectExceptionMessage('この todo_type は未対応です。');
 
         (new TodoService)->register(
             $businessUnit,

@@ -154,8 +154,9 @@ class TodoService
             return;
         }
 
-        if (! array_key_exists($todoType, Todo::$handlers)) {
-            throw new DomainException('この todo_type に対応する Handler が登録されていません。');
+        if (! array_key_exists($todoType, Todo::$handlers)
+            && ! in_array($todoType, Todo::$livewireManagedTodoTypes, true)) {
+            throw new DomainException('この todo_type は未対応です。');
         }
     }
 

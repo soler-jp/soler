@@ -9,7 +9,6 @@ use App\TodoHandlers\BusinessCreditCardTodoHandler;
 use App\TodoHandlers\CashOnHandTodoHandler;
 use App\TodoHandlers\CounterpartyTodoHandler;
 use App\TodoHandlers\OpeningBalanceTodoHandler;
-use App\TodoHandlers\PrivateBankAccountTodoHandler;
 use App\TodoHandlers\PrivateCashTodoHandler;
 use App\TodoHandlers\PrivateCreditCardTodoHandler;
 use App\TodoHandlers\RecurringExpenseTodoHandler;
@@ -96,7 +95,6 @@ class Todo extends Model implements ResolvesBusinessUnit
      */
     public static array $handlers = [
         self::TODO_TYPE_WIZARD_BANK_ACCOUNT => BankAccountTodoHandler::class,
-        self::TODO_TYPE_WIZARD_PRIVATE_BANK_ACCOUNT => PrivateBankAccountTodoHandler::class,
         self::TODO_TYPE_WIZARD_PRIVATE_CASH => PrivateCashTodoHandler::class,
         self::TODO_TYPE_WIZARD_PRIVATE_CREDIT_CARD => PrivateCreditCardTodoHandler::class,
         self::TODO_TYPE_WIZARD_BUSINESS_CREDIT_CARD => BusinessCreditCardTodoHandler::class,
@@ -105,6 +103,13 @@ class Todo extends Model implements ResolvesBusinessUnit
         self::TODO_TYPE_WIZARD_OPENING_BALANCE => OpeningBalanceTodoHandler::class,
         self::TODO_TYPE_WIZARD_RECURRING_EXPENSES => RecurringExpenseTodoHandler::class,
         self::TODO_TYPE_WIZARD_RECURRING_INCOMES => RecurringIncomeTodoHandler::class,
+    ];
+
+    /**
+     * @var array<int, string>
+     */
+    public static array $livewireManagedTodoTypes = [
+        self::TODO_TYPE_WIZARD_PRIVATE_BANK_ACCOUNT,
     ];
 
     protected $fillable = [
@@ -142,7 +147,8 @@ class Todo extends Model implements ResolvesBusinessUnit
 
     public function isExecutable(): bool
     {
-        return $this->status === self::STATUS_PENDING && $this->handler() !== null;
+        return $this->status === self::STATUS_PENDING
+            && ($this->handler() !== null || in_array($this->todo_type, static::$livewireManagedTodoTypes, true));
     }
 
     public function markCompleted(?CarbonInterface $completedAt = null): void

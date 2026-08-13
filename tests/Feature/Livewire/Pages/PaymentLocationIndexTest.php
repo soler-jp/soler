@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Livewire\Pages;
 
+use App\Livewire\Forms\PrivateBankAccountForm;
 use App\Livewire\Pages\PaymentLocationIndex;
 use App\Models\BankAccount;
 use App\Models\CreditCard;
@@ -65,9 +66,6 @@ class PaymentLocationIndexTest extends TestCase
             ->call('submit', 'business_bank')
             ->assertHasNoErrors()
             ->assertSee('事業用銀行口座 を登録しました。')
-            ->set('forms.private_bank.bank_accounts.0.label', '家計口座(1234)')
-            ->call('submit', 'private_bank')
-            ->assertHasNoErrors()
             ->set('forms.business_cash.cash_accounts.0.label', 'レジ現金')
             ->set('forms.business_cash.cash_accounts.0.opening_balance', 50000)
             ->call('submit', 'business_cash')
@@ -84,6 +82,15 @@ class PaymentLocationIndexTest extends TestCase
             ->set('forms.private_credit_card.credit_cards.0.network', 'mastercard')
             ->set('forms.private_credit_card.credit_cards.0.last_four', '4321')
             ->call('submit', 'private_credit_card')
+            ->assertHasNoErrors();
+
+        Livewire::actingAs($user)
+            ->test(PrivateBankAccountForm::class, [
+                'businessUnit' => $businessUnit,
+                'fiscalYear' => $fiscalYear,
+            ])
+            ->set('inputs.bank_accounts.0.label', '家計口座(1234)')
+            ->call('submit')
             ->assertHasNoErrors();
 
         $this->assertDatabaseHas('bank_accounts', [

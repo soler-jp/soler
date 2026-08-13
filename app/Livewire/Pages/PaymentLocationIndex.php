@@ -13,12 +13,10 @@ use App\Models\User;
 use App\Services\BankAccountCreator;
 use App\Services\CashOnHandRegistrationService;
 use App\Services\OpeningBalanceUpdater;
-use App\Services\PrivateBankAccountRegistrationService;
 use App\Services\PrivateCashRegistrationService;
 use App\TodoHandlers\BankAccountTodoHandler;
 use App\TodoHandlers\BusinessCreditCardTodoHandler;
 use App\TodoHandlers\CashOnHandTodoHandler;
-use App\TodoHandlers\PrivateBankAccountTodoHandler;
 use App\TodoHandlers\PrivateCashTodoHandler;
 use App\TodoHandlers\PrivateCreditCardTodoHandler;
 use DomainException;
@@ -48,7 +46,6 @@ class PaymentLocationIndex extends Component
      */
     private const SECTION_TODO_TYPES = [
         'business_bank' => Todo::TODO_TYPE_WIZARD_BANK_ACCOUNT,
-        'private_bank' => Todo::TODO_TYPE_WIZARD_PRIVATE_BANK_ACCOUNT,
         'business_cash' => Todo::TODO_TYPE_WIZARD_CASH_ON_HAND,
         'private_cash' => Todo::TODO_TYPE_WIZARD_PRIVATE_CASH,
         'business_credit_card' => Todo::TODO_TYPE_WIZARD_BUSINESS_CREDIT_CARD,
@@ -128,20 +125,13 @@ class PaymentLocationIndex extends Component
     {
         return view('livewire.pages.payment-location-index', [
             'sections' => $this->sections(),
+            'selectedBusinessUnit' => $this->selectedBusinessUnit(),
+            'selectedFiscalYear' => $this->selectedFiscalYear(),
         ]);
     }
 
     /**
-     * @return array<int, array{
-     *     key: string,
-     *     title: string,
-     *     description: string,
-     *     translation_prefix: string,
-     *     input_key: string,
-     *     form_kind: string,
-     *     schema: array<string, mixed>,
-     *     registered_names: array<int, string>
-     * }>
+     * @return array<int, array<string, mixed>>
      */
     private function sections(): array
     {
@@ -182,12 +172,7 @@ class PaymentLocationIndex extends Component
             [
                 'key' => 'private_bank',
                 'title' => __('payment_locations.sections.private_bank.title'),
-                'description' => __('setup_todos.private_bank_account.form.description'),
-                'translation_prefix' => 'setup_todos.private_bank_account.form',
-                'input_key' => 'bank_accounts',
-                'form_kind' => 'label_only',
-                'schema' => $this->schemaForSection('private_bank'),
-                'registered_names' => $this->registeredPrivateBankNames()->all(),
+                'form_kind' => 'livewire_private_bank',
             ],
             [
                 'key' => 'private_cash',
@@ -228,7 +213,6 @@ class PaymentLocationIndex extends Component
 
         match ($section) {
             'business_bank' => $this->registerBusinessBankAccounts($businessUnit, $this->requiredFiscalYear(), $validatedInputs, $user),
-            'private_bank' => $this->privateBankAccountRegistrationService()->register($businessUnit, $validatedInputs['bank_accounts'], $user),
             'business_cash' => $this->cashOnHandRegistrationService()->register($businessUnit, $this->requiredFiscalYear(), $validatedInputs['cash_accounts'], $user),
             'private_cash' => $this->privateCashRegistrationService()->register($businessUnit, $validatedInputs['cash_accounts'], $user),
             'business_credit_card', 'private_credit_card' => $this->registerCreditCards($businessUnit, $validatedInputs, $user),
@@ -284,7 +268,6 @@ class PaymentLocationIndex extends Component
     {
         return match ($section) {
             'business_bank' => app(BankAccountTodoHandler::class),
-            'private_bank' => app(PrivateBankAccountTodoHandler::class),
             'business_cash' => app(CashOnHandTodoHandler::class),
             'private_cash' => app(PrivateCashTodoHandler::class),
             'business_credit_card' => app(BusinessCreditCardTodoHandler::class),
@@ -422,25 +405,6 @@ class PaymentLocationIndex extends Component
     /**
      * @return Collection<int, string>
      */
-    private function registeredPrivateBankNames(): Collection
-    {
-        $businessUnit = $this->selectedBusinessUnit();
-
-        if (! $businessUnit instanceof BusinessUnit) {
-            return collect();
-        }
-
-        return $businessUnit->bankAccounts()
-            ->where('ownership_type', BankAccount::OWNERSHIP_TYPE_PERSONAL)
-            ->where('is_active', true)
-            ->get()
-            ->map(fn (BankAccount $bankAccount): string => $bankAccount->displayName())
-            ->values();
-    }
-
-    /**
-     * @return Collection<int, string>
-     */
     private function registeredBusinessCashNames(): Collection
     {
         $businessUnit = $this->selectedBusinessUnit();
@@ -539,11 +503,6 @@ class PaymentLocationIndex extends Component
     private function openingBalanceUpdater(): OpeningBalanceUpdater
     {
         return app(OpeningBalanceUpdater::class);
-    }
-
-    private function privateBankAccountRegistrationService(): PrivateBankAccountRegistrationService
-    {
-        return app(PrivateBankAccountRegistrationService::class);
     }
 
     private function cashOnHandRegistrationService(): CashOnHandRegistrationService

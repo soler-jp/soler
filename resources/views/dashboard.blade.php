@@ -15,6 +15,8 @@
                                     <livewire:todo-cards.recurring-expense-card :todo="$todo" :key="'recurring-expense-card-'.$todo->id" />
                                 @elseif ($todo->todo_type === \App\Models\Todo::TODO_TYPE_WIZARD_OPENING_BALANCE)
                                     <livewire:todo-cards.opening-balance-card :todo="$todo" :key="'opening-balance-card-'.$todo->id" />
+                                @elseif ($todo->todo_type === \App\Models\Todo::TODO_TYPE_WIZARD_PRIVATE_BANK_ACCOUNT)
+                                    <livewire:forms.private-bank-account-form :todo="$todo" :key="'private-bank-account-form-'.$todo->id" />
                                 @else
                                     <livewire:todo-card :todo="$todo" :key="'todo-card-'.$todo->id" />
                                 @endif

@@ -28,10 +28,17 @@
                     <x-ui.card wire:key="payment-location-section-{{ $section['key'] }}" class="w-[32rem] max-w-full flex-none">
                         <x-ui.card-header>{{ $section['title'] }}</x-ui.card-header>
                         <x-ui.card-body class="space-y-6">
-                            <p class="text-sm leading-6 text-content-muted">{!! $section['description'] !!}</p>
+                            @if ($section['form_kind'] === 'livewire_private_bank')
+                                <livewire:forms.private-bank-account-form
+                                    :business-unit="$selectedBusinessUnit"
+                                    :fiscal-year="$selectedFiscalYear"
+                                    :key="'payment-location-private-bank'"
+                                />
+                            @else
+                                <p class="text-sm leading-6 text-content-muted">{!! $section['description'] !!}</p>
 
-                            <form wire:submit="submit('{{ $section['key'] }}')" class="space-y-4">
-                                @switch($section['form_kind'])
+                                <form wire:submit="submit('{{ $section['key'] }}')" class="space-y-4">
+                                    @switch($section['form_kind'])
                                     @case('label_with_balance')
                                         @foreach ((data_get($forms, $section['key'].'.'.$section['input_key']) ?? []) as $index => $item)
                                             <section
@@ -202,39 +209,40 @@
                                             </section>
                                         @endforeach
                                         @break
-                                @endswitch
+                                    @endswitch
 
-                                <div class="flex flex-wrap items-center justify-between gap-3">
-                                    <x-ui.button-add
-                                        type="button"
-                                        wire:click="addItem('{{ $section['key'] }}', '{{ $section['input_key'] }}')"
-                                    >
-                                        {{ __($section['translation_prefix'].'.add_button') }}
-                                    </x-ui.button-add>
+                                    <div class="flex flex-wrap items-center justify-between gap-3">
+                                        <x-ui.button-add
+                                            type="button"
+                                            wire:click="addItem('{{ $section['key'] }}', '{{ $section['input_key'] }}')"
+                                        >
+                                            {{ __($section['translation_prefix'].'.add_button') }}
+                                        </x-ui.button-add>
 
-                                    <x-ui.button-submit wire:loading.attr="disabled" wire:target="submit('{{ $section['key'] }}')">
-                                        {{ __($section['translation_prefix'].'.submit_button') }}
-                                    </x-ui.button-submit>
+                                        <x-ui.button-submit wire:loading.attr="disabled" wire:target="submit('{{ $section['key'] }}')">
+                                            {{ __($section['translation_prefix'].'.submit_button') }}
+                                        </x-ui.button-submit>
+                                    </div>
+
+                                    <x-input-error :messages="$errors->get('forms.'.$section['key'].'.'.$section['input_key'])" />
+                                </form>
+
+                                <div class="space-y-3 border-t border-line pt-5">
+                                    <h2 class="text-sm font-semibold text-content">{{ __('payment_locations.registered_title') }}</h2>
+
+                                    @if ($section['registered_names'] === [])
+                                        <p class="text-sm text-content-muted">{{ __('payment_locations.registered_empty') }}</p>
+                                    @else
+                                        <ul class="grid gap-2 sm:grid-cols-2">
+                                            @foreach ($section['registered_names'] as $name)
+                                                <li class="rounded-card border border-line bg-surface-muted px-4 py-3 text-sm text-content">
+                                                    {{ $name }}
+                                                </li>
+                                            @endforeach
+                                        </ul>
+                                    @endif
                                 </div>
-
-                                <x-input-error :messages="$errors->get('forms.'.$section['key'].'.'.$section['input_key'])" />
-                            </form>
-
-                            <div class="space-y-3 border-t border-line pt-5">
-                                <h2 class="text-sm font-semibold text-content">{{ __('payment_locations.registered_title') }}</h2>
-
-                                @if ($section['registered_names'] === [])
-                                    <p class="text-sm text-content-muted">{{ __('payment_locations.registered_empty') }}</p>
-                                @else
-                                    <ul class="grid gap-2 sm:grid-cols-2">
-                                        @foreach ($section['registered_names'] as $name)
-                                            <li class="rounded-card border border-line bg-surface-muted px-4 py-3 text-sm text-content">
-                                                {{ $name }}
-                                            </li>
-                                        @endforeach
-                                    </ul>
-                                @endif
-                            </div>
+                            @endif
                         </x-ui.card-body>
                     </x-ui.card>
                 @endforeach

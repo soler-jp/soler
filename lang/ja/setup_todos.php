@@ -1,6 +1,9 @@
 <?php
 
 return [
+    'common' => [
+        'todo_completed_flash' => 'ToDo を完了しました。',
+    ],
     'bank_account' => [
         'title' => '事業用銀行口座の登録',
         'body' => "事業のお金の出入りが中心となる銀行口座を登録します。\n完全に事業専用でなくても、プライベートな入出金が混ざっていても構いません。",
@@ -26,6 +29,12 @@ return [
             'skip_button' => '登録しない',
             'submit_button' => '銀行口座を登録する',
             'footer' => '後で追加する場合は、サイドメニューの[銀行口座]から追加できます。',
+        ],
+        'validation' => [
+            'bank_accounts_required' => '銀行口座を1件以上入力してください。',
+            'label_required' => '銀行名を入力してください。',
+            'label_max' => '銀行名は255文字以内で入力してください。',
+            'invalid_format' => '銀行口座の入力形式が不正です。',
         ],
     ],
     'private_cash' => [
