@@ -271,10 +271,10 @@ class CreditCardPagesTest extends TestCase
         $unit->createFiscalYear(2026, $user);
 
         $creditCard = $unit->createCreditCard([
-            'name' => 'Orico VISA (8765)',
+            'name' => 'Orico VISA (9876)',
             'issuer_name' => 'Orico',
             'network' => 'visa',
-            'last_four' => '8765',
+            'last_four' => '9876',
             'ownership_type' => CreditCard::OWNERSHIP_TYPE_BUSINESS,
             'parser_key' => 'orico_csv_v1',
             'is_active' => true,
@@ -402,6 +402,34 @@ class CreditCardPagesTest extends TestCase
     }
 
     #[Test]
+    public function カード下4桁がcsvと異なる場合はlast_four_mismatchエラーを表示する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'カード下4桁不一致表示']);
+        $unit->createFiscalYear(2026, $user);
+
+        $creditCard = $unit->createCreditCard([
+            'name' => 'Orico Master (1234)',
+            'issuer_name' => 'Orico',
+            'network' => 'mastercard',
+            'last_four' => '1234',
+            'ownership_type' => CreditCard::OWNERSHIP_TYPE_BUSINESS,
+            'parser_key' => 'orico_csv_v1',
+            'is_active' => true,
+        ], $user);
+
+        $file = UploadedFile::fake()->createWithContent('orico-visa.csv', file_get_contents(base_path('tests/Fixtures/CreditCardCsv/orico-visa.csv')));
+
+        Livewire::actingAs($user)
+            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->set('uploadFile', $file)
+            ->assertSet('showImportConfirmModal', false)
+            ->assertSet('uploadFile', null)
+            ->assertHasErrors(['uploadFile'])
+            ->assertSee('カード番号下4桁がCSVの内容と一致しません。別のカードのCSVを取り込もうとしていないかご確認ください。');
+    }
+
+    #[Test]
     public function 決算済み取引を含む月の再取込は500にせず入力エラーを表示する(): void
     {
         $user = User::factory()->create();
@@ -409,10 +437,10 @@ class CreditCardPagesTest extends TestCase
         $unit->createFiscalYear(2026, $user);
 
         $creditCard = $unit->createCreditCard([
-            'name' => 'Orico VISA (8765)',
+            'name' => 'Orico VISA (9876)',
             'issuer_name' => 'Orico',
             'network' => 'visa',
-            'last_four' => '8765',
+            'last_four' => '9876',
             'ownership_type' => CreditCard::OWNERSHIP_TYPE_BUSINESS,
             'parser_key' => 'orico_csv_v1',
             'is_active' => true,

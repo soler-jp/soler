@@ -16,6 +16,7 @@ class ParsedCreditCardStatement
         public readonly ?string $paidOn,
         public readonly ?int $totalAmount,
         public readonly array $lines,
+        public readonly ?string $lastFour = null,
     ) {}
 
     public function lineCount(): int

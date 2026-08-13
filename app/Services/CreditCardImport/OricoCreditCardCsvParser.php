@@ -32,6 +32,7 @@ class OricoCreditCardCsvParser extends AbstractCreditCardCsvParser
         $statementYear = $this->resolveStatementYear($billedAt?->year, $overrides['statement_year'] ?? null, $this->key());
         $statementMonth = $this->resolveStatementMonth($billedAt?->month, $overrides['statement_month'] ?? null, $this->key());
         $totalAmount = $this->parseAmount($this->findFirstValue($rows, 'ご請求総額'));
+        $lastFour = $this->extractLastFour($rows);
 
         $lines = [];
         $occurrences = [];
@@ -88,6 +89,26 @@ class OricoCreditCardCsvParser extends AbstractCreditCardCsvParser
             paidOn: $overrides['paid_on'] ?? null,
             totalAmount: $totalAmount,
             lines: $this->requireParsedLines($lines, $this->key()),
+            lastFour: $lastFour,
         );
+    }
+
+    /**
+     * Orico のCSVは2行目に「カード会員番号,****-****-****-XXXX」の形で会員番号を持つ。
+     * ラベル文字列はSJISで書かれることもあるため、値のパターンで検出する。
+     *
+     * @param  array<int, array<int, string>>  $rows
+     */
+    private function extractLastFour(array $rows): ?string
+    {
+        foreach ($rows as $row) {
+            foreach ($row as $cell) {
+                if (preg_match('/\*{2,}\D*(\d{4})\s*$/', (string) $cell, $matches) === 1) {
+                    return $matches[1];
+                }
+            }
+        }
+
+        return null;
     }
 }

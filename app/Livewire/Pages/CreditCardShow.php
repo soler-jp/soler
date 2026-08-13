@@ -8,6 +8,7 @@ use App\Models\CreditCardStatementLine;
 use App\Models\FiscalYear;
 use App\Services\CreditCardImport\CreditCardCsvParserMismatchException;
 use App\Services\CreditCardImport\CreditCardImportService;
+use App\Services\CreditCardImport\CreditCardLastFourMismatchException;
 use App\Services\CreditCardImport\UnsupportedCreditCardCsvFormatException;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
@@ -499,7 +500,8 @@ class CreditCardShow extends Component
     private function confirmImportErrorMessage(InvalidArgumentException $exception): string
     {
         if ($exception instanceof UnsupportedCreditCardCsvFormatException
-            || $exception instanceof CreditCardCsvParserMismatchException) {
+            || $exception instanceof CreditCardCsvParserMismatchException
+            || $exception instanceof CreditCardLastFourMismatchException) {
             return $this->importErrorMessage($exception);
         }
 
@@ -514,6 +516,10 @@ class CreditCardShow extends Component
 
         if ($exception instanceof CreditCardCsvParserMismatchException) {
             return __('credit_cards.show.errors.parser_mismatch');
+        }
+
+        if ($exception instanceof CreditCardLastFourMismatchException) {
+            return __('credit_cards.show.errors.last_four_mismatch');
         }
 
         return __('credit_cards.show.errors.unknown_import_error');

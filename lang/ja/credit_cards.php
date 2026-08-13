@@ -29,6 +29,7 @@ return [
         'errors' => [
             'unsupported_csv' => 'このCSV形式には対応していません。カード会社の利用明細CSVを選び直してください。',
             'parser_mismatch' => 'このカードに設定されたCSV形式と一致しません。対象のカード設定とCSVを確認してください。',
+            'last_four_mismatch' => 'カード番号下4桁がCSVの内容と一致しません。別のカードのCSVを取り込もうとしていないかご確認ください。',
             'upload_read_failed' => 'アップロードしたCSVを読み込めませんでした。ファイルを選び直して、もう一度お試しください。',
             'unknown_import_error' => 'CSVの取り込み中にエラーが発生しました。ファイル内容を確認して、もう一度お試しください。',
             'reimport_blocked' => '取り込み先の月に決算済み年度で確定した取引が含まれるため、再取り込みできません。該当年度の決算状況をご確認ください。',
@@ -80,6 +81,7 @@ return [
         'no_importable_lines' => ':parser 形式として判定しましたが、取り込み可能な明細行が見つかりませんでした。',
         'statement_year_mismatch' => ':parser 形式の請求年がCSVから判定した値と一致しません。判定値: :expected年, 指定値: :actual年。',
         'statement_month_mismatch' => ':parser 形式の請求月がCSVから判定した値と一致しません。判定値: :expected月, 指定値: :actual月。',
+        'last_four_mismatch' => 'カード番号下4桁がCSVの内容と一致しません。カード設定: :expected, CSV: :actual。別のカードのCSVを取り込もうとしていないかご確認ください。',
     ],
     'statement_statuses' => [
         'empty' => '未取込',

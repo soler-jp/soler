@@ -48,6 +48,15 @@ class CreditCardCsvParsersTest extends TestCase
     }
 
     #[Test]
+    public function oricoのcsvからカード下4桁を抽出できる(): void
+    {
+        $parser = $this->app->make(OricoCreditCardCsvParser::class);
+
+        $this->assertSame('1234', $parser->parse($this->fixture('orico-master.csv'))->lastFour);
+        $this->assertSame('9876', $parser->parse($this->fixture('orico-visa.csv'))->lastFour);
+    }
+
+    #[Test]
     public function aeon_csvをparseできる(): void
     {
         $parser = $this->app->make(AeonCreditCardCsvParser::class);

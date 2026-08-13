@@ -111,11 +111,28 @@ class CreditCardImportService
         $this->authorizeBusinessUnitAccess($creditCard, $actor, 'このクレジットカードに明細を取り込む権限がありません。');
 
         $parser = $this->resolveParser($creditCard, $csvContents);
+        $parsedStatement = $parser->parse($csvContents, $overrides);
+
+        $this->assertLastFourMatches($creditCard, $parsedStatement);
 
         return [
             'parser' => $parser,
-            'statement' => $parser->parse($csvContents, $overrides),
+            'statement' => $parsedStatement,
         ];
+    }
+
+    protected function assertLastFourMatches(CreditCard $creditCard, ParsedCreditCardStatement $parsedStatement): void
+    {
+        $expected = $creditCard->last_four;
+        $actual = $parsedStatement->lastFour;
+
+        if ($expected === null || $actual === null) {
+            return;
+        }
+
+        if ($expected !== $actual) {
+            throw CreditCardLastFourMismatchException::detected($expected, $actual);
+        }
     }
 
     /**

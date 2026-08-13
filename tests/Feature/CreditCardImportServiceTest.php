@@ -11,6 +11,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Services\CreditCardImport\CreditCardCsvParserMismatchException;
 use App\Services\CreditCardImport\CreditCardImportService;
+use App\Services\CreditCardImport\CreditCardLastFourMismatchException;
 use App\Services\CreditCardImport\UnsupportedCreditCardCsvFormatException;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -287,6 +288,76 @@ CSV;
             $this->assertDatabaseCount('credit_card_import_batches', 0);
             $this->assertDatabaseCount('credit_card_statement_lines', 0);
         }
+    }
+
+    #[Test]
+    public function カード下4桁がcsvと違うcsvは取り込めない(): void
+    {
+        $user = User::factory()->create();
+        $creditCard = CreditCard::factory()->create([
+            'business_unit_id' => $user->createBusinessUnitWithDefaults(['name' => '下4桁不一致事業'])->id,
+            'parser_key' => 'orico_csv_v1',
+            'last_four' => '1234', // master card。visaのCSV(下4桁9876)を渡す
+        ]);
+
+        $this->expectException(CreditCardLastFourMismatchException::class);
+        $this->expectExceptionMessage(__('credit_cards.import_exceptions.last_four_mismatch', [
+            'expected' => '1234',
+            'actual' => '9876',
+        ]));
+
+        try {
+            $this->app->make(CreditCardImportService::class)->import(
+                $creditCard,
+                $this->fixture('orico-visa.csv'),
+                'orico-visa.csv',
+                $user,
+            );
+        } finally {
+            $this->assertDatabaseCount('credit_card_statements', 0);
+            $this->assertDatabaseCount('credit_card_import_batches', 0);
+            $this->assertDatabaseCount('credit_card_statement_lines', 0);
+        }
+    }
+
+    #[Test]
+    public function カード下4桁がcsvと一致していれば取り込める(): void
+    {
+        $user = User::factory()->create();
+        $creditCard = CreditCard::factory()->create([
+            'business_unit_id' => $user->createBusinessUnitWithDefaults(['name' => '下4桁一致事業'])->id,
+            'parser_key' => 'orico_csv_v1',
+            'last_four' => '9876',
+        ]);
+
+        $batch = $this->app->make(CreditCardImportService::class)->import(
+            $creditCard,
+            $this->fixture('orico-visa.csv'),
+            'orico-visa.csv',
+            $user,
+        );
+
+        $this->assertSame(5, $batch->row_count);
+    }
+
+    #[Test]
+    public function カード側にlast_fourが未設定なら下4桁チェックはスキップする(): void
+    {
+        $user = User::factory()->create();
+        $creditCard = CreditCard::factory()->create([
+            'business_unit_id' => $user->createBusinessUnitWithDefaults(['name' => 'last_four未設定事業'])->id,
+            'parser_key' => 'orico_csv_v1',
+            'last_four' => null,
+        ]);
+
+        $batch = $this->app->make(CreditCardImportService::class)->import(
+            $creditCard,
+            $this->fixture('orico-visa.csv'),
+            'orico-visa.csv',
+            $user,
+        );
+
+        $this->assertSame(5, $batch->row_count);
     }
 
     #[Test]
