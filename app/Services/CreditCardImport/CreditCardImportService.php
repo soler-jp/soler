@@ -11,7 +11,6 @@ use App\Models\CreditCardStatement;
 use App\Models\CreditCardStatementLine;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
-use InvalidArgumentException;
 
 class CreditCardImportService
 {
@@ -40,8 +39,12 @@ class CreditCardImportService
     ): CreditCardImportBatch {
         $this->authorizeBusinessUnitAccess($creditCard, $uploadedBy, 'このクレジットカードに明細を取り込む権限がありません。');
 
-        $parser = $this->resolveParser($creditCard, $csvContents);
-        $parsedStatement = $parser->parse($csvContents, $overrides);
+        ['parser' => $parser, 'statement' => $parsedStatement] = $this->previewImport(
+            $creditCard,
+            $csvContents,
+            $uploadedBy,
+            $overrides,
+        );
 
         return DB::transaction(function () use (
             $creditCard,
@@ -89,6 +92,33 @@ class CreditCardImportService
     }
 
     /**
+     * @param  array{
+     *     statement_year?: int,
+     *     statement_month?: int,
+     *     billed_on?: string,
+     *     paid_on?: string,
+     *     period_start_on?: string,
+     *     period_end_on?: string
+     * }  $overrides
+     * @return array{parser: CreditCardCsvParser, statement: ParsedCreditCardStatement}
+     */
+    public function previewImport(
+        CreditCard $creditCard,
+        string $csvContents,
+        User $actor,
+        array $overrides = [],
+    ): array {
+        $this->authorizeBusinessUnitAccess($creditCard, $actor, 'このクレジットカードに明細を取り込む権限がありません。');
+
+        $parser = $this->resolveParser($creditCard, $csvContents);
+
+        return [
+            'parser' => $parser,
+            'statement' => $parser->parse($csvContents, $overrides),
+        ];
+    }
+
+    /**
      * カードに設定された parser_key で解析器を決める。'generic_csv_v1' の場合は
      * CSV 内容から形式を自動判別し、具体的な parser_key が設定されている場合は
      * 判別結果と食い違わないことを検証する。
@@ -98,7 +128,7 @@ class CreditCardImportService
         $detectedParser = $this->parserRegistry->detect($csvContents);
 
         if ($creditCard->parser_key === 'generic_csv_v1') {
-            return $detectedParser ?? throw new InvalidArgumentException(
+            return $detectedParser ?? throw new UnsupportedCreditCardCsvFormatException(
                 'Unable to detect supported credit card CSV format.'
             );
         }
@@ -106,10 +136,7 @@ class CreditCardImportService
         $parser = $this->parserRegistry->resolve($creditCard->parser_key);
 
         if ($detectedParser !== null && $detectedParser->key() !== $parser->key()) {
-            throw new InvalidArgumentException(sprintf(
-                'カード設定のCSV形式と一致しません。渡された形式は %s 形式です。',
-                $detectedParser->key(),
-            ));
+            throw CreditCardCsvParserMismatchException::detected($detectedParser->key());
         }
 
         return $parser;

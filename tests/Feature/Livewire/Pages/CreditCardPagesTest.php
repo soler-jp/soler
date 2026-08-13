@@ -5,10 +5,15 @@ namespace Tests\Feature\Livewire\Pages;
 use App\Livewire\Pages\CreditCardIndex;
 use App\Livewire\Pages\CreditCardShow;
 use App\Models\CreditCard;
+use App\Models\CreditCardImportBatch;
 use App\Models\CreditCardStatement;
 use App\Models\CreditCardStatementLine;
+use App\Models\FiscalYear;
+use App\Models\Transaction;
 use App\Models\User;
+use App\Services\CreditCardImport\CreditCardImportService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -80,12 +85,14 @@ class CreditCardPagesTest extends TestCase
             'statement_year' => 2026,
             'statement_month' => 8,
             'total_amount' => 12000,
+            'imported_at' => '2026-08-05 10:30:00',
         ]);
         $july = CreditCardStatement::factory()->create([
             'credit_card_id' => $creditCard->id,
             'statement_year' => 2026,
             'statement_month' => 7,
             'total_amount' => 8000,
+            'imported_at' => '2026-07-04 09:15:00',
         ]);
 
         CreditCardStatementLine::factory()->create([
@@ -105,19 +112,219 @@ class CreditCardPagesTest extends TestCase
             'is_active' => true,
         ]);
 
-        Livewire::actingAs($user)
+        $html = Livewire::actingAs($user)
             ->test(CreditCardShow::class, ['creditCard' => $creditCard])
             ->assertSee('楽天カード JCB (4321)')
             ->assertSee('CSV取り込み')
-            ->assertSee('2026年8月')
-            ->assertSee('2026年7月')
+            ->assertSee('1月')
+            ->assertSee('7月')
+            ->assertSee('8月')
             ->assertSee('12,000円')
             ->assertSee('1件')
+            ->assertSee('2026-08-05 10:30')
             ->assertSee('テスト商店')
             ->assertSee('備品購入')
             ->call('selectStatement', $july->id)
             ->assertSee('8,000円')
+            ->assertSee('2026-07-04 09:15')
             ->assertSee('先月の店舗')
-            ->assertSee('交通費');
+            ->assertSee('交通費')
+            ->assertDontSee('未処理')
+            ->html();
+
+        $this->assertMatchesRegularExpression('/<button[^>]*disabled[^>]*>\s*1月\s*<\/button>/', $html);
+    }
+
+    #[Test]
+    public function 詳細ページでcsvから月を判定して確認後に取り込める(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'CSV取込詳細']);
+        $unit->createFiscalYear(2026, $user);
+
+        $creditCard = $unit->createCreditCard([
+            'name' => 'Orico VISA (8765)',
+            'issuer_name' => 'Orico',
+            'network' => 'visa',
+            'last_four' => '8765',
+            'ownership_type' => CreditCard::OWNERSHIP_TYPE_BUSINESS,
+            'parser_key' => 'orico_csv_v1',
+            'is_active' => true,
+        ], $user);
+
+        $file = UploadedFile::fake()->createWithContent('orico-visa.csv', file_get_contents(base_path('tests/Fixtures/CreditCardCsv/orico-visa.csv')));
+
+        Livewire::actingAs($user)
+            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->set('uploadFile', $file)
+            ->assertSet('showImportConfirmModal', true)
+            ->assertSee('2026年7月')
+            ->assertSee('5件')
+            ->call('confirmImport')
+            ->assertSet('showImportConfirmModal', false);
+
+        $statement = CreditCardStatement::query()->firstOrFail();
+        $this->assertSame(2026, $statement->statement_year);
+        $this->assertSame(7, $statement->statement_month);
+        $this->assertSame(5, $statement->line_count);
+        $this->assertDatabaseHas('credit_card_import_batches', [
+            'credit_card_statement_id' => $statement->id,
+            'status' => CreditCardImportBatch::STATUS_COMPLETED,
+            'row_count' => 5,
+        ]);
+    }
+
+    #[Test]
+    public function 既存月がある場合は再取込確認メッセージを表示する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'CSV再取込詳細']);
+        $unit->createFiscalYear(2026, $user);
+
+        $creditCard = $unit->createCreditCard([
+            'name' => '楽天カード JCB (4321)',
+            'issuer_name' => '楽天カード',
+            'network' => 'jcb',
+            'last_four' => '4321',
+            'ownership_type' => CreditCard::OWNERSHIP_TYPE_PERSONAL,
+            'parser_key' => 'rakuten_csv_v1',
+            'is_active' => true,
+        ], $user);
+
+        $statement = CreditCardStatement::factory()->create([
+            'credit_card_id' => $creditCard->id,
+            'statement_year' => 2026,
+            'statement_month' => 7,
+        ]);
+        CreditCardImportBatch::factory()->create([
+            'credit_card_statement_id' => $statement->id,
+            'is_active' => true,
+        ]);
+        CreditCardStatementLine::factory()->count(5)->create([
+            'credit_card_statement_id' => $statement->id,
+            'is_active' => true,
+        ]);
+
+        $file = UploadedFile::fake()->createWithContent('rakuten.csv', file_get_contents(base_path('tests/Fixtures/CreditCardCsv/rakuten.csv')));
+
+        Livewire::actingAs($user)
+            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->set('uploadFile', $file)
+            ->assertSet('showImportConfirmModal', true)
+            ->assertSee('既存明細 5 件を置き換えます。');
+    }
+
+    #[Test]
+    public function 対応外csvをアップロードした場合は500にせず入力エラーを表示する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'CSVエラー表示']);
+        $unit->createFiscalYear(2026, $user);
+
+        $creditCard = $unit->createCreditCard([
+            'name' => '汎用カード',
+            'issuer_name' => 'Generic',
+            'network' => 'visa',
+            'last_four' => '1111',
+            'ownership_type' => CreditCard::OWNERSHIP_TYPE_BUSINESS,
+            'parser_key' => 'generic_csv_v1',
+            'is_active' => true,
+        ], $user);
+
+        $file = UploadedFile::fake()->createWithContent('unsupported.csv', <<<'CSV'
+        foo,bar,baz
+        1,2,3
+        CSV);
+
+        Livewire::actingAs($user)
+            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->set('uploadFile', $file)
+            ->assertSet('showImportConfirmModal', false)
+            ->assertSet('uploadFile', null)
+            ->assertHasErrors(['uploadFile'])
+            ->assertSee('このCSV形式には対応していません。カード会社の利用明細CSVを選び直してください。');
+    }
+
+    #[Test]
+    public function カード設定と異なるcsv形式をアップロードした場合はparser_mismatchエラーを表示する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'CSV形式不一致表示']);
+        $unit->createFiscalYear(2026, $user);
+
+        $creditCard = $unit->createCreditCard([
+            'name' => 'Orico VISA (8765)',
+            'issuer_name' => 'Orico',
+            'network' => 'visa',
+            'last_four' => '8765',
+            'ownership_type' => CreditCard::OWNERSHIP_TYPE_BUSINESS,
+            'parser_key' => 'orico_csv_v1',
+            'is_active' => true,
+        ], $user);
+
+        $file = UploadedFile::fake()->createWithContent('rakuten.csv', file_get_contents(base_path('tests/Fixtures/CreditCardCsv/rakuten.csv')));
+
+        Livewire::actingAs($user)
+            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->set('uploadFile', $file)
+            ->assertSet('showImportConfirmModal', false)
+            ->assertSet('uploadFile', null)
+            ->assertHasErrors(['uploadFile'])
+            ->assertSee('このカードに設定されたCSV形式と一致しません。対象のカード設定とCSVを確認してください。');
+    }
+
+    #[Test]
+    public function 決算済み取引を含む月の再取込は500にせず入力エラーを表示する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'CSV決算済み再取込表示']);
+        $unit->createFiscalYear(2026, $user);
+
+        $creditCard = $unit->createCreditCard([
+            'name' => 'Orico VISA (8765)',
+            'issuer_name' => 'Orico',
+            'network' => 'visa',
+            'last_four' => '8765',
+            'ownership_type' => CreditCard::OWNERSHIP_TYPE_BUSINESS,
+            'parser_key' => 'orico_csv_v1',
+            'is_active' => true,
+        ], $user);
+
+        $csvContents = file_get_contents(base_path('tests/Fixtures/CreditCardCsv/orico-visa.csv'));
+        $firstBatch = $this->app->make(CreditCardImportService::class)
+            ->import($creditCard, $csvContents, 'orico-visa.csv', $user);
+
+        $closedFiscalYear = FiscalYear::factory()->create([
+            'business_unit_id' => $unit->id,
+            'year' => 2025,
+            'is_closed' => true,
+        ]);
+        $transaction = Transaction::factory()->create([
+            'fiscal_year_id' => $closedFiscalYear->id,
+            'credit_card_import_batch_id' => $firstBatch->id,
+        ]);
+        CreditCardStatementLine::query()
+            ->where('credit_card_import_batch_id', $firstBatch->id)
+            ->firstOrFail()
+            ->forceFill([
+                'transaction_id' => $transaction->id,
+                'status' => CreditCardStatementLine::STATUS_REGISTERED,
+            ])
+            ->save();
+
+        $file = UploadedFile::fake()->createWithContent('orico-visa.csv', $csvContents);
+
+        Livewire::actingAs($user)
+            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->set('uploadFile', $file)
+            ->assertSet('showImportConfirmModal', true)
+            ->call('confirmImport')
+            ->assertSet('showImportConfirmModal', false)
+            ->assertSet('uploadFile', null)
+            ->assertHasErrors(['uploadFile'])
+            ->assertSee('決算済み年度で確定した取引が含まれるため、再取り込みできません。');
+
+        $this->assertTrue($firstBatch->fresh()->is_active);
+        $this->assertSame(1, CreditCardImportBatch::query()->count());
     }
 }

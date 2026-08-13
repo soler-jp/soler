@@ -9,7 +9,9 @@ use App\Models\CreditCardStatementLine;
 use App\Models\FiscalYear;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\CreditCardImport\CreditCardCsvParserMismatchException;
 use App\Services\CreditCardImport\CreditCardImportService;
+use App\Services\CreditCardImport\UnsupportedCreditCardCsvFormatException;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use InvalidArgumentException;
@@ -242,7 +244,7 @@ CSV;
             'parser_key' => 'generic_csv_v1',
         ]);
 
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(UnsupportedCreditCardCsvFormatException::class);
         $this->expectExceptionMessage('Unable to detect supported credit card CSV format.');
 
         try {
@@ -250,6 +252,32 @@ CSV;
                 $creditCard,
                 "foo,bar,baz\n1,2,3\n",
                 'unknown.csv',
+                $user,
+            );
+        } finally {
+            $this->assertDatabaseCount('credit_card_statements', 0);
+            $this->assertDatabaseCount('credit_card_import_batches', 0);
+            $this->assertDatabaseCount('credit_card_statement_lines', 0);
+        }
+    }
+
+    #[Test]
+    public function カード設定と異なるcsv形式を取り込むとparser_mismatch例外になる(): void
+    {
+        $user = User::factory()->create();
+        $creditCard = CreditCard::factory()->create([
+            'business_unit_id' => $user->createBusinessUnitWithDefaults(['name' => 'parser不一致事業'])->id,
+            'parser_key' => 'orico_csv_v1',
+        ]);
+
+        $this->expectException(CreditCardCsvParserMismatchException::class);
+        $this->expectExceptionMessage('カード設定のCSV形式と一致しません。');
+
+        try {
+            $this->app->make(CreditCardImportService::class)->import(
+                $creditCard,
+                $this->fixture('rakuten.csv'),
+                'rakuten.csv',
                 $user,
             );
         } finally {
