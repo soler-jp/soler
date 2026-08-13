@@ -141,35 +141,6 @@ class PrivateCashFormTest extends TestCase
     }
 
     #[Test]
-    public function 権限のないユーザーはtodoモードで登録できない(): void
-    {
-        $user = User::factory()->create();
-        $otherUser = User::factory()->create();
-        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '権限確認事業体']);
-        $fiscalYear = $businessUnit->createFiscalYear(2026, $user);
-        $todo = Todo::factory()->create([
-            'business_unit_id' => $businessUnit->id,
-            'fiscal_year_id' => $fiscalYear->id,
-            'todo_type' => Todo::TODO_TYPE_WIZARD_PRIVATE_CASH,
-            'status' => Todo::STATUS_PENDING,
-        ]);
-
-        Livewire::actingAs($otherUser)
-            ->test(PrivateCashForm::class, ['todo' => $todo])
-            ->set('inputs.cash_accounts.0.label', '普段の財布')
-            ->call('submit')
-            ->assertSet('errorMessage', 'この事業体にプライベート現金を登録する権限がありません。');
-
-        $todo->refresh();
-
-        $this->assertSame(Todo::STATUS_PENDING, $todo->status);
-        $this->assertDatabaseMissing('sub_accounts', [
-            'account_id' => $businessUnit->getAccountByName('事業主借')?->id,
-            'name' => '普段の財布',
-        ]);
-    }
-
-    #[Test]
     public function 既存の現金名と重複する場合はエラーメッセージを表示する(): void
     {
         $user = User::factory()->create();

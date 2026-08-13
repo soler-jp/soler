@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Forms;
 
+use App\Concerns\AuthorizesBusinessUnitAccess;
 use App\Models\BankAccount;
 use App\Models\BusinessUnit;
 use App\Models\FiscalYear;
@@ -22,6 +23,8 @@ use LogicException;
 
 class PrivateBankAccountForm extends Component
 {
+    use AuthorizesBusinessUnitAccess;
+
     public ?Todo $todo = null;
 
     public ?BusinessUnit $businessUnit = null;
@@ -52,6 +55,12 @@ class PrivateBankAccountForm extends Component
         if (! $this->businessUnit instanceof BusinessUnit) {
             throw new LogicException('PrivateBankAccountForm は事業体コンテキストが必要です。');
         }
+
+        $this->authorizeBusinessUnitAccess(
+            $this->businessUnit,
+            $this->currentUser(),
+            'この事業体のプライベート口座を参照する権限がありません。'
+        );
 
         $this->inputs = $this->defaultInputs();
     }
