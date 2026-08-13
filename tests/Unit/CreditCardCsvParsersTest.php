@@ -6,6 +6,7 @@ use App\Services\CreditCardImport\AeonCreditCardCsvParser;
 use App\Services\CreditCardImport\OricoCreditCardCsvParser;
 use App\Services\CreditCardImport\RakutenCreditCardCsvParser;
 use App\Services\CreditCardImport\SaisonCreditCardCsvParser;
+use App\Services\CreditCardImport\UnsupportedCreditCardCsvFormatException;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -218,7 +219,7 @@ CSV;
 
         $csv = <<<'CSV'
 利用日,利用店名・商品名,利用者,支払方法,利用金額,手数料/利息,支払総額,支払月,7月支払金額,当月請求額,8月繰越残高,8月以降請求額
-,ＶＩＳＡ国内利用　VS STEREO,本人,1回払い,2000,0,2000,7月,2000,2000,0,
+06/28,ＶＩＳＡ国内利用　VS STEREO,本人,1回払い,2000,0,2000,7月,2000,2000,0,
 CSV;
 
         $statement = $parser->parse($csv, [
@@ -230,7 +231,28 @@ CSV;
         $this->assertSame(2026, $statement->statementYear);
         $this->assertSame(7, $statement->statementMonth);
         $this->assertSame('2026-07-27', $statement->billedOn);
-        $this->assertSame(0, $statement->lineCount());
+        $this->assertSame(1, $statement->lineCount());
+    }
+
+    #[Test]
+    public function rakutenで明細行がないcsvは例外になる(): void
+    {
+        $parser = $this->app->make(RakutenCreditCardCsvParser::class);
+
+        $csv = <<<'CSV'
+利用日,利用店名・商品名,利用者,支払方法,利用金額,手数料/利息,支払総額,支払月,7月支払金額,当月請求額,8月繰越残高,8月以降請求額
+CSV;
+
+        $this->expectException(UnsupportedCreditCardCsvFormatException::class);
+        $this->expectExceptionMessage(__('credit_cards.import_exceptions.no_importable_lines', [
+            'parser' => 'rakuten_csv_v1',
+        ]));
+
+        $parser->parse($csv, [
+            'statement_year' => 2026,
+            'statement_month' => 7,
+            'billed_on' => '2026-07-27',
+        ]);
     }
 
     private function fixture(string $filename): string

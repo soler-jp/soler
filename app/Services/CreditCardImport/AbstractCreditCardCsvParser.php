@@ -248,4 +248,17 @@ abstract class AbstractCreditCardCsvParser implements CreditCardCsvParser
 
         return $statementMonth;
     }
+
+    /**
+     * @param  array<int, ParsedCreditCardStatementLine>  $lines
+     * @return array<int, ParsedCreditCardStatementLine>
+     */
+    protected function requireParsedLines(array $lines, string $parserKey): array
+    {
+        if ($lines === []) {
+            throw UnsupportedCreditCardCsvFormatException::noImportableLines($parserKey);
+        }
+
+        return $lines;
+    }
 }

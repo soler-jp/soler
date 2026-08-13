@@ -74,6 +74,11 @@ return [
         'rakuten_csv_v1' => '楽天カード',
         'generic_csv_v1' => '自動判別',
     ],
+    'import_exceptions' => [
+        'unsupported_csv' => 'このCSV形式には対応していません。カード会社の利用明細CSVを選び直してください。',
+        'parser_mismatch_detected' => 'カード設定のCSV形式と一致しません。渡された形式は :parser 形式です。',
+        'no_importable_lines' => ':parser 形式として判定しましたが、取り込み可能な明細行が見つかりませんでした。',
+    ],
     'statement_statuses' => [
         'empty' => '未取込',
         'imported' => '取込済み',

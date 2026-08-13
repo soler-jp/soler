@@ -128,9 +128,7 @@ class CreditCardImportService
         $detectedParser = $this->parserRegistry->detect($csvContents);
 
         if ($creditCard->parser_key === 'generic_csv_v1') {
-            return $detectedParser ?? throw new UnsupportedCreditCardCsvFormatException(
-                'Unable to detect supported credit card CSV format.'
-            );
+            return $detectedParser ?? throw UnsupportedCreditCardCsvFormatException::undetectable();
         }
 
         $parser = $this->parserRegistry->resolve($creditCard->parser_key);

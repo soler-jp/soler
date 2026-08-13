@@ -245,7 +245,7 @@ CSV;
         ]);
 
         $this->expectException(UnsupportedCreditCardCsvFormatException::class);
-        $this->expectExceptionMessage('Unable to detect supported credit card CSV format.');
+        $this->expectExceptionMessage(__('credit_cards.import_exceptions.unsupported_csv'));
 
         try {
             $this->app->make(CreditCardImportService::class)->import(
@@ -271,7 +271,9 @@ CSV;
         ]);
 
         $this->expectException(CreditCardCsvParserMismatchException::class);
-        $this->expectExceptionMessage('カード設定のCSV形式と一致しません。');
+        $this->expectExceptionMessage(__('credit_cards.import_exceptions.parser_mismatch_detected', [
+            'parser' => 'rakuten_csv_v1',
+        ]));
 
         try {
             $this->app->make(CreditCardImportService::class)->import(

@@ -85,7 +85,7 @@ class RakutenCreditCardCsvParser extends AbstractCreditCardCsvParser
             billedOn: $overrides['billed_on'] ?? null,
             paidOn: $overrides['paid_on'] ?? null,
             totalAmount: $totalAmount,
-            lines: $lines,
+            lines: $this->requireParsedLines($lines, $this->key()),
         );
     }
 }

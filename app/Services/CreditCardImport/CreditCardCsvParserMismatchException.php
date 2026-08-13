@@ -8,9 +8,8 @@ class CreditCardCsvParserMismatchException extends InvalidArgumentException
 {
     public static function detected(string $parserKey): self
     {
-        return new self(sprintf(
-            'カード設定のCSV形式と一致しません。渡された形式は %s 形式です。',
-            $parserKey,
-        ));
+        return new self(__('credit_cards.import_exceptions.parser_mismatch_detected', [
+            'parser' => $parserKey,
+        ]));
     }
 }
