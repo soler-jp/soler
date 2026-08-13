@@ -62,6 +62,7 @@ class CreditCard extends Model implements ResolvesBusinessUnit
                 'orico_csv_v1',
                 'aeon_csv_v1',
                 'rakuten_csv_v1',
+                'saison_csv_v1',
                 'generic_csv_v1',
             ])],
             'liability_sub_account_id' => ['nullable', 'exists:sub_accounts,id'],

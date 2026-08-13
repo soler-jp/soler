@@ -5,6 +5,7 @@ namespace Tests\Unit;
 use App\Services\CreditCardImport\AeonCreditCardCsvParser;
 use App\Services\CreditCardImport\OricoCreditCardCsvParser;
 use App\Services\CreditCardImport\RakutenCreditCardCsvParser;
+use App\Services\CreditCardImport\SaisonCreditCardCsvParser;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -75,6 +76,24 @@ class CreditCardCsvParsersTest extends TestCase
         $this->assertSame('2026-06-28', $statement->lines[0]->usedOn);
         $this->assertSame('ＶＩＳＡ国内利用 VS STEREO', $statement->lines[0]->merchantName);
         $this->assertSame(2000, $statement->lines[0]->amount);
+    }
+
+    #[Test]
+    public function saison_csvをparseできる(): void
+    {
+        $parser = $this->app->make(SaisonCreditCardCsvParser::class);
+        $statement = $parser->parse($this->fixture('saison.csv'));
+
+        $this->assertSame(2026, $statement->statementYear);
+        $this->assertSame(2, $statement->statementMonth);
+        $this->assertSame('2026-02-04', $statement->billedOn);
+        $this->assertSame(649, $statement->totalAmount);
+        $this->assertSame(3, $statement->lineCount());
+        $this->assertSame('2026-01-10', $statement->lines[0]->usedOn);
+        $this->assertSame('新聞代他', $statement->lines[0]->merchantName);
+        $this->assertSame(123, $statement->lines[0]->amount);
+        $this->assertSame('2026-01-22', $statement->lines[2]->usedOn);
+        $this->assertSame(770, $statement->lines[2]->amount);
     }
 
     #[Test]
@@ -152,6 +171,26 @@ CSV;
 
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Failed to parse AEON statement line.');
+
+        $parser->parse($csv);
+    }
+
+    #[Test]
+    public function saisonの金額列が壊れていると例外になる(): void
+    {
+        $parser = $this->app->make(SaisonCreditCardCsvParser::class);
+
+        $csv = <<<'CSV'
+カード名称,HOGEHOGEカード
+お支払日,2026/02/04
+今回ご請求額,0000000649
+
+利用日,ご利用店名及び商品名,本人・家族区分,支払区分名称,締前入金区分,利用金額,備考
+2026/01/10,新聞代他,,1回,,abc,
+CSV;
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Failed to parse SAISON statement line.');
 
         $parser->parse($csv);
     }

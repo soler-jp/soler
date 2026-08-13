@@ -249,6 +249,7 @@ class BusinessCreditCardTodoHandler implements TodoHandler
             'orico' => 'orico_csv_v1',
             'aeon' => 'aeon_csv_v1',
             'rakuten' => 'rakuten_csv_v1',
+            'saison' => 'saison_csv_v1',
             default => 'generic_csv_v1',
         };
     }

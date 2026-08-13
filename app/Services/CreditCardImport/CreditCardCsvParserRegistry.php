@@ -64,6 +64,8 @@ class CreditCardCsvParserRegistry
             'aeon_csv_v1' => str_contains($normalizedContents, 'ご利用カード')
                 && str_contains($normalizedContents, 'イオン'),
             'rakuten_csv_v1' => str_starts_with($firstLine, '利用日,利用店名・商品名'),
+            'saison_csv_v1' => str_contains($normalizedContents, 'カード名称')
+                && str_contains($normalizedContents, 'ご利用店名及び商品名'),
             default => false,
         };
     }
