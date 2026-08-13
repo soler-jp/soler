@@ -14,34 +14,34 @@
             ],
         ],
         [
-            'header' => __('navigation.section_review'),
-            'items' => [
-                ['label' => __('navigation.expense_by_type'), 'route' => 'transactions.expense-types'],
-                ['label' => __('navigation.journal'), 'route' => 'transactions.journal'],
-                ['label' => __('navigation.account_summary'), 'route' => 'accounts.summary'],
-                ['label' => __('navigation.fixed_expenses'), 'route' => 'fixed-expenses'],
-                ['label' => __('navigation.recurring_incomes'), 'route' => 'recurring-incomes'],
-            ],
-        ],
-        [
             'header' => __('navigation.section_other'),
             'items' => [
                 ['label' => __('navigation.fixed_assets'), 'route' => 'fixed-assets.index'],
                 ['label' => __('navigation.counterparties'), 'route' => 'counterparties.index'],
                 ['label' => __('navigation.credit_cards'), 'route' => 'credit-cards.index', 'active' => 'credit-cards.*'],
-                ['label' => __('navigation.blue_return_pdf'), 'route' => 'blue-return-statement.pdf.show'],
-                ['label' => __('navigation.audit_logs'), 'route' => 'audit-logs.index'],
+                ['label' => __('navigation.payment_locations'), 'route' => 'payment-locations.index'],
+                ['label' => __('navigation.fixed_expenses'), 'route' => 'fixed-expenses'],
+                ['label' => __('navigation.recurring_incomes'), 'route' => 'recurring-incomes'],
+            ],
+        ],
+        [
+            'header' => __('navigation.section_review'),
+            'items' => [
+                ['label' => __('navigation.expense_by_type'), 'route' => 'transactions.expense-types'],
+                ['label' => __('navigation.journal'), 'route' => 'transactions.journal'],
+                ['label' => __('navigation.account_summary'), 'route' => 'accounts.summary'],
             ],
         ],
         [
             'header' => __('navigation.section_settings'),
             'items' => [
                 ['label' => __('navigation.fiscal_years'), 'route' => 'fiscal-years.index'],
-                ['label' => __('navigation.payment_locations'), 'route' => 'payment-locations.index'],
             ],
         ],
         [
             'items' => [
+                ['label' => __('navigation.blue_return_pdf'), 'route' => 'blue-return-statement.pdf.show'],
+                ['label' => __('navigation.audit_logs'), 'route' => 'audit-logs.index'],
                 ['label' => 'Help', 'route' => 'help.accounting-basics'],
             ],
         ],
