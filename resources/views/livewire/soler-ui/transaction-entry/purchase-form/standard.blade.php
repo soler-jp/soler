@@ -87,9 +87,6 @@
             </div>
 
             <div class="flex justify-end pt-1">
-                <x-ui.button variant="secondary" type="button" wire:click="cancel">
-                    {{ __('transactions.purchase_form.actions.cancel') }}
-                </x-ui.button>
                 <x-ui.button variant="confirm" type="button" wire:click="submit"
                     :disabled="$this->amountInputInvalid()" class="block shrink-0 min-w-[11rem]">
                     <span class="{{ $this->amountDisplay() !== '' ? 'font-mono text-base tabular-nums' : '' }}">{{ $this->amountSubmitLabel() }}</span>
