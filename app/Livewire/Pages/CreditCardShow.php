@@ -183,7 +183,6 @@ class CreditCardShow extends Component
                 ];
             });
         $activeStatement = $statements->firstWhere('id', $this->activeStatementId);
-        $activeStatementTab = collect($statementTabs)->firstWhere('id', $this->activeStatementId);
 
         return view('livewire.pages.credit-card-show', [
             'activeYearLabel' => $activeYear['label'] ?? null,
@@ -192,14 +191,9 @@ class CreditCardShow extends Component
             'hasNextYear' => is_int($activeYearIndex) && $activeYearIndex > 0,
             'statementTabs' => $statementTabs->all(),
             'activeStatement' => $activeStatement,
-            'summary' => $activeStatement instanceof CreditCardStatement
-                ? $this->statementSummary($activeStatement, $activeStatementTab)
-                : null,
             'lines' => $activeStatement instanceof CreditCardStatement
                 ? $this->statementLines($activeStatement)
                 : [],
-            'parserLabel' => __('credit_cards.parser_labels.'.$this->creditCard->parser_key),
-            'ownershipLabel' => __('credit_cards.ownership_types.'.$this->creditCard->ownership_type),
         ]);
     }
 
@@ -262,31 +256,7 @@ class CreditCardShow extends Component
     }
 
     /**
-     * @return array{
-     *     period: string,
-     *     billed_on: string,
-     *     paid_on: string,
-     *     total_amount: string,
-     *     line_count: int,
-     *     unreviewed_count: int,
-     *     imported_at: string
-     * }
-     */
-    private function statementSummary(CreditCardStatement $statement, ?array $statementTab): array
-    {
-        return [
-            'period' => $this->dateRangeLabel($statement),
-            'billed_on' => $statement->billed_on?->format('Y-m-d') ?? '-',
-            'paid_on' => $statement->paid_on?->format('Y-m-d') ?? '-',
-            'total_amount' => number_format($statement->total_amount).'円',
-            'line_count' => $statementTab['line_count'] ?? $this->activeLineCount($statement),
-            'unreviewed_count' => $statementTab['unreviewed_count'] ?? $this->unreviewedCount($statement),
-            'imported_at' => $statement->imported_at?->format('Y-m-d H:i') ?? '-',
-        ];
-    }
-
-    /**
-     * @return array<int, array{key: string, used_on: string, merchant_name: string, description: string, amount: string, status_label: string}>
+     * @return array<int, array{key: string, used_on: string, description: string, amount: string, status_label: string}>
      */
     private function statementLines(CreditCardStatement $statement): array
     {
@@ -299,8 +269,7 @@ class CreditCardShow extends Component
             ->map(fn (CreditCardStatementLine $line): array => [
                 'key' => (string) $line->id,
                 'used_on' => $line->used_on?->format('Y-m-d') ?? '-',
-                'merchant_name' => $line->merchant_name ?: __('credit_cards.show.no_merchant'),
-                'description' => $line->description ?: __('credit_cards.show.no_description'),
+                'description' => $line->description ?: $line->merchant_name ?: __('credit_cards.show.no_description'),
                 'amount' => number_format($line->amount).'円',
                 'status_label' => __('credit_cards.line_statuses.'.$line->status),
             ])

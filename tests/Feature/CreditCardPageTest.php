@@ -8,6 +8,7 @@ use App\Models\CreditCard;
 use App\Models\CreditCardStatement;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Route;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -21,16 +22,33 @@ class CreditCardPageTest extends TestCase
         $user = User::factory()->create();
         $unit = $user->createBusinessUnitWithDefaults(['name' => 'カード一覧']);
         $unit->createFiscalYear(2026, $user);
+        $creditCard = $unit->createCreditCard([
+            'name' => 'Orico VISA (8765)',
+            'issuer_name' => 'Orico',
+            'network' => 'visa',
+            'last_four' => '8765',
+            'ownership_type' => CreditCard::OWNERSHIP_TYPE_BUSINESS,
+            'parser_key' => 'orico_csv_v1',
+            'is_active' => true,
+        ], $user);
+
+        CreditCardStatement::factory()->create([
+            'credit_card_id' => $creditCard->id,
+            'statement_year' => 2026,
+            'statement_month' => 8,
+        ]);
 
         $response = $this->actingAs($user)->get(route('credit-cards.index'));
 
         $response->assertOk();
         $response->assertSee(__('credit_cards.title'));
+        $response->assertSee($creditCard->name);
         $response->assertSeeLivewire(CreditCardIndex::class);
+        $response->assertSeeLivewire(CreditCardShow::class);
     }
 
     #[Test]
-    public function クレジットカード詳細ページが表示される(): void
+    public function クレジットカード詳細routeは存在しない(): void
     {
         $user = User::factory()->create();
         $unit = $user->createBusinessUnitWithDefaults(['name' => 'カード詳細']);
@@ -51,15 +69,11 @@ class CreditCardPageTest extends TestCase
             'statement_month' => 8,
         ]);
 
-        $response = $this->actingAs($user)->get(route('credit-cards.show', $creditCard));
-
-        $response->assertOk();
-        $response->assertSee($creditCard->name);
-        $response->assertSeeLivewire(CreditCardShow::class);
+        $this->assertFalse(Route::has('credit-cards.show'));
     }
 
     #[Test]
-    public function 別事業体のカード詳細は開けない(): void
+    public function 別事業体のカードは一覧ページに表示されない(): void
     {
         $user = User::factory()->create();
         $unit = $user->createBusinessUnitWithDefaults(['name' => '自分の事業体']);
@@ -79,7 +93,8 @@ class CreditCardPageTest extends TestCase
         ], $otherUser);
 
         $this->actingAs($user)
-            ->get(route('credit-cards.show', $otherCard))
-            ->assertNotFound();
+            ->get(route('credit-cards.index'))
+            ->assertOk()
+            ->assertDontSee($otherCard->name);
     }
 }

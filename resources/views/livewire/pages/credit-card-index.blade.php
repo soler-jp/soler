@@ -28,50 +28,26 @@
                     </x-ui.card-body>
                 </x-ui.card>
             @else
-                <div class="grid gap-4">
-                    @foreach ($cards as $card)
-                        <x-ui.card>
-                            <x-ui.card-body class="space-y-4">
-                                <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                                    <div class="space-y-1">
-                                        <a href="{{ $card['detail_url'] }}"
-                                            class="text-xl font-semibold tracking-tight text-content underline decoration-transparent transition hover:decoration-current">
-                                            {{ $card['name'] }}
-                                        </a>
-                                        <div class="text-sm text-content-muted">{{ $card['ownership_label'] }}</div>
-                                    </div>
+                <div class="space-y-0">
+                    <div class="overflow-x-auto">
+                        <x-ui.tab-list variant="connected">
+                            @foreach ($cards as $card)
+                                <x-ui.tab
+                                    variant="connected"
+                                    wire:click="selectCreditCard({{ $card['id'] }})"
+                                    :active="$selectedCreditCard?->id === $card['id']"
+                                >
+                                    {{ $card['name'] }}
+                                </x-ui.tab>
+                            @endforeach
+                        </x-ui.tab-list>
+                    </div>
 
-                                    <div class="flex flex-col items-start gap-3 lg:items-end">
-                                        <a href="{{ $card['detail_url'] }}"
-                                            class="inline-flex items-center rounded-control bg-action-primary px-4 py-2 text-sm font-semibold text-action-primary-fg shadow-card transition hover:opacity-90">
-                                            {{ __('credit_cards.index.open') }}
-                                        </a>
-                                    </div>
-                                </div>
-
-                                <div class="space-y-2">
-                                    <div class="grid grid-cols-4 gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-content-muted sm:grid-cols-6 lg:grid-cols-12">
-                                        @foreach ($monthHeaders as $header)
-                                            <div class="px-2 text-center">{{ $header }}</div>
-                                        @endforeach
-                                    </div>
-
-                                    <div class="grid grid-cols-4 gap-2 sm:grid-cols-6 lg:grid-cols-12">
-                                        @foreach ($card['month_statuses'] as $month)
-                                            <div
-                                                @class([
-                                                    'rounded-badge border px-2 py-2 text-center text-sm font-semibold',
-                                                    'border-status-success-border bg-status-success text-status-success-fg' => $month['is_imported'],
-                                                    'border-line bg-surface-muted text-content-muted' => ! $month['is_imported'],
-                                                ])>
-                                                {{ $month['is_imported'] ? __('credit_cards.index.imported_symbol') : __('credit_cards.index.not_imported_symbol') }}
-                                            </div>
-                                        @endforeach
-                                    </div>
-                                </div>
-                            </x-ui.card-body>
-                        </x-ui.card>
-                    @endforeach
+                    <div class="rounded-b-card border-x border-b border-line bg-surface p-4">
+                        @if ($selectedCreditCard !== null)
+                            <livewire:pages.credit-card-show :credit-card="$selectedCreditCard" :key="'credit-card-show-'.$selectedCreditCard->id" />
+                        @endif
+                    </div>
                 </div>
             @endif
         </div>

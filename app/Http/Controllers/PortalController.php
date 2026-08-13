@@ -4,7 +4,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\CreditCard;
 use App\Services\TodoService;
 use Illuminate\Http\Request;
 
@@ -146,28 +145,6 @@ class PortalController extends Controller
         }
 
         return view('credit-cards.index');
-    }
-
-    public function creditCardShow(Request $request, CreditCard $creditCard)
-    {
-        $user = $request->user();
-        $unit = $user->selectedBusinessUnit;
-
-        if ($unit === null) {
-            return redirect()->route('initialize');
-        }
-
-        abort_unless($unit->canAccess($user), 403);
-
-        if (! $unit->currentFiscalYear) {
-            return redirect()->route('initialize');
-        }
-
-        abort_unless($creditCard->business_unit_id === $unit->id, 404);
-
-        return view('credit-cards.show', [
-            'creditCard' => $creditCard,
-        ]);
     }
 
     public function transactionIndex(Request $request, string $kind)

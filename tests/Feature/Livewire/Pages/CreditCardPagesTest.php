@@ -55,12 +55,77 @@ class CreditCardPagesTest extends TestCase
         Livewire::actingAs($user)
             ->test(CreditCardIndex::class)
             ->assertSee('Orico VISA (8765)')
-            ->assertSee('事業用')
-            ->assertSee('1月')
-            ->assertSee('8月')
-            ->assertSee('○')
-            ->assertSee('×')
-            ->assertDontSee('CSV形式: Orico');
+            ->assertSee('CSV取り込み');
+    }
+
+    #[Test]
+    public function 一覧ページでカードタブを切り替えると対象カードの詳細を表示できる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'カードタブ切替']);
+        $unit->createFiscalYear(2026, $user);
+
+        $firstCard = $unit->createCreditCard([
+            'name' => 'Orico VISA (8765)',
+            'issuer_name' => 'Orico',
+            'network' => 'visa',
+            'last_four' => '8765',
+            'ownership_type' => CreditCard::OWNERSHIP_TYPE_BUSINESS,
+            'parser_key' => 'orico_csv_v1',
+            'is_active' => true,
+        ], $user);
+        $secondCard = $unit->createCreditCard([
+            'name' => '楽天カード JCB (4321)',
+            'issuer_name' => '楽天カード',
+            'network' => 'jcb',
+            'last_four' => '4321',
+            'ownership_type' => CreditCard::OWNERSHIP_TYPE_PERSONAL,
+            'parser_key' => 'rakuten_csv_v1',
+            'is_active' => true,
+        ], $user);
+
+        $firstStatement = CreditCardStatement::factory()->create([
+            'credit_card_id' => $firstCard->id,
+            'statement_year' => 2026,
+            'statement_month' => 8,
+            'total_amount' => 12000,
+            'imported_at' => '2026-08-05 10:30:00',
+        ]);
+        $secondStatement = CreditCardStatement::factory()->create([
+            'credit_card_id' => $secondCard->id,
+            'statement_year' => 2026,
+            'statement_month' => 7,
+            'total_amount' => 8000,
+            'imported_at' => '2026-07-04 09:15:00',
+        ]);
+
+        CreditCardStatementLine::factory()->create([
+            'credit_card_statement_id' => $firstStatement->id,
+            'merchant_name' => '最初の店舗',
+            'description' => '最初の明細',
+            'amount' => 12000,
+            'status' => CreditCardStatementLine::STATUS_UNREVIEWED,
+            'is_active' => true,
+        ]);
+        CreditCardStatementLine::factory()->create([
+            'credit_card_statement_id' => $secondStatement->id,
+            'merchant_name' => '切替先の店舗',
+            'description' => '切替先の明細',
+            'amount' => 8000,
+            'status' => CreditCardStatementLine::STATUS_REGISTERED,
+            'is_active' => true,
+        ]);
+
+        Livewire::actingAs($user)
+            ->test(CreditCardIndex::class)
+            ->assertSet('selectedCreditCardId', $firstCard->id)
+            ->assertSee('最初の明細')
+            ->assertDontSee('切替先の明細')
+            ->call('selectCreditCard', $secondCard->id)
+            ->assertSet('selectedCreditCardId', $secondCard->id)
+            ->assertSee('切替先の明細')
+            ->assertDontSee('最初の明細')
+            ->assertSee('8,000円');
     }
 
     #[Test]
@@ -114,21 +179,14 @@ class CreditCardPagesTest extends TestCase
 
         $html = Livewire::actingAs($user)
             ->test(CreditCardShow::class, ['creditCard' => $creditCard])
-            ->assertSee('楽天カード JCB (4321)')
             ->assertSee('CSV取り込み')
             ->assertSee($fiscalYear->year.'年度')
             ->assertSee('1月')
             ->assertSee('7月')
             ->assertSee('8月')
-            ->assertSee('12,000円')
-            ->assertSee('1件')
-            ->assertSee('2026-08-05 10:30')
-            ->assertSee('テスト商店')
             ->assertSee('備品購入')
             ->call('selectStatement', $july->id)
             ->assertSee('8,000円')
-            ->assertSee('2026-07-04 09:15')
-            ->assertSee('先月の店舗')
             ->assertSee('交通費')
             ->assertDontSee('未処理')
             ->html();
@@ -190,15 +248,14 @@ class CreditCardPagesTest extends TestCase
         Livewire::actingAs($user)
             ->test(CreditCardShow::class, ['creditCard' => $creditCard])
             ->assertSee('2026年度')
-            ->assertSee('今年の店舗')
+            ->assertSee('備品購入')
             ->assertDontSee('前年の店舗')
             ->call('selectYear', 'fiscal-year:'.$fiscalYear2025->id)
             ->assertSet('activeYearKey', 'fiscal-year:'.$fiscalYear2025->id)
             ->assertSee('2025年度')
-            ->assertSee('前年の店舗')
-            ->assertDontSee('今年の店舗')
-            ->assertSee('5,000円')
-            ->assertSee('2025-12-10 09:00');
+            ->assertSee('サブスク更新')
+            ->assertDontSee('備品購入')
+            ->assertSee('5,000円');
     }
 
     #[Test]
@@ -254,12 +311,12 @@ class CreditCardPagesTest extends TestCase
         Livewire::actingAs($user)
             ->test(CreditCardShow::class, ['creditCard' => $creditCard])
             ->assertSee('2026年度')
-            ->assertSee('今年の店舗')
+            ->assertSee('今年の明細')
             ->call('selectPreviousYear')
             ->assertSet('activeYearKey', 'statement-year:2025')
             ->assertSee('2025年')
-            ->assertSee('前年のみの店舗')
-            ->assertDontSee('今年の店舗')
+            ->assertSee('年またぎ明細')
+            ->assertDontSee('今年の明細')
             ->assertSee('7,000円');
     }
 
