@@ -68,7 +68,7 @@ class CreditCardPagesTest extends TestCase
     {
         $user = User::factory()->create();
         $unit = $user->createBusinessUnitWithDefaults(['name' => 'カード詳細表示']);
-        $unit->createFiscalYear(2026, $user);
+        $fiscalYear = $unit->createFiscalYear(2026, $user);
 
         $creditCard = $unit->createCreditCard([
             'name' => '楽天カード JCB (4321)',
@@ -116,6 +116,7 @@ class CreditCardPagesTest extends TestCase
             ->test(CreditCardShow::class, ['creditCard' => $creditCard])
             ->assertSee('楽天カード JCB (4321)')
             ->assertSee('CSV取り込み')
+            ->assertSee($fiscalYear->year.'年度')
             ->assertSee('1月')
             ->assertSee('7月')
             ->assertSee('8月')
@@ -133,6 +134,133 @@ class CreditCardPagesTest extends TestCase
             ->html();
 
         $this->assertMatchesRegularExpression('/<button[^>]*disabled[^>]*>\s*1月\s*<\/button>/', $html);
+    }
+
+    #[Test]
+    public function 詳細ページで年度を切り替えて別年度の明細を表示できる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'カード年度移動']);
+        $fiscalYear2025 = $unit->createFiscalYear(2025, $user);
+        $fiscalYear2026 = $unit->createFiscalYear(2026, $user);
+        $unit->activateFiscalYear($fiscalYear2026, $user);
+
+        $creditCard = $unit->createCreditCard([
+            'name' => 'Orico VISA (8765)',
+            'issuer_name' => 'Orico',
+            'network' => 'visa',
+            'last_four' => '8765',
+            'ownership_type' => CreditCard::OWNERSHIP_TYPE_BUSINESS,
+            'parser_key' => 'orico_csv_v1',
+            'is_active' => true,
+        ], $user);
+
+        $statement2025 = CreditCardStatement::factory()->create([
+            'credit_card_id' => $creditCard->id,
+            'statement_year' => 2025,
+            'statement_month' => 12,
+            'total_amount' => 5000,
+            'imported_at' => '2025-12-10 09:00:00',
+        ]);
+        $statement2026 = CreditCardStatement::factory()->create([
+            'credit_card_id' => $creditCard->id,
+            'statement_year' => 2026,
+            'statement_month' => 8,
+            'total_amount' => 12000,
+            'imported_at' => '2026-08-05 10:30:00',
+        ]);
+
+        CreditCardStatementLine::factory()->create([
+            'credit_card_statement_id' => $statement2025->id,
+            'merchant_name' => '前年の店舗',
+            'description' => 'サブスク更新',
+            'amount' => 5000,
+            'status' => CreditCardStatementLine::STATUS_REGISTERED,
+            'is_active' => true,
+        ]);
+        CreditCardStatementLine::factory()->create([
+            'credit_card_statement_id' => $statement2026->id,
+            'merchant_name' => '今年の店舗',
+            'description' => '備品購入',
+            'amount' => 12000,
+            'status' => CreditCardStatementLine::STATUS_UNREVIEWED,
+            'is_active' => true,
+        ]);
+
+        Livewire::actingAs($user)
+            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->assertSee('2026年度')
+            ->assertSee('今年の店舗')
+            ->assertDontSee('前年の店舗')
+            ->call('selectYear', 'fiscal-year:'.$fiscalYear2025->id)
+            ->assertSet('activeYearKey', 'fiscal-year:'.$fiscalYear2025->id)
+            ->assertSee('2025年度')
+            ->assertSee('前年の店舗')
+            ->assertDontSee('今年の店舗')
+            ->assertSee('5,000円')
+            ->assertSee('2025-12-10 09:00');
+    }
+
+    #[Test]
+    public function 会計年度が未作成でも取込済み明細の前年へ移動できる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'カード前年取込']);
+        $fiscalYear2026 = $unit->createFiscalYear(2026, $user);
+        $unit->activateFiscalYear($fiscalYear2026, $user);
+
+        $creditCard = $unit->createCreditCard([
+            'name' => '楽天カード JCB (4321)',
+            'issuer_name' => '楽天カード',
+            'network' => 'jcb',
+            'last_four' => '4321',
+            'ownership_type' => CreditCard::OWNERSHIP_TYPE_PERSONAL,
+            'parser_key' => 'rakuten_csv_v1',
+            'is_active' => true,
+        ], $user);
+
+        $statement2025 = CreditCardStatement::factory()->create([
+            'credit_card_id' => $creditCard->id,
+            'statement_year' => 2025,
+            'statement_month' => 12,
+            'total_amount' => 7000,
+            'imported_at' => '2025-12-20 09:00:00',
+        ]);
+        $statement2026 = CreditCardStatement::factory()->create([
+            'credit_card_id' => $creditCard->id,
+            'statement_year' => 2026,
+            'statement_month' => 8,
+            'total_amount' => 12000,
+            'imported_at' => '2026-08-05 10:30:00',
+        ]);
+
+        CreditCardStatementLine::factory()->create([
+            'credit_card_statement_id' => $statement2025->id,
+            'merchant_name' => '前年のみの店舗',
+            'description' => '年またぎ明細',
+            'amount' => 7000,
+            'status' => CreditCardStatementLine::STATUS_REGISTERED,
+            'is_active' => true,
+        ]);
+        CreditCardStatementLine::factory()->create([
+            'credit_card_statement_id' => $statement2026->id,
+            'merchant_name' => '今年の店舗',
+            'description' => '今年の明細',
+            'amount' => 12000,
+            'status' => CreditCardStatementLine::STATUS_UNREVIEWED,
+            'is_active' => true,
+        ]);
+
+        Livewire::actingAs($user)
+            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->assertSee('2026年度')
+            ->assertSee('今年の店舗')
+            ->call('selectPreviousYear')
+            ->assertSet('activeYearKey', 'statement-year:2025')
+            ->assertSee('2025年')
+            ->assertSee('前年のみの店舗')
+            ->assertDontSee('今年の店舗')
+            ->assertSee('7,000円');
     }
 
     #[Test]

@@ -18,6 +18,11 @@ return [
         'drop_hint' => 'ここにCSVをドロップ',
         'uploading' => 'アップロード中...',
         'month_tabs' => '取込月',
+        'year_navigation' => [
+            'previous' => '前の年度',
+            'next' => '次の年度',
+            'unknown' => '年度未設定',
+        ],
         'parser_format' => 'CSV形式: :parser',
         'empty_title' => 'まだ取込データがありません',
         'empty_description' => '右上の CSV取り込み から、このカードの利用明細CSVを取り込めるようにします。',

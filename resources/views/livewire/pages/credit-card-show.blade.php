@@ -70,7 +70,7 @@
                 </div>
             </div>
 
-            @if ($statementTabs === [])
+            @if (! $hasAnyStatements)
                 <x-ui.card>
                     <x-ui.card-body class="space-y-2 py-10 text-center">
                         <h2 class="text-lg font-semibold text-content">{{ __('credit_cards.show.empty_title') }}</h2>
@@ -79,26 +79,40 @@
                 </x-ui.card>
             @else
                 <div class="space-y-0">
-                    <div class="overflow-x-auto">
-                        <x-ui.tab-list variant="connected">
-                            @foreach ($statementTabs as $tab)
-                                <button
-                                    type="button"
-                                    @disabled(! $tab['is_available'])
-                                    @if ($tab['is_available'] && $tab['id'] !== null)
-                                        wire:click="selectStatement({{ $tab['id'] }})"
-                                    @endif
-                                    @class([
-                                        'inline-flex items-center gap-2 rounded-t-card border px-3 py-2 text-sm font-semibold transition',
-                                        'border-line border-b-surface bg-surface text-content -mb-px shadow-card' => $activeStatementId === $tab['id'],
-                                        'border-l border-y border-r-0 border-line bg-surface-muted text-content-muted hover:bg-surface hover:text-content last:border-r last:border-line' => $activeStatementId !== $tab['id'],
-                                        'cursor-not-allowed bg-surface-muted text-content-muted/50 hover:bg-surface-muted hover:text-content-muted/50' => ! $tab['is_available'],
-                                    ])
-                                >
-                                    {{ $tab['label'] }}
-                                </button>
-                            @endforeach
-                        </x-ui.tab-list>
+                    <div class="rounded-t-card border border-line bg-surface-muted px-3 py-3 sm:px-4">
+                        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                            <x-ui.button variant="secondary" class="w-full sm:w-auto" wire:click="selectPreviousYear" :disabled="! $hasPreviousYear">
+                                {{ __('credit_cards.show.year_navigation.previous') }}
+                            </x-ui.button>
+                            <p class="text-center text-sm font-semibold text-content">
+                                {{ $activeYearLabel ?? __('credit_cards.show.year_navigation.unknown') }}
+                            </p>
+                            <x-ui.button variant="secondary" class="w-full sm:w-auto" wire:click="selectNextYear" :disabled="! $hasNextYear">
+                                {{ __('credit_cards.show.year_navigation.next') }}
+                            </x-ui.button>
+                        </div>
+
+                        <div class="mt-3 overflow-x-auto">
+                            <x-ui.tab-list variant="connected">
+                                @foreach ($statementTabs as $tab)
+                                    <button
+                                        type="button"
+                                        @disabled(! $tab['is_available'])
+                                        @if ($tab['is_available'] && $tab['id'] !== null)
+                                            wire:click="selectStatement({{ $tab['id'] }})"
+                                        @endif
+                                        @class([
+                                            'inline-flex items-center gap-2 rounded-t-card border px-3 py-2 text-sm font-semibold transition',
+                                            'border-line border-b-surface bg-surface text-content -mb-px shadow-card' => $activeStatementId === $tab['id'],
+                                            'border-l border-y border-r-0 border-line bg-surface-muted text-content-muted hover:bg-surface hover:text-content last:border-r last:border-line' => $activeStatementId !== $tab['id'],
+                                            'cursor-not-allowed bg-surface-muted text-content-muted/50 hover:bg-surface-muted hover:text-content-muted/50' => ! $tab['is_available'],
+                                        ])
+                                    >
+                                        {{ $tab['label'] }}
+                                    </button>
+                                @endforeach
+                            </x-ui.tab-list>
+                        </div>
                     </div>
 
                     <div class="rounded-b-card border-x border-b border-line bg-surface p-4">
