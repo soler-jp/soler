@@ -13,7 +13,6 @@ use DomainException;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
-use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -176,7 +175,7 @@ class TodoServiceTest extends TestCase
     }
 
     #[Test]
-    public function 取引先handler付きtodoを登録できる(): void
+    public function 取引先component付きtodoを登録できる(): void
     {
         [$user, $businessUnit, $fiscalYear] = $this->createBusinessUnitWithFiscalYear();
 
@@ -190,6 +189,7 @@ class TodoServiceTest extends TestCase
 
         $this->assertSame(Todo::TODO_TYPE_WIZARD_COUNTERPARTY, $todo->todo_type);
         $this->assertTrue($todo->isExecutable());
+        $this->assertNull($todo->handler());
     }
 
     #[Test]
@@ -565,7 +565,7 @@ class TodoServiceTest extends TestCase
     }
 
     #[Test]
-    public function schema_forは取引先todoの入力スキーマを返す(): void
+    public function schema_forは取引先todoではnullを返す(): void
     {
         [$user, $businessUnit] = $this->createBusinessUnitWithFiscalYear();
         $todo = Todo::factory()->create([
@@ -575,25 +575,7 @@ class TodoServiceTest extends TestCase
 
         $schema = (new TodoService)->schemaFor($todo, $user);
 
-        $this->assertSame([
-            'counterparties' => [
-                'rules' => ['required', 'array', 'min:1'],
-                'label' => '取引先',
-                'type' => 'array',
-                'item_schema' => [
-                    'name' => [
-                        'rules' => ['required', 'string', 'max:255'],
-                        'label' => '取引先名',
-                        'type' => 'text',
-                    ],
-                    'notes' => [
-                        'rules' => ['nullable', 'string'],
-                        'label' => 'メモ',
-                        'type' => 'textarea',
-                    ],
-                ],
-            ],
-        ], $schema);
+        $this->assertNull($schema);
     }
 
     #[Test]
@@ -688,43 +670,6 @@ class TodoServiceTest extends TestCase
     }
 
     #[Test]
-    public function executeはhandlerを通して取引先を登録しtodoを完了する(): void
-    {
-        [$user, $businessUnit] = $this->createBusinessUnitWithFiscalYear();
-        $todo = Todo::factory()->create([
-            'business_unit_id' => $businessUnit->id,
-            'todo_type' => Todo::TODO_TYPE_WIZARD_COUNTERPARTY,
-            'status' => Todo::STATUS_PENDING,
-        ]);
-
-        Carbon::setTestNow('2026-08-01 12:30:00');
-
-        try {
-            $refreshedTodo = (new TodoService)->execute($todo, [
-                'counterparties' => [
-                    ['name' => '株式会社ソレル', 'notes' => '定期請求あり'],
-                    ['name' => '山田商店', 'notes' => null],
-                ],
-            ], $user);
-        } finally {
-            Carbon::setTestNow();
-        }
-
-        $this->assertSame(Todo::STATUS_COMPLETED, $refreshedTodo->status);
-        $this->assertSame('2026-08-01 12:30:00', $refreshedTodo->completed_at?->format('Y-m-d H:i:s'));
-        $this->assertDatabaseHas('counterparties', [
-            'business_unit_id' => $businessUnit->id,
-            'name' => '株式会社ソレル',
-            'notes' => '定期請求あり',
-        ]);
-        $this->assertDatabaseHas('counterparties', [
-            'business_unit_id' => $businessUnit->id,
-            'name' => '山田商店',
-            'notes' => null,
-        ]);
-    }
-
-    #[Test]
     public function executeはhandler未登録のlivewire管理private_cash_todoで拒否する(): void
     {
         [$user, $businessUnit, $fiscalYear] = $this->createBusinessUnitWithFiscalYear();
@@ -788,7 +733,7 @@ class TodoServiceTest extends TestCase
     }
 
     #[Test]
-    public function executeはhandlerのバリデーション例外を伝播する(): void
+    public function executeはlivewire管理の取引先todoを実行できない(): void
     {
         [$user, $businessUnit, $fiscalYear] = $this->createBusinessUnitWithFiscalYear();
         $todo = Todo::factory()->create([
@@ -798,7 +743,8 @@ class TodoServiceTest extends TestCase
             'status' => Todo::STATUS_PENDING,
         ]);
 
-        $this->expectException(ValidationException::class);
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('この Todo は実行可能な Handler を持ちません: todo_type=wizard_counterparty');
 
         (new TodoService)->execute($todo, [
             'counterparties' => [

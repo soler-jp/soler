@@ -13,13 +13,6 @@ use LogicException;
 
 class Manage extends Component
 {
-    public array $form = [
-        'name' => '',
-        'registration_number' => '',
-        'qualification_status' => Counterparty::QUALIFICATION_STATUS_UNKNOWN,
-        'notes' => '',
-    ];
-
     public ?int $editingId = null;
 
     public array $editForm = [
@@ -35,51 +28,6 @@ class Manage extends Component
     public array $viewingTransactionsIds = [];
 
     public ?string $noticeMessage = null;
-
-    public function create(): void
-    {
-        $actor = $this->currentUser();
-        $unit = $actor->selectedBusinessUnitOrFail();
-
-        $this->form['name'] = trim((string) $this->form['name']);
-        $this->form['notes'] = trim((string) $this->form['notes']);
-
-        if (! $this->normalizeRegistrationNumberField('form.registration_number')) {
-            return;
-        }
-
-        $validated = $this->validate([
-            'form.name' => [
-                'required',
-                'string',
-                'max:255',
-                function (string $attribute, mixed $value, callable $fail) use ($unit): void {
-                    if ($unit->counterparties()->where('name', $value)->exists()) {
-                        $fail(__('counterparties.validation.name_duplicated'));
-                    }
-                },
-            ],
-            'form.registration_number' => ['nullable', 'string', 'max:20'],
-            'form.qualification_status' => ['required', 'in:'.implode(',', Counterparty::QUALIFICATION_STATUSES)],
-            'form.notes' => ['nullable', 'string'],
-        ], attributes: $this->translatedAttributes())['form'];
-
-        $unit->counterparties()->create([
-            'name' => $validated['name'],
-            'registration_number' => $validated['registration_number'] ?: null,
-            'qualification_status' => $validated['qualification_status'],
-            'notes' => $validated['notes'] ?: null,
-        ]);
-
-        $this->form = [
-            'name' => '',
-            'registration_number' => '',
-            'qualification_status' => Counterparty::QUALIFICATION_STATUS_UNKNOWN,
-            'notes' => '',
-        ];
-
-        $this->noticeMessage = __('counterparties.notices.created');
-    }
 
     public function edit(int $counterpartyId): void
     {
@@ -311,7 +259,7 @@ class Manage extends Component
     }
 
     /**
-     * `form.registration_number` / `editForm.registration_number` を正規化する。
+     * `editForm.registration_number` を正規化する。
      * 正規化に失敗した場合は false を返し、当該フィールドへエラーを積む。
      */
     private function normalizeRegistrationNumberField(string $field): bool

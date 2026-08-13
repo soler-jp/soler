@@ -20,8 +20,8 @@ class Counterparty extends Model implements ResolvesBusinessUnit
     // FIXME: 名称の一意性は現在アプリケーション層の存在確認に依存しており、
     // 同一 business_unit_id 内で並行作成されると race condition で重複登録が起こり得る。
     // 根本対応では counterparties に (business_unit_id, name) の unique 制約を追加し、
-    // 既存データの重複解消後に Livewire CRUD / TransactionRegistrar / CounterpartyTodoHandler
-    // の各作成経路で制約違反を一貫して扱う必要がある。
+    // 既存データの重複解消後に Livewire CRUD / TransactionRegistrar / 作成用 Livewire
+    // コンポーネントの各作成経路で制約違反を一貫して扱う必要がある。
     public const QUALIFICATION_STATUS_UNKNOWN = 'unknown';
 
     public const QUALIFICATION_STATUS_QUALIFIED = 'qualified';

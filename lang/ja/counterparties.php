@@ -7,6 +7,14 @@ return [
         'title' => '取引相手を登録',
     ],
 
+    'form' => [
+        'due_on' => '期限 :date',
+        'description' => '取引先名、登録番号、適格判定、メモをまとめて登録します。',
+        'add_button' => '取引先を追加',
+        'submit_button' => '取引先を登録する',
+        'footer' => '登録後は一覧から編集・削除できます。',
+    ],
+
     'list' => [
         'title' => '登録済み取引相手',
         'empty' => '取引相手はまだ登録されていません。',
@@ -15,6 +23,7 @@ return [
     ],
 
     'fields' => [
+        'counterparty' => '取引先',
         'name' => '名称',
         'registration_number' => 'インボイス登録番号',
         'qualification_status' => '適格判定',
@@ -69,8 +78,14 @@ return [
     ],
 
     'validation' => [
+        'counterparties_required' => '取引先を1件以上入力してください。',
+        'name_required' => '取引先名を入力してください。',
+        'name_duplicated_in_input' => '同じ名称が入力内で重複しています。',
         'name_duplicated' => '同じ名称の取引相手がすでに登録されています。',
         'registration_number_invalid' => 'インボイス登録番号は T から始まる 13 桁の数字（または 13 桁の数字のみ）で入力してください。',
+        'registration_number_max' => 'インボイス登録番号は20文字以内で入力してください。',
+        'qualification_status_required' => '適格判定を選択してください。',
+        'qualification_status_invalid' => '選択した適格判定が不正です。',
         'qualification_unknown_forbidden' => '一度「適格」「非適格」に確定した後は「未確認」には戻せません。',
     ],
 ];

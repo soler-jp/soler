@@ -1029,6 +1029,40 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
 
     /**
      * @param  array<string, mixed>  $attributes
+     */
+    public function createCounterparty(array $attributes, User $actor): Counterparty
+    {
+        $this->authorizeBusinessUnitAccess($this, $actor, 'この事業体に取引先を追加する権限がありません。');
+
+        $name = trim((string) ($attributes['name'] ?? ''));
+
+        if ($this->counterparties()->where('name', $name)->exists()) {
+            throw new DomainException(__('counterparties.validation.name_duplicated'));
+        }
+
+        $registrationNumber = Counterparty::normalizeRegistrationNumber(
+            is_string($attributes['registration_number'] ?? null)
+                ? $attributes['registration_number']
+                : null,
+        );
+        $notes = trim((string) ($attributes['notes'] ?? ''));
+
+        return $this->counterparties()
+            ->create([
+                'name' => $name,
+                'registration_number' => $registrationNumber,
+                'qualification_status' => in_array(
+                    $attributes['qualification_status'] ?? Counterparty::QUALIFICATION_STATUS_UNKNOWN,
+                    Counterparty::QUALIFICATION_STATUSES,
+                    true,
+                ) ? $attributes['qualification_status'] : Counterparty::QUALIFICATION_STATUS_UNKNOWN,
+                'notes' => $notes !== '' ? $notes : null,
+            ])
+            ->refresh();
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
      * @return array<string, mixed>
      */
     protected function populateLiabilitySubAccountForBusinessCreditCard(array $attributes, User $actor): array

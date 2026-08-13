@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Livewire\Counterparties\Form;
 use App\Livewire\Forms\BusinessBankAccountForm;
 use App\Livewire\Forms\CashOnHandForm;
 use App\Livewire\Forms\PrivateBankAccountForm;
@@ -59,6 +60,28 @@ class PortalControllerTodoTest extends TestCase
             ->assertOk()
             ->assertSee('プライベート中心の口座の登録')
             ->assertSeeLivewire(PrivateBankAccountForm::class);
+    }
+
+    #[Test]
+    public function counterparty_todoがdashboardで専用livewireコンポーネントとして表示される(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '取引先ToDo表示事業体']);
+        $fiscalYear = $businessUnit->createFiscalYear(2026, $user);
+
+        Todo::factory()->create([
+            'business_unit_id' => $businessUnit->id,
+            'fiscal_year_id' => $fiscalYear->id,
+            'title' => '取引先を登録する',
+            'todo_type' => Todo::TODO_TYPE_WIZARD_COUNTERPARTY,
+            'status' => Todo::STATUS_PENDING,
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('取引先を登録する')
+            ->assertSeeLivewire(Form::class);
     }
 
     #[Test]

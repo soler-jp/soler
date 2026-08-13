@@ -248,42 +248,6 @@ class TodoCardTest extends TestCase
             ->assertRedirect(route('dashboard'));
     }
 
-    #[Test]
-    public function executable_todoのsubmitでhandlerが実行される(): void
-    {
-        $user = User::factory()->create();
-        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '取引先登録事業体']);
-        $todo = Todo::factory()->create([
-            'business_unit_id' => $businessUnit->id,
-            'title' => '取引先を登録する',
-            'body' => '`note` を確認して登録する',
-            'todo_type' => Todo::TODO_TYPE_WIZARD_COUNTERPARTY,
-            'status' => Todo::STATUS_PENDING,
-        ]);
-
-        Livewire::actingAs($user)
-            ->test(TodoCard::class, ['todo' => $todo])
-            ->assertSeeHtml('<code>note</code>')
-            ->assertSee(__('setup_todos.counterparty.form.description'))
-            ->assertSee(__('setup_todos.counterparty.form.name_label'))
-            ->assertSee(__('setup_todos.counterparty.form.notes_label'))
-            ->assertSee(__('setup_todos.counterparty.form.add_button'))
-            ->assertSee(__('setup_todos.counterparty.form.footer'))
-            ->set('inputs.counterparties.0.name', '株式会社サンプル')
-            ->set('inputs.counterparties.0.notes', '毎月請求する相手')
-            ->call('submit')
-            ->assertRedirect(route('dashboard'));
-
-        $todo->refresh();
-
-        $this->assertSame(Todo::STATUS_COMPLETED, $todo->status);
-        $this->assertDatabaseHas('counterparties', [
-            'business_unit_id' => $businessUnit->id,
-            'name' => '株式会社サンプル',
-            'notes' => '毎月請求する相手',
-        ]);
-    }
-
     /**
      * @return array<string, array<string, mixed>>
      */
