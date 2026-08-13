@@ -179,7 +179,6 @@ class CreditCardPagesTest extends TestCase
 
         $html = Livewire::actingAs($user)
             ->test(CreditCardShow::class, ['creditCard' => $creditCard])
-            ->assertSee('CSV取り込み')
             ->assertSee($fiscalYear->year.'年度')
             ->assertSee('1月')
             ->assertSee('7月')
@@ -340,7 +339,7 @@ class CreditCardPagesTest extends TestCase
         $file = UploadedFile::fake()->createWithContent('orico-visa.csv', file_get_contents(base_path('tests/Fixtures/CreditCardCsv/orico-visa.csv')));
 
         Livewire::actingAs($user)
-            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->test(CreditCardIndex::class)
             ->set('uploadFile', $file)
             ->assertSet('showImportConfirmModal', true)
             ->assertSee('2026年7月')
@@ -356,6 +355,65 @@ class CreditCardPagesTest extends TestCase
             'credit_card_statement_id' => $statement->id,
             'status' => CreditCardImportBatch::STATUS_COMPLETED,
             'row_count' => 5,
+        ]);
+    }
+
+    #[Test]
+    public function 過去月を取り込んだ場合も取り込んだ月の明細を開く(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'CSV取込月選択']);
+        $unit->createFiscalYear(2026, $user);
+
+        $creditCard = $unit->createCreditCard([
+            'name' => 'Orico VISA (9876)',
+            'issuer_name' => 'Orico',
+            'network' => 'visa',
+            'last_four' => '9876',
+            'ownership_type' => CreditCard::OWNERSHIP_TYPE_BUSINESS,
+            'parser_key' => 'orico_csv_v1',
+            'is_active' => true,
+        ], $user);
+
+        $latestStatement = CreditCardStatement::factory()->create([
+            'credit_card_id' => $creditCard->id,
+            'statement_year' => 2026,
+            'statement_month' => 8,
+            'total_amount' => 9999,
+        ]);
+
+        CreditCardStatementLine::factory()->create([
+            'credit_card_statement_id' => $latestStatement->id,
+            'merchant_name' => '最新月の店舗',
+            'description' => '最新月の明細',
+            'amount' => 9999,
+            'status' => CreditCardStatementLine::STATUS_UNREVIEWED,
+            'is_active' => true,
+        ]);
+
+        $file = UploadedFile::fake()->createWithContent('orico-visa.csv', file_get_contents(base_path('tests/Fixtures/CreditCardCsv/orico-visa.csv')));
+
+        $component = Livewire::actingAs($user)
+            ->test(CreditCardIndex::class)
+            ->set('uploadFile', $file)
+            ->assertSet('showImportConfirmModal', true)
+            ->call('confirmImport')
+            ->assertSet('showImportConfirmModal', false)
+            ->assertSee('2026年度')
+            ->assertSee('7月')
+            ->assertDontSee('最新月の明細');
+
+        $importedStatement = CreditCardStatement::query()
+            ->where('credit_card_id', $creditCard->id)
+            ->where('statement_year', 2026)
+            ->where('statement_month', 7)
+            ->firstOrFail();
+
+        $component->assertSet('preferredStatementId', $importedStatement->id);
+
+        $this->assertDatabaseHas('credit_card_import_batches', [
+            'credit_card_statement_id' => $importedStatement->id,
+            'status' => CreditCardImportBatch::STATUS_COMPLETED,
         ]);
     }
 
@@ -393,7 +451,7 @@ class CreditCardPagesTest extends TestCase
         $file = UploadedFile::fake()->createWithContent('rakuten.csv', file_get_contents(base_path('tests/Fixtures/CreditCardCsv/rakuten.csv')));
 
         Livewire::actingAs($user)
-            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->test(CreditCardIndex::class)
             ->set('uploadFile', $file)
             ->assertSet('showImportConfirmModal', true)
             ->assertSee('既存明細 5 件を置き換えます。');
@@ -422,7 +480,7 @@ class CreditCardPagesTest extends TestCase
         CSV);
 
         Livewire::actingAs($user)
-            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->test(CreditCardIndex::class)
             ->set('uploadFile', $file)
             ->assertSet('showImportConfirmModal', false)
             ->assertSet('uploadFile', null)
@@ -450,7 +508,7 @@ class CreditCardPagesTest extends TestCase
         $file = UploadedFile::fake()->createWithContent('rakuten.csv', file_get_contents(base_path('tests/Fixtures/CreditCardCsv/rakuten.csv')));
 
         Livewire::actingAs($user)
-            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->test(CreditCardIndex::class)
             ->set('uploadFile', $file)
             ->assertSet('showImportConfirmModal', false)
             ->assertSet('uploadFile', null)
@@ -478,7 +536,7 @@ class CreditCardPagesTest extends TestCase
         $file = UploadedFile::fake()->createWithContent('orico-visa.csv', file_get_contents(base_path('tests/Fixtures/CreditCardCsv/orico-visa.csv')));
 
         Livewire::actingAs($user)
-            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->test(CreditCardIndex::class)
             ->set('uploadFile', $file)
             ->assertSet('showImportConfirmModal', false)
             ->assertSet('uploadFile', null)
@@ -528,7 +586,7 @@ class CreditCardPagesTest extends TestCase
         $file = UploadedFile::fake()->createWithContent('orico-visa.csv', $csvContents);
 
         Livewire::actingAs($user)
-            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->test(CreditCardIndex::class)
             ->set('uploadFile', $file)
             ->assertSet('showImportConfirmModal', true)
             ->call('confirmImport')

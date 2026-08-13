@@ -27,6 +27,7 @@ return [
         'empty_title' => 'まだ取込データがありません',
         'empty_description' => '右上の CSV取り込み から、このカードの利用明細CSVを取り込めるようにします。',
         'errors' => [
+            'csv_missing' => '取り込み対象のCSVが見つかりません。もう一度ファイルを選択してください。',
             'unsupported_csv' => 'このCSV形式には対応していません。カード会社の利用明細CSVを選び直してください。',
             'parser_mismatch' => 'このカードに設定されたCSV形式と一致しません。対象のカード設定とCSVを確認してください。',
             'last_four_mismatch' => 'カード番号下4桁がCSVの内容と一致しません。別のカードのCSVを取り込もうとしていないかご確認ください。',
