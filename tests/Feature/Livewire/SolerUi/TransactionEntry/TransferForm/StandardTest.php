@@ -106,7 +106,7 @@ class StandardTest extends TestCase
         $unit = $this->initializeUnit($user);
 
         $fromSub = $unit->getAccountByName('現金')->addCustomSubAccount('レジ', $user);
-        $toSub = $unit->getAccountByName('事業主貸')->subAccounts()->firstOrFail();
+        $toSub = $unit->getSubAccountByName('事業主貸', '事業主貸');
 
         Livewire::actingAs($user)
             ->test(Standard::class)

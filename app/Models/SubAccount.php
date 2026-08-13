@@ -36,6 +36,8 @@ class SubAccount extends Model implements ResolvesBusinessUnit
 
     public const SORT_ORDER_DEFAULT = 1000;
 
+    public const SORT_ORDER_LAST = 9999;
+
     protected $fillable = [
         'account_id',
         'name',

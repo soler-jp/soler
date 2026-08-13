@@ -988,7 +988,7 @@ class BusinessUnitTest extends TestCase
             'description' => '現金利用実績',
         ], [
             [
-                'sub_account_id' => $privateAccount?->subAccounts()->first()?->id,
+                'sub_account_id' => $privateAccount?->subAccounts()->where('name', '事業主借')->first()?->id,
                 'type' => 'debit',
                 'net_amount' => 1000,
             ],
@@ -1004,7 +1004,7 @@ class BusinessUnitTest extends TestCase
             'description' => '銀行利用実績',
         ], [
             [
-                'sub_account_id' => $privateAccount?->subAccounts()->first()?->id,
+                'sub_account_id' => $privateAccount?->subAccounts()->where('name', '事業主借')->first()?->id,
                 'type' => 'debit',
                 'net_amount' => 2000,
             ],
@@ -1028,7 +1028,7 @@ class BusinessUnitTest extends TestCase
         CreditCard::factory()->create([
             'business_unit_id' => $businessUnit->id,
             'ownership_type' => CreditCard::OWNERSHIP_TYPE_PERSONAL,
-            'owner_draw_sub_account_id' => $privateAccount?->subAccounts()->first()?->id,
+            'owner_draw_sub_account_id' => $privateAccount?->subAccounts()->where('name', '事業主借')->first()?->id,
         ]);
 
         CreditCard::factory()->create([
@@ -1056,8 +1056,8 @@ class BusinessUnitTest extends TestCase
             'XX銀行',
             'OO銀行',
             $businessCard->display_label,
-            'プライベートの財布・クレジットから支払い',
             '家族立替',
+            'プライベートの財布・クレジットから支払い',
         ], $sources->pluck('label')->all());
 
         $this->assertFalse($sources->contains(fn (array $source): bool => $source['label'] === 'その他の預金'));
