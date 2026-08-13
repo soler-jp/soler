@@ -4,7 +4,6 @@ namespace App\Models;
 
 use App\Contracts\ResolvesBusinessUnit;
 use App\Contracts\TodoHandler;
-use App\TodoHandlers\BusinessCreditCardTodoHandler;
 use App\TodoHandlers\OpeningBalanceTodoHandler;
 use App\TodoHandlers\RecurringExpenseTodoHandler;
 use App\TodoHandlers\RecurringIncomeTodoHandler;
@@ -89,7 +88,6 @@ class Todo extends Model implements ResolvesBusinessUnit
      * @var array<string, class-string<TodoHandler>>
      */
     public static array $handlers = [
-        self::TODO_TYPE_WIZARD_BUSINESS_CREDIT_CARD => BusinessCreditCardTodoHandler::class,
         self::TODO_TYPE_WIZARD_OPENING_BALANCE => OpeningBalanceTodoHandler::class,
         self::TODO_TYPE_WIZARD_RECURRING_EXPENSES => RecurringExpenseTodoHandler::class,
         self::TODO_TYPE_WIZARD_RECURRING_INCOMES => RecurringIncomeTodoHandler::class,
@@ -103,6 +101,7 @@ class Todo extends Model implements ResolvesBusinessUnit
         self::TODO_TYPE_WIZARD_PRIVATE_BANK_ACCOUNT,
         self::TODO_TYPE_WIZARD_PRIVATE_CASH,
         self::TODO_TYPE_WIZARD_PRIVATE_CREDIT_CARD,
+        self::TODO_TYPE_WIZARD_BUSINESS_CREDIT_CARD,
         self::TODO_TYPE_WIZARD_CASH_ON_HAND,
         self::TODO_TYPE_WIZARD_COUNTERPARTY,
     ];

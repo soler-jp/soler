@@ -124,7 +124,7 @@ class TodoServiceTest extends TestCase
     }
 
     #[Test]
-    public function 事業用クレジットカードhandler付きtodoを登録できる(): void
+    public function 事業用クレジットカードlivewire管理todoを登録できる(): void
     {
         [$user, $businessUnit, $fiscalYear] = $this->createBusinessUnitWithFiscalYear();
 

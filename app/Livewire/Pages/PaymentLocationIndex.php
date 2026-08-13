@@ -2,120 +2,15 @@
 
 namespace App\Livewire\Pages;
 
-use App\Concerns\AuthorizesBusinessUnitAccess;
 use App\Models\BusinessUnit;
-use App\Models\CreditCard;
 use App\Models\FiscalYear;
-use App\Models\Todo;
 use App\Models\User;
-use App\TodoHandlers\BusinessCreditCardTodoHandler;
-use DomainException;
-use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\View\View;
-use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use LogicException;
 
 class PaymentLocationIndex extends Component
 {
-    use AuthorizesBusinessUnitAccess;
-
-    /**
-     * @var array<string, array<string, mixed>>
-     */
-    public array $forms = [];
-
-    public ?string $noticeMessage = null;
-
-    public ?string $errorMessage = null;
-
-    /**
-     * @var array<string, string>
-     */
-    private const SECTION_TODO_TYPES = [
-        'business_credit_card' => Todo::TODO_TYPE_WIZARD_BUSINESS_CREDIT_CARD,
-    ];
-
-    public function mount(): void
-    {
-        $this->forms = collect(array_keys(self::SECTION_TODO_TYPES))
-            ->mapWithKeys(fn (string $section): array => [$section => $this->defaultInputs($this->schemaForSection($section))])
-            ->all();
-    }
-
-    public function addItem(string $section, string $field): void
-    {
-        $definition = $this->schemaForSection($section)[$field] ?? null;
-
-        if (! is_array($definition) || ($definition['type'] ?? null) !== 'array') {
-            return;
-        }
-
-        $itemSchema = $definition['item_schema'] ?? null;
-
-        if (! is_array($itemSchema)) {
-            return;
-        }
-
-        $items = $this->forms[$section][$field] ?? [];
-
-        if (! is_array($items)) {
-            $items = [];
-        }
-
-        $items[] = $this->defaultItemInputs($itemSchema);
-        $this->forms[$section][$field] = array_values($items);
-    }
-
-    public function removeItem(string $section, string $field, int $index): void
-    {
-        $items = $this->forms[$section][$field] ?? null;
-
-        if (! is_array($items) || ! array_key_exists($index, $items)) {
-            return;
-        }
-
-        unset($items[$index]);
-        $this->forms[$section][$field] = array_values($items);
-    }
-
-    public function submit(string $section): void
-    {
-        $this->resetMessages();
-        $this->clearSectionErrors($section);
-
-        try {
-            $validatedInputs = $this->handlerForSection($section)->validate(
-                $this->todoForSection($section),
-                $this->forms[$section] ?? [],
-            );
-
-            DB::transaction(function () use ($section, $validatedInputs): void {
-                $this->persistSection($section, $validatedInputs);
-            });
-
-            $this->forms[$section] = $this->defaultInputs($this->schemaForSection($section));
-            $this->noticeMessage = __('payment_locations.notices.saved', [
-                'label' => __('payment_locations.sections.'.$section.'.short'),
-            ]);
-        } catch (ValidationException $exception) {
-            $this->mapValidationErrors($section, $exception);
-        } catch (AuthorizationException|DomainException $exception) {
-            $this->errorMessage = $exception->getMessage();
-        }
-    }
-
-    public function render(): View
-    {
-        return view('livewire.pages.payment-location-index', [
-            'sections' => $this->sections(),
-            'selectedBusinessUnit' => $this->selectedBusinessUnit(),
-            'selectedFiscalYear' => $this->selectedFiscalYear(),
-        ]);
-    }
-
     /**
      * @return array<int, array<string, mixed>>
      */
@@ -135,12 +30,7 @@ class PaymentLocationIndex extends Component
             [
                 'key' => 'business_credit_card',
                 'title' => __('payment_locations.sections.business_credit_card.title'),
-                'description' => __('setup_todos.business_credit_card.form.description'),
-                'translation_prefix' => 'setup_todos.business_credit_card.form',
-                'input_key' => 'credit_cards',
-                'form_kind' => 'credit_card',
-                'schema' => $this->schemaForSection('business_credit_card'),
-                'registered_names' => $this->registeredBusinessCreditCardNames()->all(),
+                'form_kind' => 'livewire_business_credit_card',
             ],
             [
                 'key' => 'private_bank',
@@ -160,123 +50,13 @@ class PaymentLocationIndex extends Component
         ];
     }
 
-    /**
-     * @param  array<string, mixed>  $validatedInputs
-     */
-    private function persistSection(string $section, array $validatedInputs): void
+    public function render(): View
     {
-        $user = $this->currentUser();
-        $businessUnit = $this->selectedBusinessUnit();
-
-        if (! $businessUnit instanceof BusinessUnit) {
-            throw new DomainException('事業体が選択されていません。');
-        }
-
-        $this->authorizeBusinessUnitAccess($businessUnit, $user, 'この事業体の設定を更新する権限がありません。');
-
-        match ($section) {
-            'business_credit_card' => $this->registerCreditCards($businessUnit, $validatedInputs, $user),
-            default => throw new DomainException('未対応の登録種別です。'),
-        };
-    }
-
-    /**
-     * @param  array<string, mixed>  $validatedInputs
-     */
-    private function registerCreditCards(BusinessUnit $businessUnit, array $validatedInputs, User $actor): void
-    {
-        foreach ($validatedInputs['credit_cards'] as $creditCard) {
-            $businessUnit->createCreditCard($creditCard, $actor);
-        }
-    }
-
-    /**
-     * @return array<string, array<string, mixed>>
-     */
-    private function schemaForSection(string $section): array
-    {
-        return $this->handlerForSection($section)->inputSchema($this->todoForSection($section));
-    }
-
-    private function handlerForSection(string $section): object
-    {
-        return match ($section) {
-            'business_credit_card' => app(BusinessCreditCardTodoHandler::class),
-            default => throw new DomainException('未対応の登録種別です。'),
-        };
-    }
-
-    private function todoForSection(string $section): Todo
-    {
-        $businessUnit = $this->selectedBusinessUnit();
-
-        if (! $businessUnit instanceof BusinessUnit) {
-            throw new DomainException('事業体が選択されていません。');
-        }
-
-        $todo = new Todo([
-            'business_unit_id' => $businessUnit->id,
-            'fiscal_year_id' => $this->selectedFiscalYear()?->id,
-            'todo_type' => self::SECTION_TODO_TYPES[$section] ?? null,
-            'status' => Todo::STATUS_PENDING,
+        return view('livewire.pages.payment-location-index', [
+            'sections' => $this->sections(),
+            'selectedBusinessUnit' => $this->selectedBusinessUnit(),
+            'selectedFiscalYear' => $this->selectedFiscalYear(),
         ]);
-
-        $todo->setRelation('businessUnit', $businessUnit);
-
-        if ($this->selectedFiscalYear() instanceof FiscalYear) {
-            $todo->setRelation('fiscalYear', $this->selectedFiscalYear());
-        }
-
-        return $todo;
-    }
-
-    /**
-     * @param  array<string, array<string, mixed>>  $schema
-     * @return array<string, mixed>
-     */
-    private function defaultInputs(array $schema): array
-    {
-        $defaults = [];
-
-        foreach ($schema as $field => $definition) {
-            if (($definition['type'] ?? 'text') === 'array') {
-                $itemSchema = $definition['item_schema'] ?? [];
-                $defaults[$field] = [$this->defaultItemInputs(is_array($itemSchema) ? $itemSchema : [])];
-
-                continue;
-            }
-
-            $defaults[$field] = $this->defaultScalarValue($definition);
-        }
-
-        return $defaults;
-    }
-
-    /**
-     * @param  array<string, array<string, mixed>>  $schema
-     * @return array<string, mixed>
-     */
-    private function defaultItemInputs(array $schema): array
-    {
-        $defaults = [];
-
-        foreach ($schema as $field => $definition) {
-            $defaults[$field] = $this->defaultScalarValue($definition);
-        }
-
-        return $defaults;
-    }
-
-    /**
-     * @param  array<string, mixed>  $definition
-     */
-    private function defaultScalarValue(array $definition): mixed
-    {
-        return match ($definition['type'] ?? 'text') {
-            'boolean' => false,
-            'number' => null,
-            default => '',
-        };
     }
 
     private function selectedBusinessUnit(): ?BusinessUnit
@@ -298,53 +78,5 @@ class PaymentLocationIndex extends Component
         }
 
         return $user;
-    }
-
-    /**
-     * @return Collection<int, string>
-     */
-    private function registeredBusinessCreditCardNames(): Collection
-    {
-        $businessUnit = $this->selectedBusinessUnit();
-
-        if (! $businessUnit instanceof BusinessUnit) {
-            return collect();
-        }
-
-        return $businessUnit->creditCards()
-            ->where('ownership_type', CreditCard::OWNERSHIP_TYPE_BUSINESS)
-            ->where('is_active', true)
-            ->orderBy('name')
-            ->get()
-            ->map(fn (CreditCard $creditCard): string => $creditCard->name)
-            ->values();
-    }
-
-    private function resetMessages(): void
-    {
-        $this->noticeMessage = null;
-        $this->errorMessage = null;
-    }
-
-    private function clearSectionErrors(string $section): void
-    {
-        $errorBag = $this->getErrorBag();
-
-        foreach (array_keys($errorBag->toArray()) as $key) {
-            if (str_starts_with($key, 'forms.'.$section.'.')) {
-                $errorBag->forget($key);
-            }
-        }
-
-        $this->setErrorBag($errorBag);
-    }
-
-    private function mapValidationErrors(string $section, ValidationException $exception): void
-    {
-        foreach ($exception->errors() as $field => $messages) {
-            foreach ($messages as $message) {
-                $this->addError('forms.'.$section.'.'.$field, $message);
-            }
-        }
     }
 }

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Livewire\Counterparties\Form;
 use App\Livewire\Forms\BusinessBankAccountForm;
+use App\Livewire\Forms\BusinessCreditCardForm;
 use App\Livewire\Forms\CashOnHandForm;
 use App\Livewire\Forms\PrivateBankAccountForm;
 use App\Livewire\Forms\PrivateCashForm;
@@ -127,6 +128,28 @@ class PortalControllerTodoTest extends TestCase
             ->assertOk()
             ->assertSee('個人用クレジットカードの登録')
             ->assertSeeLivewire(PrivateCreditCardForm::class);
+    }
+
+    #[Test]
+    public function business_credit_card_todoがdashboardで専用livewireコンポーネントとして表示される(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '事業用カードToDo表示事業体']);
+        $fiscalYear = $businessUnit->createFiscalYear(2026, $user);
+
+        Todo::factory()->create([
+            'business_unit_id' => $businessUnit->id,
+            'fiscal_year_id' => $fiscalYear->id,
+            'title' => '事業で使うクレジットカードの登録',
+            'todo_type' => Todo::TODO_TYPE_WIZARD_BUSINESS_CREDIT_CARD,
+            'status' => Todo::STATUS_PENDING,
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('事業で使うクレジットカードの登録')
+            ->assertSeeLivewire(BusinessCreditCardForm::class);
     }
 
     #[Test]

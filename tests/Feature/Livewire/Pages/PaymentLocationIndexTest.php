@@ -3,6 +3,7 @@
 namespace Tests\Feature\Livewire\Pages;
 
 use App\Livewire\Forms\BusinessBankAccountForm;
+use App\Livewire\Forms\BusinessCreditCardForm;
 use App\Livewire\Forms\CashOnHandForm;
 use App\Livewire\Forms\PrivateBankAccountForm;
 use App\Livewire\Forms\PrivateCashForm;
@@ -35,6 +36,7 @@ class PaymentLocationIndexTest extends TestCase
             ->assertOk()
             ->assertSee('入出金の場所')
             ->assertSeeLivewire(PaymentLocationIndex::class)
+            ->assertSeeLivewire(BusinessCreditCardForm::class)
             ->assertSeeLivewire(PrivateCreditCardForm::class);
     }
 
@@ -75,11 +77,13 @@ class PaymentLocationIndexTest extends TestCase
             ->assertHasNoErrors();
 
         Livewire::actingAs($user)
-            ->test(PaymentLocationIndex::class)
-            ->set('forms.business_credit_card.credit_cards.0.issuer_key', 'orico')
-            ->set('forms.business_credit_card.credit_cards.0.network', 'visa')
-            ->set('forms.business_credit_card.credit_cards.0.last_four', '8765')
-            ->call('submit', 'business_credit_card')
+            ->test(BusinessCreditCardForm::class, [
+                'businessUnit' => $businessUnit,
+            ])
+            ->set('inputs.credit_cards.0.issuer_key', 'orico')
+            ->set('inputs.credit_cards.0.network', 'visa')
+            ->set('inputs.credit_cards.0.last_four', '8765')
+            ->call('submit')
             ->assertHasNoErrors();
 
         Livewire::actingAs($user)
@@ -256,6 +260,19 @@ class PaymentLocationIndexTest extends TestCase
     }
 
     #[Test]
+    public function business_credit_cardセクションは専用livewireコンポーネントを描画する(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => 'business credit card section test']);
+        $businessUnit->createFiscalYear(2026, $user);
+
+        $this->actingAs($user)
+            ->get(route('payment-locations.index'))
+            ->assertOk()
+            ->assertSeeLivewire(BusinessCreditCardForm::class);
+    }
+
+    #[Test]
     public function 既存カードと重複する管理名はエラーになる(): void
     {
         $user = User::factory()->create();
@@ -272,13 +289,15 @@ class PaymentLocationIndexTest extends TestCase
         ], $user);
 
         Livewire::actingAs($user)
-            ->test(PaymentLocationIndex::class)
-            ->set('forms.business_credit_card.credit_cards.0.issuer_key', 'orico')
-            ->set('forms.business_credit_card.credit_cards.0.network', 'visa')
-            ->set('forms.business_credit_card.credit_cards.0.last_four', '8765')
-            ->call('submit', 'business_credit_card')
+            ->test(BusinessCreditCardForm::class, [
+                'businessUnit' => $businessUnit,
+            ])
+            ->set('inputs.credit_cards.0.issuer_key', 'orico')
+            ->set('inputs.credit_cards.0.network', 'visa')
+            ->set('inputs.credit_cards.0.last_four', '8765')
+            ->call('submit')
             ->assertHasErrors([
-                'forms.business_credit_card.credit_cards.0.last_four',
+                'inputs.credit_cards.0.last_four',
             ]);
     }
 }

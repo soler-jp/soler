@@ -25,6 +25,8 @@
                                     <livewire:forms.private-cash-form :todo="$todo" :key="'private-cash-form-'.$todo->id" />
                                 @elseif ($todo->todo_type === \App\Models\Todo::TODO_TYPE_WIZARD_PRIVATE_CREDIT_CARD)
                                     <livewire:forms.private-credit-card-form :todo="$todo" :key="'private-credit-card-form-'.$todo->id" />
+                                @elseif ($todo->todo_type === \App\Models\Todo::TODO_TYPE_WIZARD_BUSINESS_CREDIT_CARD)
+                                    <livewire:forms.business-credit-card-form :todo="$todo" :key="'business-credit-card-form-'.$todo->id" />
                                 @elseif ($todo->todo_type === \App\Models\Todo::TODO_TYPE_WIZARD_COUNTERPARTY)
                                     <livewire:counterparties.form :todo="$todo" :key="'counterparty-form-'.$todo->id" />
                                 @else

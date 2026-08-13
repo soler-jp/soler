@@ -49,41 +49,6 @@ class TodoCardTest extends TestCase
     }
 
     #[Test]
-    public function business_credit_card_todoは専用フォームを表示する(): void
-    {
-        $user = User::factory()->create();
-        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '事業用カード表示事業体']);
-        $fiscalYear = $businessUnit->createFiscalYear(2026, $user);
-        $todo = Todo::factory()->create([
-            'business_unit_id' => $businessUnit->id,
-            'fiscal_year_id' => $fiscalYear->id,
-            'title' => '事業で使うクレジットカードの登録',
-            'body' => '主に事業の支払いに使っているクレジットカードがあれば登録してください。',
-            'todo_type' => Todo::TODO_TYPE_WIZARD_BUSINESS_CREDIT_CARD,
-            'status' => Todo::STATUS_PENDING,
-        ]);
-
-        Livewire::actingAs($user)
-            ->test(TodoCard::class, ['todo' => $todo])
-            ->assertSee('事業で使うクレジットカードの登録')
-            ->assertSee('このカードでプライベートの買い物をすることがあっても大丈夫です。事業以外の支払いは、事業の経費とは分けて記録します。')
-            ->assertSee('カード会社')
-            ->assertSee('Orico')
-            ->assertSee('イオンカード')
-            ->assertSee('楽天カード')
-            ->assertSee('セゾンカード')
-            ->assertSee('Mastercard')
-            ->assertSee('VISA')
-            ->assertSee('JCB')
-            ->assertSee('カード番号の下4桁')
-            ->assertSee('クレジットカードを追加')
-            ->assertDontSee('削除')
-            ->assertSee('登録しない')
-            ->assertSee('クレジットカードを登録する')
-            ->assertSee('後で追加する場合は、サイドメニューの［入出金の管理場所］から追加できます。');
-    }
-
-    #[Test]
     public function recurring_expense_todoは専用コンポーネントでデフォルト固定費と補足文を表示する(): void
     {
         App::setLocale('ja');
