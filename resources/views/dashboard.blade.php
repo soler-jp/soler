@@ -17,6 +17,8 @@
                                     <livewire:todo-cards.opening-balance-card :todo="$todo" :key="'opening-balance-card-'.$todo->id" />
                                 @elseif ($todo->todo_type === \App\Models\Todo::TODO_TYPE_WIZARD_BANK_ACCOUNT)
                                     <livewire:forms.business-bank-account-form :todo="$todo" :key="'business-bank-account-form-'.$todo->id" />
+                                @elseif ($todo->todo_type === \App\Models\Todo::TODO_TYPE_WIZARD_CASH_ON_HAND)
+                                    <livewire:forms.cash-on-hand-form :todo="$todo" :key="'cash-on-hand-form-'.$todo->id" />
                                 @elseif ($todo->todo_type === \App\Models\Todo::TODO_TYPE_WIZARD_PRIVATE_BANK_ACCOUNT)
                                     <livewire:forms.private-bank-account-form :todo="$todo" :key="'private-bank-account-form-'.$todo->id" />
                                 @elseif ($todo->todo_type === \App\Models\Todo::TODO_TYPE_WIZARD_PRIVATE_CASH)

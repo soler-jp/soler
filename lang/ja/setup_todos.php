@@ -105,6 +105,7 @@ return [
         'title' => '事業用現金の管理場所を登録する',
         'body' => '事業専用の現金を管理する場所がある場合は、`メインレジ` `バックヤードの金庫` など、場所の名前と、:date 時点での金額を入力してください',
         'form' => [
+            'due_on' => '期限 :date',
             'description' => 'レジ現金や金庫など、<strong>事業用の現金を管理する場所</strong>だけを登録してください。普段使いの財布の中のお金は含めません。',
             'item_label' => '場所',
             'name_label' => '場所の名前',
@@ -114,6 +115,15 @@ return [
             'skip_button' => '登録しない',
             'submit_button' => '事業用現金の管理場所を登録する',
             'footer' => '後で追加する場合は、サイドメニューの[勘定科目]から現金の補助科目を追加できます。',
+        ],
+        'validation' => [
+            'cash_accounts_required' => '事業用現金を1件以上入力してください。',
+            'label_required' => '場所の名前を入力してください。',
+            'label_max' => '場所の名前は255文字以内で入力してください。',
+            'opening_balance_required' => '金額を入力してください。',
+            'opening_balance_integer' => '金額は整数で入力してください。',
+            'opening_balance_min' => '金額は0以上で入力してください。',
+            'invalid_format' => '事業用現金の入力形式が不正です。',
         ],
     ],
     'counterparty' => [

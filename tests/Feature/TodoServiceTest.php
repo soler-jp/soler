@@ -91,7 +91,7 @@ class TodoServiceTest extends TestCase
     }
 
     #[Test]
-    public function 現金handler付きtodoを登録できる(): void
+    public function 事業用現金component付きtodoを登録できる(): void
     {
         [$user, $businessUnit, $fiscalYear] = $this->createBusinessUnitWithFiscalYear();
 

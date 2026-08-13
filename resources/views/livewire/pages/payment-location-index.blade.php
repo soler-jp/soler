@@ -34,6 +34,12 @@
                                     :fiscal-year="$selectedFiscalYear"
                                     :key="'payment-location-business-bank'"
                                 />
+                            @elseif ($section['form_kind'] === 'livewire_cash_on_hand')
+                                <livewire:forms.cash-on-hand-form
+                                    :business-unit="$selectedBusinessUnit"
+                                    :fiscal-year="$selectedFiscalYear"
+                                    :key="'payment-location-business-cash'"
+                                />
                             @elseif ($section['form_kind'] === 'livewire_private_bank')
                                 <livewire:forms.private-bank-account-form
                                     :business-unit="$selectedBusinessUnit"
@@ -47,7 +53,9 @@
                                     :key="'payment-location-private-cash'"
                                 />
                             @else
-                                <p class="text-sm leading-6 text-content-muted">{!! $section['description'] !!}</p>
+                                @if (isset($section['description']))
+                                    <p class="text-sm leading-6 text-content-muted">{!! $section['description'] !!}</p>
+                                @endif
 
                                 <form wire:submit="submit('{{ $section['key'] }}')" class="space-y-4">
                                     @switch($section['form_kind'])

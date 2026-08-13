@@ -6,12 +6,9 @@ use App\Concerns\AuthorizesBusinessUnitAccess;
 use App\Models\BusinessUnit;
 use App\Models\CreditCard;
 use App\Models\FiscalYear;
-use App\Models\SubAccount;
 use App\Models\Todo;
 use App\Models\User;
-use App\Services\CashOnHandRegistrationService;
 use App\TodoHandlers\BusinessCreditCardTodoHandler;
-use App\TodoHandlers\CashOnHandTodoHandler;
 use App\TodoHandlers\PrivateCreditCardTodoHandler;
 use DomainException;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -39,7 +36,6 @@ class PaymentLocationIndex extends Component
      * @var array<string, string>
      */
     private const SECTION_TODO_TYPES = [
-        'business_cash' => Todo::TODO_TYPE_WIZARD_CASH_ON_HAND,
         'business_credit_card' => Todo::TODO_TYPE_WIZARD_BUSINESS_CREDIT_CARD,
         'private_credit_card' => Todo::TODO_TYPE_WIZARD_PRIVATE_CREDIT_CARD,
     ];
@@ -127,9 +123,6 @@ class PaymentLocationIndex extends Component
      */
     private function sections(): array
     {
-        $fiscalYear = $this->selectedFiscalYear();
-        $date = $fiscalYear?->start_date?->format('Y/n/j');
-
         return [
             [
                 'key' => 'business_bank',
@@ -139,12 +132,7 @@ class PaymentLocationIndex extends Component
             [
                 'key' => 'business_cash',
                 'title' => __('payment_locations.sections.business_cash.title'),
-                'description' => __('setup_todos.cash_on_hand.form.description'),
-                'translation_prefix' => 'setup_todos.cash_on_hand.form',
-                'input_key' => 'cash_accounts',
-                'form_kind' => 'label_with_balance',
-                'schema' => $this->schemaForSection('business_cash'),
-                'registered_names' => $this->registeredBusinessCashNames()->all(),
+                'form_kind' => 'livewire_cash_on_hand',
             ],
             [
                 'key' => 'business_credit_card',
@@ -194,7 +182,6 @@ class PaymentLocationIndex extends Component
         $this->authorizeBusinessUnitAccess($businessUnit, $user, 'この事業体の設定を更新する権限がありません。');
 
         match ($section) {
-            'business_cash' => $this->cashOnHandRegistrationService()->register($businessUnit, $this->requiredFiscalYear(), $validatedInputs['cash_accounts'], $user),
             'business_credit_card', 'private_credit_card' => $this->registerCreditCards($businessUnit, $validatedInputs, $user),
             default => throw new DomainException('未対応の登録種別です。'),
         };
@@ -221,7 +208,6 @@ class PaymentLocationIndex extends Component
     private function handlerForSection(string $section): object
     {
         return match ($section) {
-            'business_cash' => app(CashOnHandTodoHandler::class),
             'business_credit_card' => app(BusinessCreditCardTodoHandler::class),
             'private_credit_card' => app(PrivateCreditCardTodoHandler::class),
             default => throw new DomainException('未対応の登録種別です。'),
@@ -311,19 +297,6 @@ class PaymentLocationIndex extends Component
         return $this->selectedBusinessUnit()?->currentFiscalYear;
     }
 
-    private function requiredFiscalYear(): FiscalYear
-    {
-        $fiscalYear = $this->selectedFiscalYear();
-
-        if (! $fiscalYear instanceof FiscalYear) {
-            throw new DomainException('会計年度が選択されていません。');
-        }
-
-        $this->authorizeBusinessUnitAccess($fiscalYear, $this->currentUser(), 'この会計年度の設定を更新する権限がありません。');
-
-        return $fiscalYear;
-    }
-
     private function currentUser(): User
     {
         $user = auth()->user();
@@ -333,27 +306,6 @@ class PaymentLocationIndex extends Component
         }
 
         return $user;
-    }
-
-    /**
-     * @return Collection<int, string>
-     */
-    private function registeredBusinessCashNames(): Collection
-    {
-        $businessUnit = $this->selectedBusinessUnit();
-        $cashAccount = $businessUnit?->getAccountByName('現金');
-
-        if ($cashAccount === null) {
-            return collect();
-        }
-
-        return $cashAccount->subAccounts()
-            ->where('name', '!=', $cashAccount->name)
-            ->orderBy('sort_order')
-            ->orderBy('id')
-            ->get()
-            ->map(fn (SubAccount $subAccount): string => $subAccount->displayName())
-            ->values();
     }
 
     /**
@@ -394,11 +346,6 @@ class PaymentLocationIndex extends Component
             ->get()
             ->map(fn (CreditCard $creditCard): string => $creditCard->name)
             ->values();
-    }
-
-    private function cashOnHandRegistrationService(): CashOnHandRegistrationService
-    {
-        return app(CashOnHandRegistrationService::class);
     }
 
     private function resetMessages(): void

@@ -3,6 +3,7 @@
 namespace Tests\Feature\Livewire\Pages;
 
 use App\Livewire\Forms\BusinessBankAccountForm;
+use App\Livewire\Forms\CashOnHandForm;
 use App\Livewire\Forms\PrivateBankAccountForm;
 use App\Livewire\Forms\PrivateCashForm;
 use App\Livewire\Pages\PaymentLocationIndex;
@@ -62,16 +63,25 @@ class PaymentLocationIndexTest extends TestCase
         $fiscalYear = $businessUnit->createFiscalYear(2026, $user);
 
         Livewire::actingAs($user)
-            ->test(PaymentLocationIndex::class)
-            ->set('forms.business_cash.cash_accounts.0.label', 'レジ現金')
-            ->set('forms.business_cash.cash_accounts.0.opening_balance', 50000)
-            ->call('submit', 'business_cash')
-            ->assertHasNoErrors()
+            ->test(CashOnHandForm::class, [
+                'businessUnit' => $businessUnit,
+                'fiscalYear' => $fiscalYear,
+            ])
+            ->set('inputs.cash_accounts.0.label', 'レジ現金')
+            ->set('inputs.cash_accounts.0.opening_balance', 50000)
+            ->call('submit')
+            ->assertHasNoErrors();
+
+        $component = Livewire::actingAs($user)->test(PaymentLocationIndex::class);
+
+        $component
             ->set('forms.business_credit_card.credit_cards.0.issuer_key', 'orico')
             ->set('forms.business_credit_card.credit_cards.0.network', 'visa')
             ->set('forms.business_credit_card.credit_cards.0.last_four', '8765')
             ->call('submit', 'business_credit_card')
-            ->assertHasNoErrors()
+            ->assertHasNoErrors();
+
+        $component
             ->set('forms.private_credit_card.credit_cards.0.issuer_key', 'rakuten')
             ->set('forms.private_credit_card.credit_cards.0.network', 'mastercard')
             ->set('forms.private_credit_card.credit_cards.0.last_four', '4321')
@@ -218,6 +228,19 @@ class PaymentLocationIndexTest extends TestCase
             ->get(route('payment-locations.index'))
             ->assertOk()
             ->assertSeeLivewire(BusinessBankAccountForm::class);
+    }
+
+    #[Test]
+    public function business_cashセクションは専用livewireコンポーネントを描画する(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => 'business cash section test']);
+        $businessUnit->createFiscalYear(2026, $user);
+
+        $this->actingAs($user)
+            ->get(route('payment-locations.index'))
+            ->assertOk()
+            ->assertSeeLivewire(CashOnHandForm::class);
     }
 
     #[Test]

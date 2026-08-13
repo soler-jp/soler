@@ -107,7 +107,6 @@ class TodoCard extends Component
         return match ($this->todo->todo_type) {
             Todo::TODO_TYPE_WIZARD_PRIVATE_CREDIT_CARD => 'livewire.todo-cards.private-credit-card-form',
             Todo::TODO_TYPE_WIZARD_BUSINESS_CREDIT_CARD => 'livewire.todo-cards.business-credit-card-form',
-            Todo::TODO_TYPE_WIZARD_CASH_ON_HAND => 'livewire.todo-cards.cash-on-hand-form',
             Todo::TODO_TYPE_WIZARD_COUNTERPARTY => 'livewire.todo-cards.counterparty-form',
             default => 'livewire.todo-cards.generic-form',
         };
@@ -118,7 +117,6 @@ class TodoCard extends Component
         return match ($this->todo->todo_type) {
             Todo::TODO_TYPE_WIZARD_PRIVATE_CREDIT_CARD => 'カード',
             Todo::TODO_TYPE_WIZARD_BUSINESS_CREDIT_CARD => 'カード',
-            Todo::TODO_TYPE_WIZARD_CASH_ON_HAND => '現金',
             Todo::TODO_TYPE_WIZARD_COUNTERPARTY => '取引先',
             Todo::TODO_TYPE_WIZARD_RECURRING_EXPENSES => '定期支出',
             Todo::TODO_TYPE_WIZARD_RECURRING_INCOMES => '定期収入',
