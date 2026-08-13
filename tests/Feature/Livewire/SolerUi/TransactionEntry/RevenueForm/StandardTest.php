@@ -3,9 +3,11 @@
 namespace Tests\Feature\Livewire\SolerUi\TransactionEntry\RevenueForm;
 
 use App\Livewire\SolerUi\TransactionEntry\RevenueForm\Standard;
+use App\Models\CreditCard;
 use App\Models\JournalEntry;
 use App\Models\User;
 use App\Services\BankAccountCreator;
+use App\Services\CashOnHandRegistrationService;
 use App\Setup\Initializers\GeneralBusinessInitializer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -466,12 +468,18 @@ class StandardTest extends TestCase
     }
 
     #[Test]
-    public function 入金先には標準表示の現金と預金サブアカウントが並ぶ()
+    public function 入金先には登録した事業用現金と預金サブアカウントが並ぶ()
     {
         $user = User::factory()->create();
         $unit = $this->initializeUnit($user);
+        $fiscalYear = $unit->currentFiscalYear;
 
-        $cashSub = $unit->getAccountByName('現金')->subAccounts()->first();
+        [$cashSub] = app(CashOnHandRegistrationService::class)->register(
+            $unit,
+            $fiscalYear,
+            [['label' => 'レジ現金', 'opening_balance' => 0]],
+            $user,
+        );
         $bankAccount = app(BankAccountCreator::class)->create($unit, 'テスト銀行', 'メイン口座', null, $user);
 
         $component = Livewire::actingAs($user)->test(Standard::class);
@@ -481,6 +489,20 @@ class StandardTest extends TestCase
         $this->assertContains($cashSub->id, $ids);
         $this->assertContains($bankAccount->sub_account_id, $ids);
         $this->assertContains('メイン口座', $labels);
+    }
+
+    #[Test]
+    public function 既定の非表示現金サブアカウントは入金先に含まれない()
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user);
+
+        $hiddenCashSub = $unit->getSubAccountByName('現金', '現金');
+
+        $component = Livewire::actingAs($user)->test(Standard::class);
+        $ids = collect($component->instance()->receiptStandardSubAccounts)->pluck('id')->all();
+
+        $this->assertNotContains($hiddenCashSub?->id, $ids);
     }
 
     #[Test]
@@ -515,6 +537,30 @@ class StandardTest extends TestCase
 
         $this->assertContains($ownerDraw->id, $ownerDrawIds);
         $this->assertNotContains($withheld->id, $allIds);
+    }
+
+    #[Test]
+    public function 個人カードは入金先に含まれない()
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user);
+
+        $creditCard = $unit->createCreditCard([
+            'name' => '家計Visa',
+            'issuer_name' => 'Visa',
+            'network' => 'visa',
+            'last_four' => '1234',
+            'ownership_type' => CreditCard::OWNERSHIP_TYPE_PERSONAL,
+            'parser_key' => 'generic_csv_v1',
+        ], $user);
+
+        $component = Livewire::actingAs($user)->test(Standard::class);
+        $standardIds = collect($component->instance()->receiptStandardSubAccounts)->pluck('id')->all();
+        $ownerDrawIds = collect($component->instance()->receiptOwnerDrawSubAccounts)->pluck('id')->all();
+        $specialIds = collect($component->instance()->receiptSpecialSubAccounts)->pluck('id')->all();
+        $allIds = array_merge($standardIds, $ownerDrawIds, $specialIds);
+
+        $this->assertNotContains($creditCard->owner_draw_sub_account_id, $allIds);
     }
 
     #[Test]

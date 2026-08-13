@@ -607,6 +607,8 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
      */
     public static array $standardDefaultSubAccounts = [
         '事業主借',
+        '事業主貸',
+        '売掛金',
         '荷造運賃',
         '旅費交通費',
         '接待交際費',
@@ -884,11 +886,8 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
         }
 
         return $account->subAccounts
-            ->filter(fn (SubAccount $subAccount): bool => $subAccount->name === $account->name
-                || (
-                    $subAccount->system_purpose === null
-                    && $subAccount->visibility === SubAccount::VISIBILITY_STANDARD
-                ))
+            ->filter(fn (SubAccount $subAccount): bool => $subAccount->system_purpose === null
+                && $subAccount->visibility === SubAccount::VISIBILITY_STANDARD)
             ->values();
     }
 
