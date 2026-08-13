@@ -5,113 +5,77 @@
         </x-ui.card-header>
 
         <div x-show="open" x-cloak class="p-4 space-y-4">
+            @php
+                $fromOptions = collect($this->fromOptions)
+                    ->mapWithKeys(fn ($option) => [$option['sub_account_id'] => $option['label']])
+                    ->all();
 
-        @if (session()->has('message'))
-            <div
-                class="p-2 rounded-control bg-status-success text-status-success-fg border border-status-success-border text-sm">
-                {{ session('message') }}
+                $toOptions = collect($this->toOptions)
+                    ->mapWithKeys(fn ($option) => [$option['sub_account_id'] => $option['label']])
+                    ->all();
+            @endphp
+
+            @if (session()->has('message'))
+                <x-ui.alert variant="success">{{ session('message') }}</x-ui.alert>
+            @endif
+
+            @if (session()->has('error'))
+                <x-ui.alert variant="danger">{{ session('error') }}</x-ui.alert>
+            @endif
+
+            <div class="flex flex-wrap items-end gap-3">
+                <x-ui.field
+                    class="w-20"
+                    :label="__('transactions.transfer_form.fields.date')"
+                    :error="$errors->first('date_input')">
+                    <input type="text" wire:model.defer="date_input" maxlength="4" size="4"
+                        inputmode="numeric" pattern="\d{3,4}" autocomplete="off"
+                        placeholder="{{ __('transactions.transfer_form.placeholders.date') }}"
+                        class="block w-full px-2 py-2 text-base text-center tabular-nums bg-surface text-content border border-line rounded-control focus:outline-none focus:ring-2 focus:ring-focus">
+                </x-ui.field>
+
+                <x-ui.field
+                    class="flex-1 min-w-[8rem]"
+                    :label="__('transactions.transfer_form.fields.amount')"
+                    :error="$errors->first('amount')">
+                    <input type="text" wire:model.live.debounce.150ms="amount" inputmode="numeric" pattern="\d*"
+                        autocomplete="off"
+                        class="block w-full px-3 py-2 text-base text-right tabular-nums bg-surface text-content border border-line rounded-control focus:outline-none focus:ring-2 focus:ring-focus">
+                </x-ui.field>
             </div>
-        @endif
 
-        @if (session()->has('error'))
-            <div
-                class="p-2 rounded-control bg-status-danger text-status-danger-fg border border-status-danger-border text-sm">
-                {{ session('error') }}
+            <x-ui.field
+                :label="__('transactions.transfer_form.fields.from_account')"
+                :error="$errors->first('from_sub_account_id')">
+                <x-ui.option-group
+                    :options="$fromOptions"
+                    :selected="$from_sub_account_id"
+                    wire-set="from_sub_account_id" />
+            </x-ui.field>
+
+            <x-ui.field
+                :label="__('transactions.transfer_form.fields.to_account')"
+                :error="$errors->first('to_sub_account_id')">
+                <x-ui.option-group
+                    :options="$toOptions"
+                    :selected="$to_sub_account_id"
+                    wire-set="to_sub_account_id" />
+            </x-ui.field>
+
+            <x-ui.field
+                :label="__('transactions.transfer_form.fields.note')"
+                :error="$errors->first('note')">
+                <input type="text" wire:model.defer="note"
+                    placeholder="{{ __('transactions.transfer_form.placeholders.note') }}"
+                    class="block w-full px-3 py-2 text-sm bg-surface text-content border border-line rounded-control focus:outline-none focus:ring-2 focus:ring-focus">
+            </x-ui.field>
+
+            <div class="flex justify-end pt-1">
+                <x-ui.button variant="confirm" type="button" wire:click="submit"
+                    :disabled="$this->amountInputInvalid()" class="block shrink-0 min-w-[11rem]">
+                    <span class="{{ $this->amountDisplay() !== '' ? 'font-mono text-base tabular-nums' : '' }}">{{ $this->amountSubmitLabel() }}</span>
+                </x-ui.button>
             </div>
-        @endif
-
-        <div class="flex flex-wrap items-end gap-3">
-            <div class="w-20">
-                <label class="block text-sm font-semibold text-content mb-1">
-                    {{ __('transactions.transfer_form.fields.date') }}
-                </label>
-                <input type="text" wire:model.defer="date_input" maxlength="4" size="4"
-                    inputmode="numeric" pattern="\d{3,4}" autocomplete="off"
-                    placeholder="{{ __('transactions.transfer_form.placeholders.date') }}"
-                    class="block w-full px-2 py-2 text-base text-center tabular-nums bg-surface text-content border border-line rounded-control focus:outline-none focus:ring-2 focus:ring-focus">
-            </div>
-            <div class="flex-1 min-w-[8rem]">
-                <label class="block text-sm font-semibold text-content mb-1">
-                    {{ __('transactions.transfer_form.fields.amount') }}
-                </label>
-                <input type="text" wire:model.live.debounce.150ms="amount" inputmode="numeric" pattern="\d*"
-                    autocomplete="off"
-                    class="block w-full px-3 py-2 text-base text-right tabular-nums bg-surface text-content border border-line rounded-control focus:outline-none focus:ring-2 focus:ring-focus">
-            </div>
-        </div>
-        @error('date_input')
-            <div class="text-xs text-status-danger-fg -mt-2">{{ $message }}</div>
-        @enderror
-        @error('amount')
-            <div class="text-xs text-status-danger-fg -mt-2">{{ $message }}</div>
-        @enderror
-
-        <div class="space-y-2">
-            <label class="block text-sm font-semibold text-content">
-                {{ __('transactions.transfer_form.fields.from_account') }}
-            </label>
-            <div class="flex flex-wrap gap-2">
-                @foreach ($this->fromOptions as $option)
-                    <button type="button"
-                        wire:click="$set('from_sub_account_id', {{ $option['sub_account_id'] }})"
-                        @class([
-                            'px-3 py-1.5 text-sm font-medium rounded-control border transition',
-                            'bg-action-primary text-action-primary-fg border-transparent font-semibold' =>
-                                $from_sub_account_id === $option['sub_account_id'],
-                            'bg-surface text-content border-line hover:bg-surface-muted' =>
-                                $from_sub_account_id !== $option['sub_account_id'],
-                        ])>
-                        {{ $option['label'] }}
-                    </button>
-                @endforeach
-            </div>
-            @error('from_sub_account_id')
-                <div class="text-xs text-status-danger-fg">{{ $message }}</div>
-            @enderror
-        </div>
-
-        <div class="space-y-2">
-            <label class="block text-sm font-semibold text-content">
-                {{ __('transactions.transfer_form.fields.to_account') }}
-            </label>
-            <div class="flex flex-wrap gap-2">
-                @foreach ($this->toOptions as $option)
-                    <button type="button"
-                        wire:click="$set('to_sub_account_id', {{ $option['sub_account_id'] }})"
-                        @class([
-                            'px-3 py-1.5 text-sm font-medium rounded-control border transition',
-                            'bg-action-primary text-action-primary-fg border-transparent font-semibold' =>
-                                $to_sub_account_id === $option['sub_account_id'],
-                            'bg-surface text-content border-line hover:bg-surface-muted' =>
-                                $to_sub_account_id !== $option['sub_account_id'],
-                        ])>
-                        {{ $option['label'] }}
-                    </button>
-                @endforeach
-            </div>
-            @error('to_sub_account_id')
-                <div class="text-xs text-status-danger-fg">{{ $message }}</div>
-            @enderror
-        </div>
-
-        <div>
-            <label class="block text-sm font-semibold text-content mb-1">
-                {{ __('transactions.transfer_form.fields.note') }}
-            </label>
-            <input type="text" wire:model.defer="note"
-                placeholder="{{ __('transactions.transfer_form.placeholders.note') }}"
-                class="block w-full px-3 py-2 text-sm bg-surface text-content border border-line rounded-control focus:outline-none focus:ring-2 focus:ring-focus">
-            @error('note')
-                <div class="text-xs text-status-danger-fg mt-1">{{ $message }}</div>
-            @enderror
-        </div>
-
-        <div class="flex justify-end pt-1">
-            <x-ui.button variant="confirm" type="button" wire:click="submit"
-                :disabled="$this->amountInputInvalid()" class="block shrink-0 min-w-[11rem]">
-                <span class="{{ $this->amountDisplay() !== '' ? 'font-mono text-base tabular-nums' : '' }}">{{ $this->amountSubmitLabel() }}</span>
-            </x-ui.button>
-        </div>
         </div>
     </x-ui.card>
 </div>
