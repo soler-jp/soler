@@ -38,6 +38,9 @@ class Edit extends Component
 
     public bool $isTaxable = false;
 
+    // TODO: `paymentAccounts()` の setRelation / クロージャ eager load が Livewire の
+    // hydrate で失われる。ExpenseForm/Standard の hydrate() 回避策と同じ問題を抱えるので、
+    // BusinessUnit を VO / 配列返しに移したタイミングでこの public プロパティも整理する。
     public Collection $creditAccounts;
 
     public function mount(int $transactionId): void

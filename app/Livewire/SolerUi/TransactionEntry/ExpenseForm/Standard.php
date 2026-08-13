@@ -80,6 +80,21 @@ class Standard extends Component
 
         $this->date_input = now()->format('md');
 
+        $this->loadAccountCollections($unit);
+    }
+
+    // TODO: 暫定対処。`creditAccounts` などは Eloquent Model を含むため Livewire の
+    // hydrate 時に `BusinessUnit::paymentAccounts()` / `activeBankSubAccounts()` の
+    // setRelation とクロージャ eager load が失われる。ここでは毎リクエスト再構築で
+    // 逃げているが、本来は BusinessUnit 側で加工済み VO / 配列を返し、public プロパティ
+    // には Model を保持しない形に揃えるのが本筋。
+    public function hydrate(): void
+    {
+        $this->loadAccountCollections(auth()->user()->selectedBusinessUnitOrFail());
+    }
+
+    protected function loadAccountCollections(BusinessUnit $unit): void
+    {
         $expenseGroups = $unit->expenseSubAccountGroups();
         $this->expenseSubAccountsStandard = $expenseGroups['standard'];
         $this->expenseSubAccountsUnclassified = $expenseGroups['unclassified'];

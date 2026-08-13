@@ -15,6 +15,9 @@ class TabList extends Component
 
     public array $inputs = [];
 
+    // TODO: `paymentAccounts()` の setRelation / クロージャ eager load が Livewire の
+    // hydrate で失われる。ExpenseForm/Standard の hydrate() 回避策と同じ問題を抱えるので、
+    // BusinessUnit を VO / 配列返しに移したタイミングでこの public プロパティも整理する。
     public $creditAccounts;
 
     public function mount()

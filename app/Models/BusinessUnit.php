@@ -152,6 +152,12 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
 
     /**
      * @return Collection<int, SubAccount>
+     *
+     * TODO: `setRelation('bankAccount', $bankAccount)` で SubAccount に BankAccount を
+     * 差し込んでいるため、返り値を Livewire の public プロパティに保持すると hydrate で
+     * この関連が失われ、`SubAccount::displayName()` が銀行名を返せなくなる。
+     * UI 用途では表示名まで解決済みの VO を返す形（paymentAccounts と同じ移行方針）に
+     * まとめたい。
      */
     public function activeBankSubAccounts(): Collection
     {
@@ -865,6 +871,14 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
 
     /**
      * @return Collection<int, Account>
+     *
+     * TODO: Livewire フォーム向けには加工済み VO / 配列を返す新メソッドに置き換える。
+     * 現状は (1) `with([... => fn])` のクロージャ eager load、(2) 'その他の預金' への
+     * `setRelation('subAccounts', $bankSubAccounts)` 差し替え、をやっており、
+     * Eloquent Model として public プロパティに保持すると Livewire の hydrate で
+     * どちらの加工も失われる（対処として ExpenseForm/Standard は hydrate() で
+     * 再構築している）。呼び出し側 (ExpenseForm/Edit, PurchaseForm/{Standard,Edit},
+     * Recurring/{Form,TabList}) を移し終えたら、このメソッドはドメイン層専用に絞る。
      */
     public function paymentAccounts(string $preset): Collection
     {

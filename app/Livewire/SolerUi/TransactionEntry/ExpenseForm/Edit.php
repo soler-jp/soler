@@ -42,6 +42,12 @@ class Edit extends Component
 
     public bool $isTaxable = false;
 
+    // TODO: これらは Eloquent Model の Collection を public プロパティに保持しているため、
+    // Livewire の hydrate で `BusinessUnit::paymentAccounts()` / `activeBankSubAccounts()`
+    // 内の setRelation とクロージャ eager load が失われる。ExpenseForm/Standard で
+    // 発覚した「expand トグルで支払方法の選択肢が変わる」バグと同型の問題を抱える。
+    // BusinessUnit 側を VO / 配列返しに移したうえで、ここも public プロパティに
+    // Model を保持しない形へ揃える。
     public Collection $expenseSubAccountsStandard;
 
     public Collection $expenseSubAccountsUnclassified;

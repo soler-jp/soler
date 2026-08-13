@@ -258,6 +258,47 @@ class StandardTest extends TestCase
     }
 
     #[Test]
+    #[Group('mysql')]
+    public function toggle_expandedしても支払方法の選択肢が変わらない(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user);
+
+        $unit->getAccountByName('その他の預金')->addCustomSubAccount('メインバンク', $user);
+
+        $component = Livewire::actingAs($user)->test(Standard::class);
+
+        $subAccountIdsBefore = $component->instance()
+            ->creditAccounts
+            ->flatMap(fn ($account) => $account->subAccounts->pluck('id'))
+            ->values()
+            ->all();
+
+        $subAccountLabelsBefore = $component->instance()
+            ->creditAccounts
+            ->flatMap(fn ($account) => $account->subAccounts->map(fn ($sub) => $sub->displayName()))
+            ->values()
+            ->all();
+
+        $component->call('toggleExpanded');
+
+        $subAccountIdsAfter = $component->instance()
+            ->creditAccounts
+            ->flatMap(fn ($account) => $account->subAccounts->pluck('id'))
+            ->values()
+            ->all();
+
+        $subAccountLabelsAfter = $component->instance()
+            ->creditAccounts
+            ->flatMap(fn ($account) => $account->subAccounts->map(fn ($sub) => $sub->displayName()))
+            ->values()
+            ->all();
+
+        $this->assertSame($subAccountIdsBefore, $subAccountIdsAfter, 'expand トグル前後で支払方法の subAccount ID 一覧が同じ');
+        $this->assertSame($subAccountLabelsBefore, $subAccountLabelsAfter, 'expand トグル前後で支払方法の表示名一覧が同じ');
+    }
+
+    #[Test]
     public function 買掛金を支払方法にして経費を登録できる(): void
     {
         $user = User::factory()->create();
