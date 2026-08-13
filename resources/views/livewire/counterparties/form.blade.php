@@ -20,18 +20,24 @@
     @endif
 
     @if ($noticeMessage !== null)
-        <div class="mx-4 mt-4 rounded-card border border-status-success-border bg-status-success px-4 py-3 text-sm text-status-success-fg">
-            {{ $noticeMessage }}
+        <div class="mx-4 mt-4">
+            <x-ui.alert variant="success">{{ $noticeMessage }}</x-ui.alert>
         </div>
     @endif
 
     @if ($errorMessage !== null)
-        <div class="mx-4 mt-4 rounded-card border border-status-danger-border bg-status-danger px-4 py-3 text-sm text-status-danger-fg">
-            {{ $errorMessage }}
+        <div class="mx-4 mt-4">
+            <x-ui.alert variant="danger">{{ $errorMessage }}</x-ui.alert>
         </div>
     @endif
 
     <form wire:submit="submit" class="space-y-5 px-4 py-4">
+        @php
+            $qualificationStatusOptions = collect(\App\Models\Counterparty::QUALIFICATION_STATUSES)
+                ->mapWithKeys(fn ($status) => [$status => __('counterparties.qualification_status.'.$status)])
+                ->all();
+        @endphp
+
         <p class="text-sm leading-6 text-content-muted">
             @if ($isTodoMode)
                 {!! __('setup_todos.counterparty.form.description') !!}
@@ -45,45 +51,41 @@
                 <section wire:key="counterparty-form-{{ $index }}"
                     class="rounded-card border border-line bg-surface-muted p-4">
                     <div class="space-y-4">
-                        <div class="grid gap-4 md:grid-cols-2">
-                            <div>
-                                <x-input-label :value="__('counterparties.fields.name')" />
+                        <div class="flex flex-wrap items-start gap-x-8 gap-y-4">
+                            <x-ui.field
+                                class="w-[28rem]"
+                                :label="__('counterparties.fields.name')"
+                                :error="$errors->first('inputs.counterparties.'.$index.'.name')">
                                 <x-ui.input wire:model="inputs.counterparties.{{ $index }}.name"
                                     :placeholder="__('counterparties.placeholders.name')" />
-                                <x-input-error :messages="$errors->get('inputs.counterparties.'.$index.'.name')" class="mt-2" />
-                            </div>
+                            </x-ui.field>
 
-                            <div>
-                                <x-input-label :value="__('counterparties.fields.registration_number')" />
+                            <x-ui.field
+                                class="shrink-0"
+                                :label="__('counterparties.fields.qualification_status')"
+                                :error="$errors->first('inputs.counterparties.'.$index.'.qualification_status')">
+                                <x-ui.option-group
+                                    variant="segmented"
+                                    :options="$qualificationStatusOptions"
+                                    :selected="$counterparty['qualification_status']"
+                                    wire-set="inputs.counterparties.{{ $index }}.qualification_status" />
+                            </x-ui.field>
+
+                            <x-ui.field
+                                class="w-full w-[16ch]"
+                                :label="__('counterparties.fields.registration_number')"
+                                :error="$errors->first('inputs.counterparties.'.$index.'.registration_number')">
                                 <x-ui.input wire:model="inputs.counterparties.{{ $index }}.registration_number"
                                     :placeholder="__('counterparties.placeholders.registration_number')" />
-                                <x-input-error :messages="$errors->get('inputs.counterparties.'.$index.'.registration_number')" class="mt-2" />
-                            </div>
+                            </x-ui.field>
                         </div>
 
-                        <div>
-                            <x-input-label :value="__('counterparties.fields.qualification_status')" />
-                            <div class="flex flex-wrap gap-2">
-                                @foreach (\App\Models\Counterparty::QUALIFICATION_STATUSES as $status)
-                                    <x-ui.button
-                                        type="button"
-                                        variant="{{ $counterparty['qualification_status'] === $status ? 'primary' : 'secondary' }}"
-                                        wire:click="$set('inputs.counterparties.{{ $index }}.qualification_status', '{{ $status }}')"
-                                    >
-                                        {{ __('counterparties.qualification_status.'.$status) }}
-                                    </x-ui.button>
-                                @endforeach
-                            </div>
-                            <x-input-error :messages="$errors->get('inputs.counterparties.'.$index.'.qualification_status')" class="mt-2" />
-                        </div>
-
-                        <div>
-                            <x-input-label :value="__('counterparties.fields.notes')" />
-                            <textarea wire:model="inputs.counterparties.{{ $index }}.notes" rows="3"
-                                class="mt-1 block w-full rounded-control border border-line bg-surface-muted px-3 py-2 text-sm text-content focus:border-focus focus:bg-surface focus:outline-none focus:ring-2 focus:ring-focus"
-                                placeholder="{{ __('counterparties.placeholders.notes') }}"></textarea>
-                            <x-input-error :messages="$errors->get('inputs.counterparties.'.$index.'.notes')" class="mt-2" />
-                        </div>
+                        <x-ui.field
+                            :label="__('counterparties.fields.notes')"
+                            :error="$errors->first('inputs.counterparties.'.$index.'.notes')">
+                            <x-ui.textarea wire:model="inputs.counterparties.{{ $index }}.notes"
+                                :placeholder="__('counterparties.placeholders.notes')" />
+                        </x-ui.field>
 
                         @if ($isTodoMode || ! $singleMode)
                             <div class="flex justify-end">
