@@ -29,8 +29,8 @@ class AeonCreditCardCsvParser extends AbstractCreditCardCsvParser
         $billedOn = $this->parseDate($this->findFirstValue($rows, 'お支払い日'));
         $billedAt = $billedOn !== null ? new CarbonImmutable($billedOn) : null;
 
-        $statementYear = $overrides['statement_year'] ?? $billedAt?->year;
-        $statementMonth = $overrides['statement_month'] ?? $billedAt?->month;
+        $statementYear = $this->resolveStatementYear($billedAt?->year, $overrides['statement_year'] ?? null, $this->key());
+        $statementMonth = $this->resolveStatementMonth($billedAt?->month, $overrides['statement_month'] ?? null, $this->key());
         $totalAmount = $this->parseAmount($this->findFirstValue($rows, '今回ご請求金額'));
 
         $lines = [];

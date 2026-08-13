@@ -3,6 +3,7 @@
 namespace App\Services\CreditCardImport;
 
 use App\Data\ParsedCreditCardStatement;
+use Carbon\CarbonImmutable;
 use InvalidArgumentException;
 
 class RakutenCreditCardCsvParser extends AbstractCreditCardCsvParser
@@ -33,12 +34,16 @@ class RakutenCreditCardCsvParser extends AbstractCreditCardCsvParser
 
         $lines = [];
         $occurrences = [];
-        $statementMonth = $overrides['statement_month'] ?? null;
+        $statementMonth = null;
         $usedDates = [];
         $totalAmount = 0;
 
         foreach (array_slice($rows, 1) as $row) {
-            $usedOn = $this->parseDate($row[0] ?? null);
+            $usedOn = $this->parseRakutenUsedOn(
+                $row[0] ?? null,
+                $overrides['statement_year'] ?? null,
+                $overrides['statement_month'] ?? $statementMonth,
+            );
 
             if ($usedOn === null) {
                 continue;
@@ -74,8 +79,13 @@ class RakutenCreditCardCsvParser extends AbstractCreditCardCsvParser
             );
         }
 
+        $statementMonth = $this->resolveStatementMonth($statementMonth, $overrides['statement_month'] ?? null, $this->key());
         $statementMonth = $this->requireStatementMonth($statementMonth, $this->key());
-        $statementYear = $overrides['statement_year'] ?? $this->inferStatementYearFromUsedDates($statementMonth, $usedDates);
+        $statementYear = $this->resolveStatementYear(
+            $this->inferStatementYearFromUsedDates($statementMonth, $usedDates),
+            $overrides['statement_year'] ?? null,
+            $this->key(),
+        );
 
         return new ParsedCreditCardStatement(
             statementYear: $this->requireStatementYear($statementYear, $this->key()),
@@ -87,5 +97,30 @@ class RakutenCreditCardCsvParser extends AbstractCreditCardCsvParser
             totalAmount: $totalAmount,
             lines: $this->requireParsedLines($lines, $this->key()),
         );
+    }
+
+    protected function parseRakutenUsedOn(?string $value, ?int $statementYearOverride, ?int $statementMonthOverride): ?string
+    {
+        $usedOn = $this->parseDate($value);
+
+        if ($usedOn !== null) {
+            return $usedOn;
+        }
+
+        $normalized = $this->normalizeText($value);
+
+        if ($statementYearOverride === null
+            || $statementMonthOverride === null
+            || preg_match('/^(?<month>\d{1,2})\/(?<day>\d{1,2})$/', $normalized, $matches) !== 1) {
+            return null;
+        }
+
+        $usedMonth = (int) $matches['month'];
+        $usedDay = (int) $matches['day'];
+        $usedYear = $usedMonth > $statementMonthOverride
+            ? $statementYearOverride - 1
+            : $statementYearOverride;
+
+        return CarbonImmutable::create($usedYear, $usedMonth, $usedDay)->format('Y-m-d');
     }
 }

@@ -249,6 +249,32 @@ abstract class AbstractCreditCardCsvParser implements CreditCardCsvParser
         return $statementMonth;
     }
 
+    protected function resolveStatementYear(?int $inferredStatementYear, ?int $overrideStatementYear, string $parserKey): ?int
+    {
+        if ($inferredStatementYear !== null && $overrideStatementYear !== null && $inferredStatementYear !== $overrideStatementYear) {
+            throw new InvalidArgumentException(__('credit_cards.import_exceptions.statement_year_mismatch', [
+                'parser' => $parserKey,
+                'expected' => $inferredStatementYear,
+                'actual' => $overrideStatementYear,
+            ]));
+        }
+
+        return $overrideStatementYear ?? $inferredStatementYear;
+    }
+
+    protected function resolveStatementMonth(?int $inferredStatementMonth, ?int $overrideStatementMonth, string $parserKey): ?int
+    {
+        if ($inferredStatementMonth !== null && $overrideStatementMonth !== null && $inferredStatementMonth !== $overrideStatementMonth) {
+            throw new InvalidArgumentException(__('credit_cards.import_exceptions.statement_month_mismatch', [
+                'parser' => $parserKey,
+                'expected' => $inferredStatementMonth,
+                'actual' => $overrideStatementMonth,
+            ]));
+        }
+
+        return $overrideStatementMonth ?? $inferredStatementMonth;
+    }
+
     /**
      * @param  array<int, ParsedCreditCardStatementLine>  $lines
      * @return array<int, ParsedCreditCardStatementLine>

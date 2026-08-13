@@ -235,6 +235,51 @@ CSV;
     }
 
     #[Test]
+    public function rakutenでstatement_yearのoverrideが推定値と食い違うと例外になる(): void
+    {
+        $parser = $this->app->make(RakutenCreditCardCsvParser::class);
+
+        $csv = <<<'CSV'
+利用日,利用店名・商品名,利用者,支払方法,利用金額,手数料/利息,支払総額,支払月,7月支払金額,当月請求額,8月繰越残高,8月以降請求額
+2026/06/28,ＶＩＳＡ国内利用　VS STEREO,本人,1回払い,2000,0,2000,7月,2000,2000,0,
+CSV;
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(__('credit_cards.import_exceptions.statement_year_mismatch', [
+            'parser' => 'rakuten_csv_v1',
+            'expected' => 2026,
+            'actual' => 2027,
+        ]));
+
+        $parser->parse($csv, [
+            'statement_year' => 2027,
+            'statement_month' => 7,
+        ]);
+    }
+
+    #[Test]
+    public function rakutenでstatement_monthのoverrideが推定値と食い違うと例外になる(): void
+    {
+        $parser = $this->app->make(RakutenCreditCardCsvParser::class);
+
+        $csv = <<<'CSV'
+利用日,利用店名・商品名,利用者,支払方法,利用金額,手数料/利息,支払総額,支払月,7月支払金額,当月請求額,8月繰越残高,8月以降請求額
+2026/06/28,ＶＩＳＡ国内利用　VS STEREO,本人,1回払い,2000,0,2000,7月,2000,2000,0,
+CSV;
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(__('credit_cards.import_exceptions.statement_month_mismatch', [
+            'parser' => 'rakuten_csv_v1',
+            'expected' => 7,
+            'actual' => 8,
+        ]));
+
+        $parser->parse($csv, [
+            'statement_month' => 8,
+        ]);
+    }
+
+    #[Test]
     public function rakutenで明細行がないcsvは例外になる(): void
     {
         $parser = $this->app->make(RakutenCreditCardCsvParser::class);

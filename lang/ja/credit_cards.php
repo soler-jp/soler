@@ -78,6 +78,8 @@ return [
         'unsupported_csv' => 'このCSV形式には対応していません。カード会社の利用明細CSVを選び直してください。',
         'parser_mismatch_detected' => 'カード設定のCSV形式と一致しません。渡された形式は :parser 形式です。',
         'no_importable_lines' => ':parser 形式として判定しましたが、取り込み可能な明細行が見つかりませんでした。',
+        'statement_year_mismatch' => ':parser 形式の請求年がCSVから判定した値と一致しません。判定値: :expected年, 指定値: :actual年。',
+        'statement_month_mismatch' => ':parser 形式の請求月がCSVから判定した値と一致しません。判定値: :expected月, 指定値: :actual月。',
     ],
     'statement_statuses' => [
         'empty' => '未取込',
