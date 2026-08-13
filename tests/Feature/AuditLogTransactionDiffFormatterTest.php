@@ -76,7 +76,7 @@ class AuditLogTransactionDiffFormatterTest extends TestCase
 
         $this->assertSame([
             '借方変更: 消耗品費 -> 通信費',
-            '貸方変更: 現金 -> 個人の財布・個人のクレジットカードで支払い',
+            '貸方変更: 現金 -> その他',
         ], $lines);
     }
 
@@ -158,7 +158,7 @@ class AuditLogTransactionDiffFormatterTest extends TestCase
         $lines = app(AuditLogTransactionDiffFormatter::class)->format($old, $new, $diff);
 
         $this->assertSame([
-            '貸方変更: 現金 -> 個人の財布・個人のクレジットカードで支払い',
+            '貸方変更: 現金 -> その他',
         ], $lines);
     }
 

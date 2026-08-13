@@ -268,8 +268,8 @@ class SubAccountTest extends TestCase
 
         $expected = [
             ['売掛金', '売掛金', '後日入金予定'],
-            ['事業主貸', '事業主貸', '個人の財布に入金'],
-            ['事業主借', '事業主借', '個人の財布・個人のクレジットカードで支払い'],
+            ['事業主貸', '事業主貸', 'その他'],
+            ['事業主借', '事業主借', 'その他'],
             ['買掛金', '買掛金', '後日支払い予定'],
             [
                 BusinessUnit::UNCLASSIFIED_EXPENSE_ACCOUNT_NAME,
