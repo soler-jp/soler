@@ -19,6 +19,8 @@ class Edit extends Component
 
     public int $transactionId = 0;
 
+    public bool $showHeader = true;
+
     public string $date_input = '';
 
     public $amount = null;
@@ -52,9 +54,10 @@ class Edit extends Component
      */
     public array $receiptSpecialSubAccounts = [];
 
-    public function mount(int $transactionId): void
+    public function mount(int $transactionId, bool $showHeader = true): void
     {
         $this->transactionId = $transactionId;
+        $this->showHeader = $showHeader;
 
         $this->loadFormChoices();
 
