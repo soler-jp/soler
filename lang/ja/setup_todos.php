@@ -17,6 +17,15 @@ return [
             'submit_button' => '銀行口座を登録する',
             'footer' => 'あとから追加する場合は、サイドメニューの［入出金の場所］から追加できます。',
         ],
+        'validation' => [
+            'bank_accounts_required' => '銀行口座を1件以上入力してください。',
+            'label_required' => '銀行名を入力してください。',
+            'label_max' => '銀行名は255文字以内で入力してください。',
+            'opening_balance_required' => '残高を入力してください。',
+            'opening_balance_integer' => '残高は整数で入力してください。',
+            'opening_balance_min' => '残高は0以上で入力してください。',
+            'invalid_format' => '銀行口座の入力形式が不正です。',
+        ],
     ],
     'private_bank_account' => [
         'title' => 'プライベート中心の口座の登録',

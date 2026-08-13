@@ -74,7 +74,7 @@ class TodoServiceTest extends TestCase
     }
 
     #[Test]
-    public function handler付きtodoを登録できる(): void
+    public function livewire管理の事業用銀行口座todoを登録できる(): void
     {
         [$user, $businessUnit, $fiscalYear] = $this->createBusinessUnitWithFiscalYear();
 
@@ -551,7 +551,7 @@ class TodoServiceTest extends TestCase
     }
 
     #[Test]
-    public function schema_forはhandlerの入力スキーマを返す(): void
+    public function schema_forはlivewire管理の事業用銀行口座todoではnullを返す(): void
     {
         [$user, $businessUnit] = $this->createBusinessUnitWithFiscalYear();
         $todo = Todo::factory()->create([
@@ -561,25 +561,7 @@ class TodoServiceTest extends TestCase
 
         $schema = (new TodoService)->schemaFor($todo, $user);
 
-        $this->assertSame([
-            'bank_accounts' => [
-                'rules' => ['required', 'array', 'min:1'],
-                'label' => '銀行口座',
-                'type' => 'array',
-                'item_schema' => [
-                    'label' => [
-                        'rules' => ['required', 'string', 'max:255'],
-                        'label' => '銀行名',
-                        'type' => 'text',
-                    ],
-                    'opening_balance' => [
-                        'rules' => ['required', 'integer', 'min:0'],
-                        'label' => '残高',
-                        'type' => 'number',
-                    ],
-                ],
-            ],
-        ], $schema);
+        $this->assertNull($schema);
     }
 
     #[Test]
@@ -685,7 +667,7 @@ class TodoServiceTest extends TestCase
     }
 
     #[Test]
-    public function executeはhandlerを通して銀行口座を登録しtodoを完了する(): void
+    public function executeはhandler未登録のlivewire管理business_bank_todoで拒否する(): void
     {
         [$user, $businessUnit, $fiscalYear] = $this->createBusinessUnitWithFiscalYear();
         $todo = Todo::factory()->create([
@@ -694,37 +676,15 @@ class TodoServiceTest extends TestCase
             'todo_type' => Todo::TODO_TYPE_WIZARD_BANK_ACCOUNT,
             'status' => Todo::STATUS_PENDING,
         ]);
-        $bankAccount = $businessUnit->getAccountByName('その他の預金');
 
-        Carbon::setTestNow('2026-08-01 12:00:00');
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('この Todo は実行可能な Handler を持ちません: todo_type=wizard_bank_account');
 
-        try {
-            $refreshedTodo = (new TodoService)->execute($todo, [
-                'bank_accounts' => [
-                    ['label' => 'ひかり青空銀行', 'opening_balance' => 120000],
-                    ['label' => 'みらい星銀行', 'opening_balance' => 80000],
-                ],
-            ], $user);
-        } finally {
-            Carbon::setTestNow();
-        }
-
-        $capitalSubAccount = $businessUnit->getSubAccountByName('元入金', '元入金');
-        $this->assertSame(Todo::STATUS_COMPLETED, $refreshedTodo->status);
-        $this->assertSame('2026-08-01 12:00:00', $refreshedTodo->completed_at?->format('Y-m-d H:i:s'));
-        $this->assertDatabaseHas('sub_accounts', [
-            'account_id' => $bankAccount?->id,
-            'name' => 'ひかり青空銀行',
-        ]);
-        $this->assertDatabaseHas('sub_accounts', [
-            'account_id' => $bankAccount?->id,
-            'name' => 'みらい星銀行',
-        ]);
-        $this->assertDatabaseHas('journal_entries', [
-            'sub_account_id' => $capitalSubAccount?->id,
-            'type' => JournalEntry::TYPE_CREDIT,
-            'net_amount' => 200000,
-        ]);
+        (new TodoService)->execute($todo, [
+            'bank_accounts' => [
+                ['label' => 'ひかり青空銀行', 'opening_balance' => 120000],
+            ],
+        ], $user);
     }
 
     #[Test]
@@ -834,15 +794,15 @@ class TodoServiceTest extends TestCase
         $todo = Todo::factory()->create([
             'business_unit_id' => $businessUnit->id,
             'fiscal_year_id' => $fiscalYear->id,
-            'todo_type' => Todo::TODO_TYPE_WIZARD_BANK_ACCOUNT,
+            'todo_type' => Todo::TODO_TYPE_WIZARD_COUNTERPARTY,
             'status' => Todo::STATUS_PENDING,
         ]);
 
         $this->expectException(ValidationException::class);
 
         (new TodoService)->execute($todo, [
-            'bank_accounts' => [
-                ['label' => '', 'opening_balance' => -1],
+            'counterparties' => [
+                ['name' => '', 'notes' => null],
             ],
         ], $user);
     }

@@ -28,7 +28,13 @@
                     <x-ui.card wire:key="payment-location-section-{{ $section['key'] }}" class="w-[32rem] max-w-full flex-none">
                         <x-ui.card-header>{{ $section['title'] }}</x-ui.card-header>
                         <x-ui.card-body class="space-y-6">
-                            @if ($section['form_kind'] === 'livewire_private_bank')
+                            @if ($section['form_kind'] === 'livewire_business_bank')
+                                <livewire:forms.business-bank-account-form
+                                    :business-unit="$selectedBusinessUnit"
+                                    :fiscal-year="$selectedFiscalYear"
+                                    :key="'payment-location-business-bank'"
+                                />
+                            @elseif ($section['form_kind'] === 'livewire_private_bank')
                                 <livewire:forms.private-bank-account-form
                                     :business-unit="$selectedBusinessUnit"
                                     :fiscal-year="$selectedFiscalYear"

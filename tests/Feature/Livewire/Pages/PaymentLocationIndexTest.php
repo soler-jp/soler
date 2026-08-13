@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Livewire\Pages;
 
+use App\Livewire\Forms\BusinessBankAccountForm;
 use App\Livewire\Forms\PrivateBankAccountForm;
 use App\Livewire\Forms\PrivateCashForm;
 use App\Livewire\Pages\PaymentLocationIndex;
@@ -62,11 +63,6 @@ class PaymentLocationIndexTest extends TestCase
 
         Livewire::actingAs($user)
             ->test(PaymentLocationIndex::class)
-            ->set('forms.business_bank.bank_accounts.0.label', '事業用メイン口座')
-            ->set('forms.business_bank.bank_accounts.0.opening_balance', 150000)
-            ->call('submit', 'business_bank')
-            ->assertHasNoErrors()
-            ->assertSee('事業用銀行口座 を登録しました。')
             ->set('forms.business_cash.cash_accounts.0.label', 'レジ現金')
             ->set('forms.business_cash.cash_accounts.0.opening_balance', 50000)
             ->call('submit', 'business_cash')
@@ -80,6 +76,16 @@ class PaymentLocationIndexTest extends TestCase
             ->set('forms.private_credit_card.credit_cards.0.network', 'mastercard')
             ->set('forms.private_credit_card.credit_cards.0.last_four', '4321')
             ->call('submit', 'private_credit_card')
+            ->assertHasNoErrors();
+
+        Livewire::actingAs($user)
+            ->test(BusinessBankAccountForm::class, [
+                'businessUnit' => $businessUnit,
+                'fiscalYear' => $fiscalYear,
+            ])
+            ->set('inputs.bank_accounts.0.label', '事業用メイン口座')
+            ->set('inputs.bank_accounts.0.opening_balance', 150000)
+            ->call('submit')
             ->assertHasNoErrors();
 
         Livewire::actingAs($user)
@@ -192,24 +198,26 @@ class PaymentLocationIndexTest extends TestCase
 
         Livewire::actingAs($user)
             ->test(PaymentLocationIndex::class)
-            ->set('forms.business_bank.bank_accounts.0.label', '')
-            ->set('forms.business_bank.bank_accounts.0.opening_balance', -1)
-            ->call('submit', 'business_bank')
-            ->assertHasErrors([
-                'forms.business_bank.bank_accounts.0.label',
-                'forms.business_bank.bank_accounts.0.opening_balance',
-            ])
             ->set('forms.private_credit_card.credit_cards.0.issuer_key', 'rakuten')
             ->set('forms.private_credit_card.credit_cards.0.network', 'visa')
             ->set('forms.private_credit_card.credit_cards.0.last_four', '12ab')
             ->call('submit', 'private_credit_card')
             ->assertHasErrors([
                 'forms.private_credit_card.credit_cards.0.last_four',
-            ])
-            ->assertHasErrors([
-                'forms.business_bank.bank_accounts.0.label',
-                'forms.business_bank.bank_accounts.0.opening_balance',
             ]);
+    }
+
+    #[Test]
+    public function business_bankセクションは専用livewireコンポーネントを描画する(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => 'business bank section test']);
+        $businessUnit->createFiscalYear(2026, $user);
+
+        $this->actingAs($user)
+            ->get(route('payment-locations.index'))
+            ->assertOk()
+            ->assertSeeLivewire(BusinessBankAccountForm::class);
     }
 
     #[Test]

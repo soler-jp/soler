@@ -105,7 +105,6 @@ class TodoCard extends Component
     protected function cardView(): string
     {
         return match ($this->todo->todo_type) {
-            Todo::TODO_TYPE_WIZARD_BANK_ACCOUNT => 'livewire.todo-cards.bank-account-form',
             Todo::TODO_TYPE_WIZARD_PRIVATE_CREDIT_CARD => 'livewire.todo-cards.private-credit-card-form',
             Todo::TODO_TYPE_WIZARD_BUSINESS_CREDIT_CARD => 'livewire.todo-cards.business-credit-card-form',
             Todo::TODO_TYPE_WIZARD_CASH_ON_HAND => 'livewire.todo-cards.cash-on-hand-form',
@@ -117,7 +116,6 @@ class TodoCard extends Component
     protected function icon(): string
     {
         return match ($this->todo->todo_type) {
-            Todo::TODO_TYPE_WIZARD_BANK_ACCOUNT => '銀行',
             Todo::TODO_TYPE_WIZARD_PRIVATE_CREDIT_CARD => 'カード',
             Todo::TODO_TYPE_WIZARD_BUSINESS_CREDIT_CARD => 'カード',
             Todo::TODO_TYPE_WIZARD_CASH_ON_HAND => '現金',

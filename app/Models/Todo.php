@@ -4,7 +4,6 @@ namespace App\Models;
 
 use App\Contracts\ResolvesBusinessUnit;
 use App\Contracts\TodoHandler;
-use App\TodoHandlers\BankAccountTodoHandler;
 use App\TodoHandlers\BusinessCreditCardTodoHandler;
 use App\TodoHandlers\CashOnHandTodoHandler;
 use App\TodoHandlers\CounterpartyTodoHandler;
@@ -93,7 +92,6 @@ class Todo extends Model implements ResolvesBusinessUnit
      * @var array<string, class-string<TodoHandler>>
      */
     public static array $handlers = [
-        self::TODO_TYPE_WIZARD_BANK_ACCOUNT => BankAccountTodoHandler::class,
         self::TODO_TYPE_WIZARD_PRIVATE_CREDIT_CARD => PrivateCreditCardTodoHandler::class,
         self::TODO_TYPE_WIZARD_BUSINESS_CREDIT_CARD => BusinessCreditCardTodoHandler::class,
         self::TODO_TYPE_WIZARD_CASH_ON_HAND => CashOnHandTodoHandler::class,
@@ -107,6 +105,7 @@ class Todo extends Model implements ResolvesBusinessUnit
      * @var array<int, string>
      */
     public static array $livewireManagedTodoTypes = [
+        self::TODO_TYPE_WIZARD_BANK_ACCOUNT,
         self::TODO_TYPE_WIZARD_PRIVATE_BANK_ACCOUNT,
         self::TODO_TYPE_WIZARD_PRIVATE_CASH,
     ];

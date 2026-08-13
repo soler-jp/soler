@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Livewire\Forms\BusinessBankAccountForm;
 use App\Livewire\Forms\PrivateBankAccountForm;
 use App\Livewire\Forms\PrivateCashForm;
 use App\Models\Todo;
@@ -15,7 +16,7 @@ class PortalControllerTodoTest extends TestCase
     use RefreshDatabase;
 
     #[Test]
-    public function pending_todoがdashboardに表示される(): void
+    public function business_bank_todoがdashboardで専用livewireコンポーネントとして表示される(): void
     {
         $user = User::factory()->create();
         $businessUnit = $user->createBusinessUnitWithDefaults(['name' => 'ToDo 表示事業体']);
@@ -34,7 +35,7 @@ class PortalControllerTodoTest extends TestCase
             ->assertOk()
             ->assertSee('先に進める準備')
             ->assertSee('事業用銀行口座の登録')
-            ->assertSeeLivewire('todo-card');
+            ->assertSeeLivewire(BusinessBankAccountForm::class);
     }
 
     #[Test]

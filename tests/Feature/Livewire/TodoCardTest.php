@@ -49,34 +49,6 @@ class TodoCardTest extends TestCase
     }
 
     #[Test]
-    public function executable_todoは汎用フォームを表示する(): void
-    {
-        $user = User::factory()->create();
-        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => 'フォーム表示事業体']);
-        $fiscalYear = $businessUnit->createFiscalYear(2026, $user);
-        $todo = Todo::factory()->create([
-            'business_unit_id' => $businessUnit->id,
-            'fiscal_year_id' => $fiscalYear->id,
-            'title' => '事業用銀行口座の登録',
-            'body' => "口座を**まとめて**登録します\n\n- 銀行名\n- 期首残高",
-            'todo_type' => Todo::TODO_TYPE_WIZARD_BANK_ACCOUNT,
-            'status' => Todo::STATUS_PENDING,
-        ]);
-
-        Livewire::actingAs($user)
-            ->test(TodoCard::class, ['todo' => $todo])
-            ->assertSee('事業用銀行口座の登録')
-            ->assertSeeHtml('<strong>まとめて</strong>')
-            ->assertSeeHtml('<li>銀行名</li>')
-            ->assertSee('2026/1/1 時点での残高を入力してください。あとで修正することもできます。1つの銀行で複数の口座がある場合は 〇〇銀行(1234) などと区別できるようにしてください。')
-            ->assertSee('銀行名')
-            ->assertSee('残高')
-            ->assertSee('口座を追加')
-            ->assertSee('登録しない')
-            ->assertSee('あとから追加する場合は、サイドメニューの［入出金の場所］から追加できます。');
-    }
-
-    #[Test]
     public function cash_on_hand_todoは銀行口座カードと揃えた専用フォームを表示する(): void
     {
         $user = User::factory()->create();
@@ -303,31 +275,6 @@ class TodoCardTest extends TestCase
             ->set('inputs.custom_liability_accounts.0.amount', 15000)
             ->call('submit')
             ->assertRedirect(route('dashboard'));
-    }
-
-    #[Test]
-    public function bank_account_todoは登録せずに完了できる(): void
-    {
-        $user = User::factory()->create();
-        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '銀行口座スキップ事業体']);
-        $fiscalYear = $businessUnit->createFiscalYear(2026, $user);
-        $todo = Todo::factory()->create([
-            'business_unit_id' => $businessUnit->id,
-            'fiscal_year_id' => $fiscalYear->id,
-            'title' => '銀行口座を登録する',
-            'todo_type' => Todo::TODO_TYPE_WIZARD_BANK_ACCOUNT,
-            'status' => Todo::STATUS_PENDING,
-        ]);
-
-        Livewire::actingAs($user)
-            ->test(TodoCard::class, ['todo' => $todo])
-            ->call('complete')
-            ->assertRedirect(route('dashboard'));
-
-        $todo->refresh();
-
-        $this->assertSame(Todo::STATUS_COMPLETED, $todo->status);
-        $this->assertNotNull($todo->completed_at);
     }
 
     #[Test]

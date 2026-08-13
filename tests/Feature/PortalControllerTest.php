@@ -2,8 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\Todo;
 use App\Models\User;
+use App\Services\BankAccountCreator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -55,6 +58,51 @@ class PortalControllerTest extends TestCase
         $this->actingAs($user)
             ->get(route('payment-locations.index'))
             ->assertRedirect(route('initialize'));
+    }
+
+    #[Test]
+    public function staleな選択中事業体membershipを失うとダッシュボードはinitializeへリダイレクトされ情報を表示しない(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'stale dashboard unit']);
+        $fiscalYear = $unit->createFiscalYear(2026, $user);
+
+        Todo::factory()->create([
+            'business_unit_id' => $unit->id,
+            'fiscal_year_id' => $fiscalYear->id,
+            'title' => '漏れてはいけない事業用銀行口座の登録',
+            'todo_type' => Todo::TODO_TYPE_WIZARD_BANK_ACCOUNT,
+            'status' => Todo::STATUS_PENDING,
+        ]);
+
+        DB::table('business_unit_memberships')
+            ->where('business_unit_id', $unit->id)
+            ->where('user_id', $user->id)
+            ->delete();
+
+        $response = $this->actingAs($user)->get(route('dashboard'));
+
+        $response->assertRedirect(route('initialize'));
+        $response->assertDontSee('漏れてはいけない事業用銀行口座の登録');
+    }
+
+    #[Test]
+    public function staleな選択中事業体membershipを失うと入出金の場所はinitializeへリダイレクトされ情報を表示しない(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'stale payment location unit']);
+        $unit->createFiscalYear(2026, $user);
+        app(BankAccountCreator::class)->create($unit, '漏れてはいけない事業口座', null, null, $user);
+
+        DB::table('business_unit_memberships')
+            ->where('business_unit_id', $unit->id)
+            ->where('user_id', $user->id)
+            ->delete();
+
+        $response = $this->actingAs($user)->get(route('payment-locations.index'));
+
+        $response->assertRedirect(route('initialize'));
+        $response->assertDontSee('漏れてはいけない事業口座');
     }
 
     #[Test]
