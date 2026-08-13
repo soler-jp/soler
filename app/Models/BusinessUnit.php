@@ -68,8 +68,8 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
 
     private const PAYMENT_ACCOUNT_PRESET_CONFIG = [
         self::PAYMENT_ACCOUNT_PRESET_PAYMENT => [
-            'names' => ['現金', '普通預金', 'その他の預金', '事業主借', '買掛金'],
-            'order_sql' => "CASE name WHEN '現金' THEN 0 WHEN '普通預金' THEN 1 WHEN 'その他の預金' THEN 2 WHEN '事業主借' THEN 3 WHEN '買掛金' THEN 4 ELSE 99 END",
+            'names' => ['その他の預金', '現金', '事業主借', '買掛金'],
+            'order_sql' => "CASE name WHEN 'その他の預金' THEN 0 WHEN '現金' THEN 1 WHEN '事業主借' THEN 2 WHEN '買掛金' THEN 3 ELSE 99 END",
         ],
     ];
 
@@ -609,6 +609,7 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
         '事業主借',
         '事業主貸',
         '売掛金',
+        '買掛金',
         '荷造運賃',
         '旅費交通費',
         '接待交際費',
@@ -622,6 +623,17 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
         '研修費',
         '諸会費',
         '繰延資産償却',
+    ];
+
+    /**
+     * 既定シードのうち、同一 Account 内で常に最下段に表示する SubAccount 名の一覧。
+     * ui_label を「その他」に置換しているものなど、ユーザー追加分より下に沈めたい。
+     *
+     * @var array<int, string>
+     */
+    public static array $deprioritizedDefaultSubAccounts = [
+        '事業主借',
+        '事業主貸',
     ];
 
     /**
@@ -754,6 +766,10 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
 
     public static function resolveDefaultSubAccountSortOrder(string $subAccountName): int
     {
+        if (in_array($subAccountName, self::$deprioritizedDefaultSubAccounts, true)) {
+            return SubAccount::SORT_ORDER_LAST;
+        }
+
         $index = array_search($subAccountName, self::$prioritizedDefaultSubAccounts, true);
 
         return $index === false
@@ -854,7 +870,9 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
         }
 
         $accounts = $this->accounts()
-            ->with(['subAccounts' => fn ($query) => $query->where('visibility', '!=', SubAccount::VISIBILITY_HIDDEN)])
+            ->with(['subAccounts' => fn ($query) => $query
+                ->where('visibility', SubAccount::VISIBILITY_STANDARD)
+                ->whereNull('system_purpose')])
             ->whereIn('name', $config['names'])
             ->orderByRaw($config['order_sql'])
             ->get();

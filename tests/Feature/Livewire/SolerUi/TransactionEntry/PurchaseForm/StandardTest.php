@@ -358,7 +358,7 @@ class StandardTest extends TestCase
             ->values()
             ->all();
 
-        $this->assertSame(['現金', 'その他の預金', '事業主借', '買掛金'], $creditAccountNames);
+        $this->assertSame(['その他の預金', '現金', '事業主借', '買掛金'], $creditAccountNames);
     }
 
     #[Test]

@@ -218,7 +218,43 @@ class StandardTest extends TestCase
             ->values()
             ->all();
 
-        $this->assertSame(['現金', 'その他の預金', '事業主借', '買掛金'], $creditAccountNames);
+        $this->assertSame(['その他の預金', '現金', '事業主借', '買掛金'], $creditAccountNames);
+    }
+
+    #[Test]
+    public function 既定の非表示現金サブアカウントは支払方法に含まれない()
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user);
+
+        $hiddenCashSub = $unit->getSubAccountByName('現金', '現金');
+
+        $creditSubAccountIds = Livewire::actingAs($user)
+            ->test(Standard::class)
+            ->instance()
+            ->creditAccounts
+            ->flatMap(fn ($account) => $account->subAccounts->pluck('id'))
+            ->all();
+
+        $this->assertNotContains($hiddenCashSub?->id, $creditSubAccountIds);
+    }
+
+    #[Test]
+    public function 買掛金の既定サブアカウントは支払方法に含まれる()
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user);
+
+        $accountsPayableSub = $unit->getSubAccountByName('買掛金', '買掛金');
+
+        $creditSubAccountIds = Livewire::actingAs($user)
+            ->test(Standard::class)
+            ->instance()
+            ->creditAccounts
+            ->flatMap(fn ($account) => $account->subAccounts->pluck('id'))
+            ->all();
+
+        $this->assertContains($accountsPayableSub->id, $creditSubAccountIds);
     }
 
     #[Test]

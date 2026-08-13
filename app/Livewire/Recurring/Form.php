@@ -27,7 +27,7 @@ class Form extends Component
 
     public Collection $expenseAccounts; // type = 'expense'
 
-    public Collection $creditAccounts; // name in ['現金', '普通預金', '事業主借']
+    public Collection $creditAccounts; // name in ['その他の預金', '現金', '事業主借', '買掛金']
 
     public function mount()
     {

@@ -436,14 +436,12 @@ class BusinessUnitTest extends TestCase
             'name' => '支払元プリセット確認',
         ]);
 
-        $unit->addCustomAccount(Account::TYPE_ASSET, '普通預金', '普通預金', $user);
-
         $paymentNames = $unit->paymentAccounts(BusinessUnit::PAYMENT_ACCOUNT_PRESET_PAYMENT)
             ->pluck('name')
             ->values()
             ->all();
 
-        $this->assertSame(['現金', '普通預金', 'その他の預金', '事業主借', '買掛金'], $paymentNames);
+        $this->assertSame(['その他の預金', '現金', '事業主借', '買掛金'], $paymentNames);
     }
 
     #[Test]
@@ -941,7 +939,7 @@ class BusinessUnitTest extends TestCase
         $subAccounts = $drawAccount->subAccounts;
 
         $this->assertCount(2, $subAccounts);
-        $this->assertEquals('事業主貸', $subAccounts->first()->name);
+        $this->assertTrue($subAccounts->contains(fn ($subAccount): bool => $subAccount->name === '事業主貸'));
         $this->assertTrue($subAccounts->contains(fn ($subAccount): bool => $subAccount->name === '源泉徴収'));
     }
 
