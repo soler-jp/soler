@@ -141,7 +141,7 @@ class TodoServiceTest extends TestCase
     }
 
     #[Test]
-    public function 個人用クレジットカードhandler付きtodoを登録できる(): void
+    public function 個人用クレジットカードlivewire管理todoを登録できる(): void
     {
         [$user, $businessUnit, $fiscalYear] = $this->createBusinessUnitWithFiscalYear();
 
@@ -155,6 +155,7 @@ class TodoServiceTest extends TestCase
 
         $this->assertSame(Todo::TODO_TYPE_WIZARD_PRIVATE_CREDIT_CARD, $todo->todo_type);
         $this->assertTrue($todo->isExecutable());
+        $this->assertNull($todo->handler());
     }
 
     #[Test]

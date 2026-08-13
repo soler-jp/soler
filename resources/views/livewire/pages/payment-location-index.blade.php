@@ -52,6 +52,11 @@
                                     :fiscal-year="$selectedFiscalYear"
                                     :key="'payment-location-private-cash'"
                                 />
+                            @elseif ($section['form_kind'] === 'livewire_private_credit_card')
+                                <livewire:forms.private-credit-card-form
+                                    :business-unit="$selectedBusinessUnit"
+                                    :key="'payment-location-private-credit-card'"
+                                />
                             @else
                                 @if (isset($section['description']))
                                     <p class="text-sm leading-6 text-content-muted">{!! $section['description'] !!}</p>

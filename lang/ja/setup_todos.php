@@ -88,6 +88,7 @@ return [
         'body' => '主に私用の支払いに使っているけど、事業の支払いも行なっているクレジットカードがあれば登録してください。',
         'form' => [
             'description' => '私用中心のカードでも、事業の支払いに使うことがあるなら登録しておくと、どのカードで立て替えたかを選びやすくなります。',
+            'item_label' => 'クレジットカード',
             'issuer_label' => 'カード会社',
             'issuer_other_label' => 'その他のカード会社名',
             'issuer_other_placeholder' => 'カード会社名を入力',
@@ -99,6 +100,16 @@ return [
             'skip_button' => '登録しない',
             'submit_button' => 'クレジットカードを登録する',
             'footer' => '後で追加する場合は、サイドメニューの［入出金の管理場所］から追加できます。',
+        ],
+        'validation' => [
+            'credit_cards_required' => 'クレジットカードを1件以上入力してください。',
+            'invalid_format' => 'クレジットカードの入力形式が不正です。',
+            'issuer_required' => 'カード会社を選択してください。',
+            'issuer_other_required' => 'カード会社名を入力してください。',
+            'network_required' => '国際ブランドを選択してください。',
+            'last_four_digits' => 'カード番号の下4桁は4桁の数字で入力してください。',
+            'duplicate_name' => '同じ管理名のカードがあります。下4桁を入力して区別してください。',
+            'duplicate_name_existing' => '同じ管理名のカードがすでに登録されています。',
         ],
     ],
     'cash_on_hand' => [

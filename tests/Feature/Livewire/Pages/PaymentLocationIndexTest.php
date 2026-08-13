@@ -6,6 +6,7 @@ use App\Livewire\Forms\BusinessBankAccountForm;
 use App\Livewire\Forms\CashOnHandForm;
 use App\Livewire\Forms\PrivateBankAccountForm;
 use App\Livewire\Forms\PrivateCashForm;
+use App\Livewire\Forms\PrivateCreditCardForm;
 use App\Livewire\Pages\PaymentLocationIndex;
 use App\Models\BankAccount;
 use App\Models\CreditCard;
@@ -33,7 +34,8 @@ class PaymentLocationIndexTest extends TestCase
             ->get(route('payment-locations.index'))
             ->assertOk()
             ->assertSee('入出金の場所')
-            ->assertSeeLivewire(PaymentLocationIndex::class);
+            ->assertSeeLivewire(PaymentLocationIndex::class)
+            ->assertSeeLivewire(PrivateCreditCardForm::class);
     }
 
     #[Test]
@@ -72,20 +74,22 @@ class PaymentLocationIndexTest extends TestCase
             ->call('submit')
             ->assertHasNoErrors();
 
-        $component = Livewire::actingAs($user)->test(PaymentLocationIndex::class);
-
-        $component
+        Livewire::actingAs($user)
+            ->test(PaymentLocationIndex::class)
             ->set('forms.business_credit_card.credit_cards.0.issuer_key', 'orico')
             ->set('forms.business_credit_card.credit_cards.0.network', 'visa')
             ->set('forms.business_credit_card.credit_cards.0.last_four', '8765')
             ->call('submit', 'business_credit_card')
             ->assertHasNoErrors();
 
-        $component
-            ->set('forms.private_credit_card.credit_cards.0.issuer_key', 'rakuten')
-            ->set('forms.private_credit_card.credit_cards.0.network', 'mastercard')
-            ->set('forms.private_credit_card.credit_cards.0.last_four', '4321')
-            ->call('submit', 'private_credit_card')
+        Livewire::actingAs($user)
+            ->test(PrivateCreditCardForm::class, [
+                'businessUnit' => $businessUnit,
+            ])
+            ->set('inputs.credit_cards.0.issuer_key', 'rakuten')
+            ->set('inputs.credit_cards.0.network', 'mastercard')
+            ->set('inputs.credit_cards.0.last_four', '4321')
+            ->call('submit')
             ->assertHasNoErrors();
 
         Livewire::actingAs($user)
@@ -200,24 +204,6 @@ class PaymentLocationIndexTest extends TestCase
     }
 
     #[Test]
-    public function バリデーションエラーがセクション配下に正しくマッピングされる(): void
-    {
-        $user = User::factory()->create();
-        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => 'バリデーションテスト']);
-        $businessUnit->createFiscalYear(2026, $user);
-
-        Livewire::actingAs($user)
-            ->test(PaymentLocationIndex::class)
-            ->set('forms.private_credit_card.credit_cards.0.issuer_key', 'rakuten')
-            ->set('forms.private_credit_card.credit_cards.0.network', 'visa')
-            ->set('forms.private_credit_card.credit_cards.0.last_four', '12ab')
-            ->call('submit', 'private_credit_card')
-            ->assertHasErrors([
-                'forms.private_credit_card.credit_cards.0.last_four',
-            ]);
-    }
-
-    #[Test]
     public function business_bankセクションは専用livewireコンポーネントを描画する(): void
     {
         $user = User::factory()->create();
@@ -254,6 +240,19 @@ class PaymentLocationIndexTest extends TestCase
             ->get(route('payment-locations.index'))
             ->assertOk()
             ->assertSeeLivewire(PrivateCashForm::class);
+    }
+
+    #[Test]
+    public function private_credit_cardセクションは専用livewireコンポーネントを描画する(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => 'private credit card section test']);
+        $businessUnit->createFiscalYear(2026, $user);
+
+        $this->actingAs($user)
+            ->get(route('payment-locations.index'))
+            ->assertOk()
+            ->assertSeeLivewire(PrivateCreditCardForm::class);
     }
 
     #[Test]

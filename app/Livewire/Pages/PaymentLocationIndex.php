@@ -9,7 +9,6 @@ use App\Models\FiscalYear;
 use App\Models\Todo;
 use App\Models\User;
 use App\TodoHandlers\BusinessCreditCardTodoHandler;
-use App\TodoHandlers\PrivateCreditCardTodoHandler;
 use DomainException;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\View\View;
@@ -37,7 +36,6 @@ class PaymentLocationIndex extends Component
      */
     private const SECTION_TODO_TYPES = [
         'business_credit_card' => Todo::TODO_TYPE_WIZARD_BUSINESS_CREDIT_CARD,
-        'private_credit_card' => Todo::TODO_TYPE_WIZARD_PRIVATE_CREDIT_CARD,
     ];
 
     public function mount(): void
@@ -157,12 +155,7 @@ class PaymentLocationIndex extends Component
             [
                 'key' => 'private_credit_card',
                 'title' => __('payment_locations.sections.private_credit_card.title'),
-                'description' => __('setup_todos.private_credit_card.form.description'),
-                'translation_prefix' => 'setup_todos.private_credit_card.form',
-                'input_key' => 'credit_cards',
-                'form_kind' => 'credit_card',
-                'schema' => $this->schemaForSection('private_credit_card'),
-                'registered_names' => $this->registeredPrivateCreditCardNames()->all(),
+                'form_kind' => 'livewire_private_credit_card',
             ],
         ];
     }
@@ -182,7 +175,7 @@ class PaymentLocationIndex extends Component
         $this->authorizeBusinessUnitAccess($businessUnit, $user, 'この事業体の設定を更新する権限がありません。');
 
         match ($section) {
-            'business_credit_card', 'private_credit_card' => $this->registerCreditCards($businessUnit, $validatedInputs, $user),
+            'business_credit_card' => $this->registerCreditCards($businessUnit, $validatedInputs, $user),
             default => throw new DomainException('未対応の登録種別です。'),
         };
     }
@@ -209,7 +202,6 @@ class PaymentLocationIndex extends Component
     {
         return match ($section) {
             'business_credit_card' => app(BusinessCreditCardTodoHandler::class),
-            'private_credit_card' => app(PrivateCreditCardTodoHandler::class),
             default => throw new DomainException('未対応の登録種別です。'),
         };
     }
@@ -321,26 +313,6 @@ class PaymentLocationIndex extends Component
 
         return $businessUnit->creditCards()
             ->where('ownership_type', CreditCard::OWNERSHIP_TYPE_BUSINESS)
-            ->where('is_active', true)
-            ->orderBy('name')
-            ->get()
-            ->map(fn (CreditCard $creditCard): string => $creditCard->name)
-            ->values();
-    }
-
-    /**
-     * @return Collection<int, string>
-     */
-    private function registeredPrivateCreditCardNames(): Collection
-    {
-        $businessUnit = $this->selectedBusinessUnit();
-
-        if (! $businessUnit instanceof BusinessUnit) {
-            return collect();
-        }
-
-        return $businessUnit->creditCards()
-            ->where('ownership_type', CreditCard::OWNERSHIP_TYPE_PERSONAL)
             ->where('is_active', true)
             ->orderBy('name')
             ->get()
