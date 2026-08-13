@@ -63,6 +63,8 @@ return [
             'registration_failed' => '売上の登録に失敗しました',
             'update_failed' => '売上の更新に失敗しました',
             'invalid_date' => '日付が正しくありません。MMDD形式で入力してください。',
+            'withholding_amount_required' => '源泉徴収額を入力してください。',
+            'withholding_amount_too_large' => '源泉徴収額は売上金額より小さい必要があります。',
         ],
         'edit' => [
             'title' => '売上を編集',

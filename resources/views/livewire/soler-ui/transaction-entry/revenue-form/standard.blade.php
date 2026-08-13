@@ -8,26 +8,6 @@
             @if (! $confirming)
                 @include('livewire.soler-ui.transaction-entry.revenue-form.partials.form-body')
 
-                {{-- 源泉徴収 --}}
-                <div class="space-y-2" x-data>
-                    <label class="inline-flex items-center gap-2 text-sm font-semibold text-content">
-                        <input type="checkbox" wire:model.live="withholding"
-                            class="rounded border-line text-action-primary focus:ring-focus">
-                        {{ __('transactions.revenue_form.fields.withholding') }}
-                    </label>
-
-                    <div x-show="$wire.withholding" x-cloak>
-                        <x-ui.field
-                            class="w-40"
-                            :label="__('transactions.revenue_form.fields.withholding_amount')"
-                            :error="$errors->first('withholding_amount')">
-                            <input type="text" wire:model.defer="withholding_amount" inputmode="numeric" pattern="\d*"
-                                autocomplete="off"
-                                class="block w-full px-3 py-2 text-base text-right tabular-nums bg-surface text-content border border-line rounded-control focus:outline-none focus:ring-2 focus:ring-focus">
-                        </x-ui.field>
-                    </div>
-                </div>
-
                 <div class="flex justify-end pt-1">
                     <x-ui.button variant="confirm" type="button" wire:click="submit"
                         :disabled="$this->amountInputInvalid()" class="block shrink-0 min-w-[11rem]">

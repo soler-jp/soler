@@ -35,6 +35,12 @@ class Edit extends Component
 
     public ?int $receipt_sub_account_id = null;
 
+    public ?int $withheld_tax_sub_account_id = null;
+
+    public bool $withholding = false;
+
+    public ?int $withholding_amount = null;
+
     public int $fiscalYearYear = 0;
 
     public bool $isTaxable = false;
@@ -64,17 +70,31 @@ class Edit extends Component
         $transaction = Transaction::with(['journalEntries.subAccount.account', 'counterparty'])
             ->findOrFail($transactionId);
 
-        $debitEntry = $transaction->journalEntries
-            ->firstWhere('type', JournalEntry::TYPE_DEBIT);
         $creditEntry = $transaction->journalEntries
             ->firstWhere('type', JournalEntry::TYPE_CREDIT);
+        $debitEntries = $transaction->journalEntries
+            ->where('type', JournalEntry::TYPE_DEBIT)
+            ->values();
+
+        $withheldEntry = $this->withheld_tax_sub_account_id !== null
+            ? $debitEntries->firstWhere('sub_account_id', $this->withheld_tax_sub_account_id)
+            : null;
+
+        $receiptEntry = $withheldEntry !== null
+            ? $debitEntries->first(fn ($entry) => $entry->id !== $withheldEntry->id)
+            : $debitEntries->first();
 
         $this->date_input = optional($transaction->date)->format('md') ?? now()->format('md');
         $this->note = (string) ($transaction->description ?? '');
         $this->counterparty_name = (string) ($transaction->counterparty?->name ?? '');
 
-        if ($debitEntry !== null) {
-            $this->receipt_sub_account_id = $debitEntry->sub_account_id;
+        if ($receiptEntry !== null) {
+            $this->receipt_sub_account_id = $receiptEntry->sub_account_id;
+        }
+
+        if ($withheldEntry !== null) {
+            $this->withholding = true;
+            $this->withholding_amount = (int) $withheldEntry->gross_amount;
         }
 
         if ($creditEntry !== null) {
@@ -123,6 +143,8 @@ class Edit extends Component
             'receipt_sub_account_id' => ['required', $unit->subAccountExistsRule()],
             'note' => ['nullable', 'string', 'max:255'],
             'counterparty_name' => ['nullable', 'string', 'max:255'],
+            'withholding' => ['boolean'],
+            'withholding_amount' => ['nullable', 'integer', 'min:1'],
         ]);
 
         [$month, $day] = $this->parseDateInput($this->date_input);
@@ -131,6 +153,20 @@ class Edit extends Component
             $this->addError('date_input', __('transactions.revenue_form.errors.invalid_date'));
 
             return;
+        }
+
+        if ($this->withholding) {
+            if ((int) $this->withholding_amount <= 0) {
+                $this->addError('withholding_amount', __('transactions.revenue_form.errors.withholding_amount_required'));
+
+                return;
+            }
+
+            if ((int) $this->withholding_amount >= (int) $this->amount) {
+                $this->addError('withholding_amount', __('transactions.revenue_form.errors.withholding_amount_too_large'));
+
+                return;
+            }
         }
 
         $date = sprintf('%04d-%02d-%02d', $this->fiscalYearYear, $month, $day);
@@ -142,20 +178,52 @@ class Edit extends Component
         $creditTaxType = $this->mapCreditTaxType($fiscalYear, $this->tax_option);
         $description = $this->resolveDescription();
 
+        $journalEntries = [
+            [
+                'sub_account_id' => (int) $this->revenue_sub_account_id,
+                'type' => JournalEntry::TYPE_CREDIT,
+                'gross_amount' => (int) $this->amount,
+                'tax_type' => $creditTaxType,
+            ],
+        ];
+
+        if ($this->withholding) {
+            $withheldTaxAmount = (int) $this->withholding_amount;
+
+            $journalEntries[] = [
+                'sub_account_id' => (int) $this->receipt_sub_account_id,
+                'type' => JournalEntry::TYPE_DEBIT,
+                'gross_amount' => (int) $this->amount - $withheldTaxAmount,
+                'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            ];
+            $journalEntries[] = [
+                'sub_account_id' => (int) $this->withheld_tax_sub_account_id,
+                'type' => JournalEntry::TYPE_DEBIT,
+                'gross_amount' => $withheldTaxAmount,
+                'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            ];
+        } else {
+            $journalEntries[] = [
+                'sub_account_id' => (int) $this->receipt_sub_account_id,
+                'type' => JournalEntry::TYPE_DEBIT,
+                'gross_amount' => (int) $this->amount,
+                'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            ];
+        }
+
         $transaction = Transaction::findOrFail($this->transactionId);
 
         try {
-            app(TransactionRevisor::class)->reviseSinglePair(
+            app(TransactionRevisor::class)->revise(
                 $transaction,
                 $user,
                 [
-                    'revision_reason' => __('transactions.revenue_form.messages.revision_reason'),
-                    'date' => $date,
-                    'description' => $description,
-                    'debit_sub_account_id' => (int) $this->receipt_sub_account_id,
-                    'credit_sub_account_id' => (int) $this->revenue_sub_account_id,
-                    'tax_type' => $creditTaxType,
-                    'gross_amount' => (int) $this->amount,
+                    'transaction' => [
+                        'revision_reason' => __('transactions.revenue_form.messages.revision_reason'),
+                        'date' => $date,
+                        'description' => $description,
+                    ],
+                    'journal_entries' => $journalEntries,
                 ],
             );
         } catch (ValidationException $e) {
@@ -188,6 +256,7 @@ class Edit extends Component
         $this->fiscalYearYear = (int) $fiscalYear->year;
         $this->isTaxable = (bool) $fiscalYear->is_taxable;
 
+        $this->withheld_tax_sub_account_id = $unit->getSubAccountByName('事業主貸', '源泉徴収')->id;
         $receiptGroups = $unit->transactionEntryReceiptSubAccountGroups();
         $this->receiptStandardSubAccounts = $receiptGroups['standard']->all();
         $this->receiptOwnerDrawSubAccounts = $receiptGroups['owner_draw']->all();
