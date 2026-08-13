@@ -3,6 +3,7 @@
 namespace Tests\Feature\Livewire\Pages;
 
 use App\Livewire\Forms\PrivateBankAccountForm;
+use App\Livewire\Forms\PrivateCashForm;
 use App\Livewire\Pages\PaymentLocationIndex;
 use App\Models\BankAccount;
 use App\Models\CreditCard;
@@ -70,9 +71,6 @@ class PaymentLocationIndexTest extends TestCase
             ->set('forms.business_cash.cash_accounts.0.opening_balance', 50000)
             ->call('submit', 'business_cash')
             ->assertHasNoErrors()
-            ->set('forms.private_cash.cash_accounts.0.label', '普段の財布')
-            ->call('submit', 'private_cash')
-            ->assertHasNoErrors()
             ->set('forms.business_credit_card.credit_cards.0.issuer_key', 'orico')
             ->set('forms.business_credit_card.credit_cards.0.network', 'visa')
             ->set('forms.business_credit_card.credit_cards.0.last_four', '8765')
@@ -90,6 +88,15 @@ class PaymentLocationIndexTest extends TestCase
                 'fiscalYear' => $fiscalYear,
             ])
             ->set('inputs.bank_accounts.0.label', '家計口座(1234)')
+            ->call('submit')
+            ->assertHasNoErrors();
+
+        Livewire::actingAs($user)
+            ->test(PrivateCashForm::class, [
+                'businessUnit' => $businessUnit,
+                'fiscalYear' => $fiscalYear,
+            ])
+            ->set('inputs.cash_accounts.0.label', '普段の財布')
             ->call('submit')
             ->assertHasNoErrors();
 
@@ -203,6 +210,19 @@ class PaymentLocationIndexTest extends TestCase
                 'forms.business_bank.bank_accounts.0.label',
                 'forms.business_bank.bank_accounts.0.opening_balance',
             ]);
+    }
+
+    #[Test]
+    public function private_cashセクションは専用livewireコンポーネントを描画する(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => 'private cash section test']);
+        $businessUnit->createFiscalYear(2026, $user);
+
+        $this->actingAs($user)
+            ->get(route('payment-locations.index'))
+            ->assertOk()
+            ->assertSeeLivewire(PrivateCashForm::class);
     }
 
     #[Test]

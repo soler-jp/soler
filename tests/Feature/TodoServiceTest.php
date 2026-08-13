@@ -615,7 +615,7 @@ class TodoServiceTest extends TestCase
     }
 
     #[Test]
-    public function schema_forはプライベート現金todoの入力スキーマを返す(): void
+    public function schema_forはlivewire管理のprivate_cash_todoではnullを返す(): void
     {
         [$user, $businessUnit] = $this->createBusinessUnitWithFiscalYear();
         $todo = Todo::factory()->create([
@@ -625,20 +625,7 @@ class TodoServiceTest extends TestCase
 
         $schema = (new TodoService)->schemaFor($todo, $user);
 
-        $this->assertSame([
-            'cash_accounts' => [
-                'rules' => ['required', 'array', 'min:1'],
-                'label' => 'プライベート現金',
-                'type' => 'array',
-                'item_schema' => [
-                    'label' => [
-                        'rules' => ['required', 'string', 'max:255'],
-                        'label' => '現金の名前',
-                        'type' => 'text',
-                    ],
-                ],
-            ],
-        ], $schema);
+        $this->assertNull($schema);
     }
 
     #[Test]
@@ -778,7 +765,7 @@ class TodoServiceTest extends TestCase
     }
 
     #[Test]
-    public function executeはhandlerを通してプライベート現金を登録しtodoを完了する(): void
+    public function executeはhandler未登録のlivewire管理private_cash_todoで拒否する(): void
     {
         [$user, $businessUnit, $fiscalYear] = $this->createBusinessUnitWithFiscalYear();
         $todo = Todo::factory()->create([
@@ -787,31 +774,15 @@ class TodoServiceTest extends TestCase
             'todo_type' => Todo::TODO_TYPE_WIZARD_PRIVATE_CASH,
             'status' => Todo::STATUS_PENDING,
         ]);
-        $ownerLoanAccount = $businessUnit->getAccountByName('事業主借');
 
-        Carbon::setTestNow('2026-08-01 12:40:00');
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('この Todo は実行可能な Handler を持ちません: todo_type=wizard_private_cash');
 
-        try {
-            $refreshedTodo = (new TodoService)->execute($todo, [
-                'cash_accounts' => [
-                    ['label' => '普段の財布'],
-                    ['label' => '自宅保管の現金'],
-                ],
-            ], $user);
-        } finally {
-            Carbon::setTestNow();
-        }
-
-        $this->assertSame(Todo::STATUS_COMPLETED, $refreshedTodo->status);
-        $this->assertSame('2026-08-01 12:40:00', $refreshedTodo->completed_at?->format('Y-m-d H:i:s'));
-        $this->assertDatabaseHas('sub_accounts', [
-            'account_id' => $ownerLoanAccount?->id,
-            'name' => '普段の財布',
-        ]);
-        $this->assertDatabaseHas('sub_accounts', [
-            'account_id' => $ownerLoanAccount?->id,
-            'name' => '自宅保管の現金',
-        ]);
+        (new TodoService)->execute($todo, [
+            'cash_accounts' => [
+                ['label' => '普段の財布'],
+            ],
+        ], $user);
     }
 
     #[Test]

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Livewire\Forms\PrivateBankAccountForm;
+use App\Livewire\Forms\PrivateCashForm;
 use App\Models\Todo;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -56,5 +57,27 @@ class PortalControllerTodoTest extends TestCase
             ->assertOk()
             ->assertSee('プライベート中心の口座の登録')
             ->assertSeeLivewire(PrivateBankAccountForm::class);
+    }
+
+    #[Test]
+    public function private_cash_todoがdashboardで専用livewireコンポーネントとして表示される(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => 'プライベート現金ToDo表示事業体']);
+        $fiscalYear = $businessUnit->createFiscalYear(2026, $user);
+
+        Todo::factory()->create([
+            'business_unit_id' => $businessUnit->id,
+            'fiscal_year_id' => $fiscalYear->id,
+            'title' => 'プライベート現金の登録',
+            'todo_type' => Todo::TODO_TYPE_WIZARD_PRIVATE_CASH,
+            'status' => Todo::STATUS_PENDING,
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('プライベート現金の登録')
+            ->assertSeeLivewire(PrivateCashForm::class);
     }
 }

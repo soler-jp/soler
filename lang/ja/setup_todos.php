@@ -49,6 +49,12 @@ return [
             'submit_button' => 'プライベート現金の管理場所を登録する',
             'footer' => '後で追加する場合は、サイドメニューの[入出金の管理場所]から追加できます。',
         ],
+        'validation' => [
+            'cash_accounts_required' => 'プライベート現金を1件以上入力してください。',
+            'label_required' => '現金の名前を入力してください。',
+            'label_max' => '現金の名前は255文字以内で入力してください。',
+            'invalid_format' => 'プライベート現金の入力形式が不正です。',
+        ],
     ],
     'business_credit_card' => [
         'title' => '事業で使うクレジットカードの登録',

@@ -34,6 +34,12 @@
                                     :fiscal-year="$selectedFiscalYear"
                                     :key="'payment-location-private-bank'"
                                 />
+                            @elseif ($section['form_kind'] === 'livewire_private_cash')
+                                <livewire:forms.private-cash-form
+                                    :business-unit="$selectedBusinessUnit"
+                                    :fiscal-year="$selectedFiscalYear"
+                                    :key="'payment-location-private-cash'"
+                                />
                             @else
                                 <p class="text-sm leading-6 text-content-muted">{!! $section['description'] !!}</p>
 
@@ -67,38 +73,6 @@
                                                             placeholder="0"
                                                         />
                                                         <x-input-error :messages="$errors->get('forms.'.$section['key'].'.'.$section['input_key'].'.'.$index.'.opening_balance')" class="mt-2" />
-                                                    </div>
-
-                                                    <div class="md:pt-7">
-                                                        <x-ui.button-delete
-                                                            type="button"
-                                                            wire:click="removeItem('{{ $section['key'] }}', '{{ $section['input_key'] }}', {{ $index }})"
-                                                            class="w-full md:w-auto"
-                                                        >
-                                                            {{ __('payment_locations.remove_item') }}
-                                                        </x-ui.button-delete>
-                                                    </div>
-                                                </div>
-                                            </section>
-                                        @endforeach
-                                        @break
-
-                                    @case('label_only')
-                                        @foreach ((data_get($forms, $section['key'].'.'.$section['input_key']) ?? []) as $index => $item)
-                                            <section
-                                                wire:key="{{ $section['key'] }}-item-{{ $index }}"
-                                                class="rounded-card border border-line bg-surface-muted p-4"
-                                            >
-                                                <div class="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
-                                                    <div>
-                                                        <label class="mb-1 block text-sm font-semibold text-content">
-                                                            {{ __($section['translation_prefix'].'.name_label') }}
-                                                        </label>
-                                                        <x-ui.input
-                                                            wire:model="forms.{{ $section['key'] }}.{{ $section['input_key'] }}.{{ $index }}.label"
-                                                            :placeholder="__($section['translation_prefix'].'.placeholder')"
-                                                        />
-                                                        <x-input-error :messages="$errors->get('forms.'.$section['key'].'.'.$section['input_key'].'.'.$index.'.label')" class="mt-2" />
                                                     </div>
 
                                                     <div class="md:pt-7">

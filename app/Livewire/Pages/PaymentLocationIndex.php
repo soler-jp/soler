@@ -13,11 +13,9 @@ use App\Models\User;
 use App\Services\BankAccountCreator;
 use App\Services\CashOnHandRegistrationService;
 use App\Services\OpeningBalanceUpdater;
-use App\Services\PrivateCashRegistrationService;
 use App\TodoHandlers\BankAccountTodoHandler;
 use App\TodoHandlers\BusinessCreditCardTodoHandler;
 use App\TodoHandlers\CashOnHandTodoHandler;
-use App\TodoHandlers\PrivateCashTodoHandler;
 use App\TodoHandlers\PrivateCreditCardTodoHandler;
 use DomainException;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -47,7 +45,6 @@ class PaymentLocationIndex extends Component
     private const SECTION_TODO_TYPES = [
         'business_bank' => Todo::TODO_TYPE_WIZARD_BANK_ACCOUNT,
         'business_cash' => Todo::TODO_TYPE_WIZARD_CASH_ON_HAND,
-        'private_cash' => Todo::TODO_TYPE_WIZARD_PRIVATE_CASH,
         'business_credit_card' => Todo::TODO_TYPE_WIZARD_BUSINESS_CREDIT_CARD,
         'private_credit_card' => Todo::TODO_TYPE_WIZARD_PRIVATE_CREDIT_CARD,
     ];
@@ -177,12 +174,7 @@ class PaymentLocationIndex extends Component
             [
                 'key' => 'private_cash',
                 'title' => __('payment_locations.sections.private_cash.title'),
-                'description' => __('setup_todos.private_cash.form.description'),
-                'translation_prefix' => 'setup_todos.private_cash.form',
-                'input_key' => 'cash_accounts',
-                'form_kind' => 'label_only',
-                'schema' => $this->schemaForSection('private_cash'),
-                'registered_names' => $this->registeredPrivateCashNames()->all(),
+                'form_kind' => 'livewire_private_cash',
             ],
             [
                 'key' => 'private_credit_card',
@@ -214,7 +206,6 @@ class PaymentLocationIndex extends Component
         match ($section) {
             'business_bank' => $this->registerBusinessBankAccounts($businessUnit, $this->requiredFiscalYear(), $validatedInputs, $user),
             'business_cash' => $this->cashOnHandRegistrationService()->register($businessUnit, $this->requiredFiscalYear(), $validatedInputs['cash_accounts'], $user),
-            'private_cash' => $this->privateCashRegistrationService()->register($businessUnit, $validatedInputs['cash_accounts'], $user),
             'business_credit_card', 'private_credit_card' => $this->registerCreditCards($businessUnit, $validatedInputs, $user),
             default => throw new DomainException('未対応の登録種別です。'),
         };
@@ -269,7 +260,6 @@ class PaymentLocationIndex extends Component
         return match ($section) {
             'business_bank' => app(BankAccountTodoHandler::class),
             'business_cash' => app(CashOnHandTodoHandler::class),
-            'private_cash' => app(PrivateCashTodoHandler::class),
             'business_credit_card' => app(BusinessCreditCardTodoHandler::class),
             'private_credit_card' => app(PrivateCreditCardTodoHandler::class),
             default => throw new DomainException('未対応の登録種別です。'),
@@ -426,38 +416,6 @@ class PaymentLocationIndex extends Component
     /**
      * @return Collection<int, string>
      */
-    private function registeredPrivateCashNames(): Collection
-    {
-        $businessUnit = $this->selectedBusinessUnit();
-        $ownerLoanAccount = $businessUnit?->getAccountByName('事業主借');
-
-        if ($ownerLoanAccount === null) {
-            return collect();
-        }
-
-        $mappedBankSubAccountIds = $businessUnit->bankAccounts()
-            ->where('ownership_type', BankAccount::OWNERSHIP_TYPE_PERSONAL)
-            ->pluck('sub_account_id');
-
-        $mappedCreditCardSubAccountIds = $businessUnit->creditCards()
-            ->where('ownership_type', CreditCard::OWNERSHIP_TYPE_PERSONAL)
-            ->whereNotNull('owner_draw_sub_account_id')
-            ->pluck('owner_draw_sub_account_id');
-
-        return $ownerLoanAccount->subAccounts()
-            ->where('name', '!=', $ownerLoanAccount->name)
-            ->whereNotIn('id', $mappedBankSubAccountIds)
-            ->whereNotIn('id', $mappedCreditCardSubAccountIds)
-            ->orderBy('sort_order')
-            ->orderBy('id')
-            ->get()
-            ->map(fn (SubAccount $subAccount): string => $subAccount->displayName())
-            ->values();
-    }
-
-    /**
-     * @return Collection<int, string>
-     */
     private function registeredBusinessCreditCardNames(): Collection
     {
         $businessUnit = $this->selectedBusinessUnit();
@@ -508,11 +466,6 @@ class PaymentLocationIndex extends Component
     private function cashOnHandRegistrationService(): CashOnHandRegistrationService
     {
         return app(CashOnHandRegistrationService::class);
-    }
-
-    private function privateCashRegistrationService(): PrivateCashRegistrationService
-    {
-        return app(PrivateCashRegistrationService::class);
     }
 
     private function resetMessages(): void
