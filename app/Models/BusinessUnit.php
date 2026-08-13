@@ -272,13 +272,18 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
     public function transactionEntryReceiptSubAccountGroups(): array
     {
         $withheldTaxSubAccountId = $this->getSubAccountByName('事業主貸', '源泉徴収')?->id;
+        $creditCardSubAccountIds = $this->creditCards()
+            ->whereNotNull('owner_draw_sub_account_id')
+            ->pluck('owner_draw_sub_account_id')
+            ->all();
 
         return [
             'standard' => $this->receiptSelectableSubAccounts($this->getAccountByName('現金'))
                 ->concat($this->receiptBankSubAccounts())
                 ->values(),
             'owner_draw' => $this->receiptSelectableSubAccounts($this->getAccountByName('事業主貸'))
-                ->reject(fn (SubAccount $subAccount): bool => $subAccount->id === $withheldTaxSubAccountId)
+                ->reject(fn (SubAccount $subAccount): bool => $subAccount->id === $withheldTaxSubAccountId
+                    || in_array($subAccount->id, $creditCardSubAccountIds, true))
                 ->values(),
             'special' => $this->receiptSelectableSubAccounts($this->getAccountByName('売掛金')),
         ];

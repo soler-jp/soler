@@ -82,43 +82,35 @@
                         </button>
                     @endforeach
 
-                    @if (! empty($receiptOwnerDrawSubAccounts))
-                        <span class="text-content-muted text-base select-none px-1" aria-hidden="true">|</span>
+                    @foreach ($receiptOwnerDrawSubAccounts as $subAccount)
+                        <button type="button"
+                            wire:click="$set('receipt_sub_account_id', {{ $subAccount->id }})"
+                            title="事業用の口座を経由せず個人資金で受け取った場合に使います。"
+                            @class([
+                                'px-3 py-1.5 text-sm font-medium rounded-control border transition',
+                                'bg-action-primary text-action-primary-fg border-transparent font-semibold' =>
+                                    $receipt_sub_account_id === $subAccount->id,
+                                'bg-surface text-content border-line hover:bg-surface-muted' =>
+                                    $receipt_sub_account_id !== $subAccount->id,
+                            ])>
+                            {{ $subAccount->displayName() }}
+                        </button>
+                    @endforeach
 
-                        @foreach ($receiptOwnerDrawSubAccounts as $subAccount)
-                            <button type="button"
-                                wire:click="$set('receipt_sub_account_id', {{ $subAccount->id }})"
-                                title="事業用の口座を経由せず個人資金で受け取った場合に使います。"
-                                @class([
-                                    'px-3 py-1.5 text-sm font-medium rounded-control border transition',
-                                    'bg-action-primary text-action-primary-fg border-transparent font-semibold' =>
-                                        $receipt_sub_account_id === $subAccount->id,
-                                    'bg-surface text-content border-line hover:bg-surface-muted' =>
-                                        $receipt_sub_account_id !== $subAccount->id,
-                                ])>
-                                {{ $subAccount->displayName() }}
-                            </button>
-                        @endforeach
-                    @endif
-
-                    @if (! empty($receiptSpecialSubAccounts))
-                        <span class="text-content-muted text-base select-none px-1" aria-hidden="true">|</span>
-
-                        @foreach ($receiptSpecialSubAccounts as $subAccount)
-                            <button type="button"
-                                wire:click="$set('receipt_sub_account_id', {{ $subAccount->id }})"
-                                title="現金化は後日。入金時に別途、売掛金からの振替を登録してください。"
-                                @class([
-                                    'px-3 py-1.5 text-sm font-medium rounded-control border transition',
-                                    'bg-action-primary text-action-primary-fg border-transparent font-semibold' =>
-                                        $receipt_sub_account_id === $subAccount->id,
-                                    'bg-surface text-content border-line hover:bg-surface-muted' =>
-                                        $receipt_sub_account_id !== $subAccount->id,
-                                ])>
-                                <span class="italic">{{ $subAccount->displayName() }}</span>
-                            </button>
-                        @endforeach
-                    @endif
+                    @foreach ($receiptSpecialSubAccounts as $subAccount)
+                        <button type="button"
+                            wire:click="$set('receipt_sub_account_id', {{ $subAccount->id }})"
+                            title="現金化は後日。入金時に別途、売掛金からの振替を登録してください。"
+                            @class([
+                                'px-3 py-1.5 text-sm font-medium rounded-control border transition',
+                                'bg-action-primary text-action-primary-fg border-transparent font-semibold' =>
+                                    $receipt_sub_account_id === $subAccount->id,
+                                'bg-surface text-content border-line hover:bg-surface-muted' =>
+                                    $receipt_sub_account_id !== $subAccount->id,
+                            ])>
+                            <span class="italic">{{ $subAccount->displayName() }}</span>
+                        </button>
+                    @endforeach
                 </div>
             </div>
         </div>
