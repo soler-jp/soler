@@ -27,13 +27,29 @@ class DepreciationSection extends Component
      */
     public array $businessUsagePercents = [];
 
+    /**
+     * @var array<int, int|string>
+     */
+    public array $totalAmounts = [];
+
+    /**
+     * @var array<int, array{
+     *     fixed_asset_id: int,
+     *     entry_id: int,
+     *     name: string,
+     *     total_amount: int,
+     *     business_usage_ratio: float,
+     *     deductible_amount: int,
+     *     is_posted: bool,
+     *     is_manually_adjusted: bool,
+     * }> | null
+     */
+    private ?array $previewCache = null;
+
     public function mount(int $fiscalYearId): void
     {
         $this->fiscalYearId = $fiscalYearId;
-
-        foreach ($this->loadPreview() as $item) {
-            $this->businessUsagePercents[$item['entry_id']] = (int) round($item['business_usage_ratio'] * 100);
-        }
+        $this->syncInputsFromPreview();
     }
 
     public function post(int $entryId): void
@@ -65,6 +81,31 @@ class DepreciationSection extends Component
         $this->noticeMessage = __('fiscal_year_closing.depreciation.success', [
             'name' => $entry->fixedAsset->name,
         ]);
+        $this->syncInputsFromPreview();
+    }
+
+    public function adjust(int $entryId): void
+    {
+        $this->noticeMessage = null;
+        $this->errorMessage = null;
+
+        $user = $this->requireUser();
+        $entry = DepreciationEntry::query()->findOrFail($entryId);
+
+        try {
+            $adjustedEntry = app(DepreciationService::class)->adjustEntry($entry, [
+                'total_amount' => $this->totalAmounts[$entryId] ?? null,
+            ], $user);
+        } catch (AuthorizationException|InvalidArgumentException $exception) {
+            $this->errorMessage = $exception->getMessage();
+
+            return;
+        }
+
+        $this->noticeMessage = __('fiscal_year_closing.depreciation.adjust_success', [
+            'name' => $adjustedEntry->fixedAsset->name,
+        ]);
+        $this->syncInputsFromPreview();
     }
 
     public function render(): View
@@ -84,11 +125,16 @@ class DepreciationSection extends Component
      *     business_usage_ratio: float,
      *     deductible_amount: int,
      *     is_posted: bool,
+     *     is_manually_adjusted: bool,
      * }>
      */
     private function loadPreview(): array
     {
-        return app(DepreciationService::class)->previewFor(
+        if ($this->previewCache !== null) {
+            return $this->previewCache;
+        }
+
+        return $this->previewCache = app(DepreciationService::class)->previewFor(
             $this->requireFiscalYear(),
             $this->requireUser(),
         );
@@ -108,5 +154,13 @@ class DepreciationSection extends Component
         }
 
         return $user;
+    }
+
+    private function syncInputsFromPreview(): void
+    {
+        foreach ($this->loadPreview() as $item) {
+            $this->businessUsagePercents[$item['entry_id']] = (int) round($item['business_usage_ratio'] * 100);
+            $this->totalAmounts[$item['entry_id']] = (int) $item['total_amount'];
+        }
     }
 }

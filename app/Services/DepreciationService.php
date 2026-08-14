@@ -13,6 +13,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 
 class DepreciationService
 {
@@ -164,7 +165,7 @@ class DepreciationService
             ! $allowRegistration
             && Carbon::parse($acquisitionDate)->lt(Carbon::parse($fiscalYear->start_date))
         ) {
-            throw new \InvalidArgumentException('過去に取得した固定資産は allowRegistration を true にしないと登録できません。');
+            throw new InvalidArgumentException('過去に取得した固定資産は allowRegistration を true にしないと登録できません。');
         }
 
         return DB::transaction(function () use (
@@ -261,17 +262,21 @@ class DepreciationService
                 continue;
             }
 
-            DepreciationEntry::updateOrCreate(
-                [
-                    'fiscal_year_id' => $fiscalYear->id,
-                    'fixed_asset_id' => $asset->id,
-                ],
-                $values + [
-                    'business_usage_ratio' => $businessUsageRatio,
-                    'deductible_amount' => (int) floor($values['total_amount'] * $businessUsageRatio),
-                    'transaction_id' => null,
-                ],
-            );
+            $entry = DepreciationEntry::query()->firstOrNew([
+                'fiscal_year_id' => $fiscalYear->id,
+                'fixed_asset_id' => $asset->id,
+            ]);
+
+            if ($entry->exists && $entry->isFactual()) {
+                continue;
+            }
+
+            $entry->fill($values + [
+                'business_usage_ratio' => $businessUsageRatio,
+                'deductible_amount' => (int) floor($values['total_amount'] * $businessUsageRatio),
+                'is_manually_adjusted' => false,
+                'transaction_id' => null,
+            ])->save();
         }
     }
 
@@ -291,16 +296,21 @@ class DepreciationService
         }
 
         $acquisitionYear = (int) Carbon::parse($acquisitionDate)->format('Y');
-        $remainingAmount = (int) $asset->acquisition_cost;
+        $openingBalance = (int) $asset->acquisition_cost;
         $remainingMonths = max(0, (int) $asset->useful_life);
         $depreciationRate = $this->calculateDepreciationRate($asset);
         $annualAmount = $depreciationRate === null
             ? 0
-            : (int) round($remainingAmount * $depreciationRate, 0, PHP_ROUND_HALF_UP);
+            : (int) round(((int) $asset->acquisition_cost) * $depreciationRate, 0, PHP_ROUND_HALF_UP);
+
+        $factualEntries = $asset->depreciationEntries()
+            ->with('fiscalYear:id,year')
+            ->get()
+            ->keyBy(fn (DepreciationEntry $entry): int => (int) $entry->fiscalYear->year);
 
         $schedule = [];
 
-        for ($year = $acquisitionYear; $remainingMonths > 0 && $remainingAmount > 0; $year++) {
+        for ($year = $acquisitionYear; $remainingMonths > 0 && $openingBalance > 0; $year++) {
             $months = $this->calculateDepreciationMonthsForCalendarYear(
                 $year,
                 $acquisitionDate,
@@ -311,14 +321,22 @@ class DepreciationService
                 continue;
             }
 
-            $ordinaryAmount = (int) round($annualAmount * ($months / 12), 0, PHP_ROUND_HALF_UP);
+            $factualEntry = $factualEntries->get($year);
+            if ($factualEntry instanceof DepreciationEntry && $factualEntry->isFactual()) {
+                $ordinaryAmount = (int) $factualEntry->ordinary_amount;
+                $totalAmount = (int) $factualEntry->total_amount;
+            } else {
+                $ordinaryAmount = (int) round($annualAmount * ($months / 12), 0, PHP_ROUND_HALF_UP);
 
-            if ($ordinaryAmount > $remainingAmount) {
-                $ordinaryAmount = $remainingAmount;
+                if ($ordinaryAmount > $openingBalance) {
+                    $ordinaryAmount = $openingBalance;
+                }
+
+                $totalAmount = $ordinaryAmount;
+                $ordinaryAmount = $totalAmount;
             }
 
-            $totalAmount = $ordinaryAmount;
-            $remainingAmount -= $ordinaryAmount;
+            $endingBalance = max(0, $openingBalance - $totalAmount);
             $remainingMonths -= $months;
 
             $schedule[$year] = [
@@ -326,8 +344,10 @@ class DepreciationService
                 'ordinary_amount' => $ordinaryAmount,
                 'special_amount' => 0,
                 'total_amount' => $totalAmount,
-                'ending_balance' => max(0, $remainingAmount),
+                'ending_balance' => $endingBalance,
             ];
+
+            $openingBalance = $endingBalance;
         }
 
         return $schedule;
@@ -369,14 +389,14 @@ class DepreciationService
         $firstRegistrationDate = $fixedAssetData['first_registration_date'] ?? null;
 
         if ($firstRegistrationDate === null) {
-            throw new \InvalidArgumentException('中古車の登録には first_registration_date が必要です。');
+            throw new InvalidArgumentException('中古車の登録には first_registration_date が必要です。');
         }
 
         $acquisitionDate = Carbon::parse($fixedAssetData['acquisition_date']);
         $firstRegistrationDate = Carbon::parse($firstRegistrationDate);
 
         if ($firstRegistrationDate->gt($acquisitionDate)) {
-            throw new \InvalidArgumentException('中古車の first_registration_date は acquisition_date 以前の日付を指定してください。');
+            throw new InvalidArgumentException('中古車の first_registration_date は acquisition_date 以前の日付を指定してください。');
         }
 
         $elapsedMonths = $this->countElapsedMonths($firstRegistrationDate, $acquisitionDate);
@@ -491,16 +511,20 @@ class DepreciationService
 
             $businessUsageRatio = $this->resolveBusinessUsageRatio($fixedAsset);
 
-            $fixedAsset->depreciationEntries()->firstOrCreate(
-                [
-                    'fiscal_year_id' => $fiscalYear->id,
-                ],
-                $values + [
-                    'business_usage_ratio' => $businessUsageRatio,
-                    'deductible_amount' => (int) floor($values['total_amount'] * $businessUsageRatio),
-                    'transaction_id' => null,
-                ],
-            );
+            $entry = $fixedAsset->depreciationEntries()->firstOrNew([
+                'fiscal_year_id' => $fiscalYear->id,
+            ]);
+
+            if ($entry->exists && $entry->isFactual()) {
+                continue;
+            }
+
+            $entry->fill($values + [
+                'business_usage_ratio' => $businessUsageRatio,
+                'deductible_amount' => (int) floor($values['total_amount'] * $businessUsageRatio),
+                'is_manually_adjusted' => false,
+                'transaction_id' => null,
+            ])->save();
         }
     }
 
@@ -521,23 +545,23 @@ class DepreciationService
         assert($actor instanceof User);
 
         if ($asset->business_unit_id !== $fiscalYear->business_unit_id) {
-            throw new \InvalidArgumentException('資産と会計年度の事業体が一致しません。');
+            throw new InvalidArgumentException('資産と会計年度の事業体が一致しません。');
         }
 
         $acquisitionDate = $asset->acquisition_date;
 
         if ($acquisitionDate === null) {
-            throw new \InvalidArgumentException('取得日が未設定の固定資産には期首振替を作成できません。');
+            throw new InvalidArgumentException('取得日が未設定の固定資産には期首振替を作成できません。');
         }
 
         if (! $acquisitionDate->lt(Carbon::parse($fiscalYear->start_date))) {
-            throw new \InvalidArgumentException('過年度取得の固定資産にのみ期首振替を作成できます。');
+            throw new InvalidArgumentException('過年度取得の固定資産にのみ期首振替を作成できます。');
         }
 
         $openingBalance = $this->calculateOpeningBalanceFor($asset, $fiscalYear);
 
         if ($openingBalance <= 0) {
-            throw new \InvalidArgumentException('期首簿価が 0 以下のため期首振替は作成できません。');
+            throw new InvalidArgumentException('期首簿価が 0 以下のため期首振替は作成できません。');
         }
 
         $assetSubAccount = $this->resolveFixedAssetSubAccount($fiscalYear, $asset);
@@ -547,7 +571,7 @@ class DepreciationService
             $lockedAsset = FixedAsset::whereKey($asset->id)->lockForUpdate()->firstOrFail();
 
             if ($lockedAsset->initial_opening_transaction_id !== null) {
-                throw new \InvalidArgumentException('この固定資産の期首振替は既に登録されています。');
+                throw new InvalidArgumentException('この固定資産の期首振替は既に登録されています。');
             }
 
             $transaction = $this->syncOpeningEntryForFixedAsset(
@@ -696,6 +720,7 @@ class DepreciationService
      *     business_usage_ratio: float,
      *     deductible_amount: int,
      *     is_posted: bool,
+     *     is_manually_adjusted: bool,
      * }>
      */
     public function previewFor(FiscalYear $fiscalYear, ?User $actor): array
@@ -724,11 +749,63 @@ class DepreciationService
                     'business_usage_ratio' => (float) $entry->business_usage_ratio,
                     'deductible_amount' => (int) $entry->deductible_amount,
                     'is_posted' => ! $entry->isUnposted(),
+                    'is_manually_adjusted' => (bool) $entry->is_manually_adjusted,
                 ];
             })
             ->filter()
             ->values()
             ->all();
+    }
+
+    public function adjustEntry(DepreciationEntry $entry, array $amounts, ?User $actor): DepreciationEntry
+    {
+        $this->authorizeBusinessUnitAccess($entry, $actor, 'この減価償却明細を調整する権限がありません。');
+
+        $totalAmount = $amounts['total_amount'] ?? null;
+        $deductibleAmount = $amounts['deductible_amount'] ?? null;
+
+        return DB::transaction(function () use ($entry, $totalAmount, $deductibleAmount): DepreciationEntry {
+            $lockedEntry = DepreciationEntry::query()
+                ->with(['fiscalYear', 'fixedAsset'])
+                ->lockForUpdate()
+                ->findOrFail($entry->getKey());
+
+            if (! $lockedEntry->isUnposted()) {
+                throw new InvalidArgumentException('この減価償却明細は既に記帳済みです。');
+            }
+
+            $normalizedTotalAmount = filter_var($totalAmount, FILTER_VALIDATE_INT, [
+                'options' => ['min_range' => 0],
+            ]);
+
+            if ($normalizedTotalAmount === false) {
+                throw new InvalidArgumentException('金額は 0 以上の整数で入力してください。');
+            }
+
+            if ((int) $lockedEntry->special_amount !== 0) {
+                throw new InvalidArgumentException('特別償却額がある減価償却明細は手動調整できません。');
+            }
+
+            $openingBalance = $this->resolveOpeningBalanceForEntry($lockedEntry);
+
+            if ($normalizedTotalAmount > $openingBalance) {
+                throw new InvalidArgumentException('未償却残高がマイナスになる金額には調整できません。');
+            }
+
+            $normalizedDeductibleAmount = $deductibleAmount === null
+                ? (int) floor($normalizedTotalAmount * (float) $lockedEntry->business_usage_ratio)
+                : (int) $deductibleAmount;
+
+            $lockedEntry->forceFill([
+                'ordinary_amount' => $normalizedTotalAmount,
+                'special_amount' => 0,
+                'total_amount' => $normalizedTotalAmount,
+                'deductible_amount' => $normalizedDeductibleAmount,
+                'is_manually_adjusted' => true,
+            ])->save();
+
+            return $lockedEntry->refresh();
+        });
     }
 
     /**
@@ -743,7 +820,7 @@ class DepreciationService
         $this->authorizeBusinessUnitAccess($entry, $actor, 'この減価償却明細を記帳する権限がありません。');
 
         if ($businessUsageRatio < 0.0 || $businessUsageRatio > 1.0) {
-            throw new \InvalidArgumentException('事業使用割合は 0% 〜 100% で指定してください。');
+            throw new InvalidArgumentException('事業使用割合は 0% 〜 100% で指定してください。');
         }
 
         DB::transaction(function () use ($entry, $businessUsageRatio, $actor): void {
@@ -753,7 +830,7 @@ class DepreciationService
                 ->findOrFail($entry->getKey());
 
             if (! $lockedEntry->isUnposted()) {
-                throw new \InvalidArgumentException('この減価償却明細は既に記帳済みです。');
+                throw new InvalidArgumentException('この減価償却明細は既に記帳済みです。');
             }
 
             $lockedEntry->forceFill([
@@ -772,7 +849,7 @@ class DepreciationService
         $entry->loadMissing('fiscalYear.businessUnit', 'fixedAsset.account');
 
         if (! $entry->isUnposted()) {
-            throw new \InvalidArgumentException('この減価償却明細は既に記帳済みです。');
+            throw new InvalidArgumentException('この減価償却明細は既に記帳済みです。');
         }
 
         $expenseSubAccount = $this->resolveDepreciationExpenseSubAccount($entry->fiscalYear);
@@ -821,6 +898,27 @@ class DepreciationService
         }
 
         return (float) $businessUsageRatio;
+    }
+
+    private function resolveOpeningBalanceForEntry(DepreciationEntry $entry): int
+    {
+        $asset = $entry->fixedAsset;
+        $fiscalYear = $entry->fiscalYear;
+
+        if ($asset === null || $fiscalYear === null) {
+            throw new InvalidArgumentException('減価償却明細の関連データが不足しています。');
+        }
+
+        $previousYear = $fiscalYear->year - 1;
+        $schedule = $this->calculateDepreciationScheduleUntilFullyDepreciated($asset);
+
+        if (array_key_exists($previousYear, $schedule)) {
+            return (int) $schedule[$previousYear]['ending_balance'];
+        }
+
+        return $asset->acquisition_date?->year === $fiscalYear->year
+            ? (int) $asset->acquisition_cost
+            : 0;
     }
 
     private function resolveDepreciationExpenseSubAccount(FiscalYear $fiscalYear): SubAccount

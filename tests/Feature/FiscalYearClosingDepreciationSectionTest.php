@@ -70,7 +70,33 @@ class FiscalYearClosingDepreciationSectionTest extends TestCase
             ->test(DepreciationSection::class, ['fiscalYearId' => $fiscalYear->id])
             ->assertSee('PRIUS')
             ->assertSee(number_format($entry->total_amount))
-            ->assertSet("businessUsagePercents.{$entry->id}", 100);
+            ->assertSet("businessUsagePercents.{$entry->id}", 100)
+            ->assertSet("totalAmounts.{$entry->id}", (int) $entry->total_amount);
+    }
+
+    #[Test]
+    public function 金額を手動調整すると保存されバッジが表示される(): void
+    {
+        [$user, $unit, $fiscalYear] = $this->createUserWithFiscalYear();
+        $this->createDepreciableCar($unit, 'PRIUS', '2025-01-15');
+
+        app(DepreciationService::class)->prepareEntriesFor($fiscalYear, $user);
+
+        $entry = DepreciationEntry::query()
+            ->where('fiscal_year_id', $fiscalYear->id)
+            ->firstOrFail();
+
+        Livewire::actingAs($user)
+            ->test(DepreciationSection::class, ['fiscalYearId' => $fiscalYear->id])
+            ->set("totalAmounts.{$entry->id}", 180_001)
+            ->call('adjust', $entry->id)
+            ->assertSet('errorMessage', null)
+            ->assertSee(__('fiscal_year_closing.depreciation.manually_adjusted_badge'));
+
+        $entry->refresh();
+
+        $this->assertSame(180_001, (int) $entry->total_amount);
+        $this->assertTrue((bool) $entry->is_manually_adjusted);
     }
 
     #[Test]

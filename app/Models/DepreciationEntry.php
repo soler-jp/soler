@@ -18,11 +18,13 @@ class DepreciationEntry extends Model implements ResolvesBusinessUnit
         'total_amount',
         'business_usage_ratio',
         'deductible_amount',
+        'is_manually_adjusted',
         'transaction_id',
     ];
 
     protected $casts = [
         'business_usage_ratio' => 'decimal:2',
+        'is_manually_adjusted' => 'boolean',
     ];
 
     // 対象の会計年度
@@ -103,5 +105,21 @@ class DepreciationEntry extends Model implements ResolvesBusinessUnit
     public function isUnposted(): bool
     {
         return is_null($this->transaction_id);
+    }
+
+    public function isFactual(): bool
+    {
+        return ! $this->isUnposted() || $this->is_manually_adjusted;
+    }
+
+    /**
+     * @param  array{total_amount?: int|string|null, deductible_amount?: int|string|null}  $amounts
+     */
+    public function adjust(array $amounts, ?User $actor): self
+    {
+        /** @var self $adjusted */
+        $adjusted = app(DepreciationService::class)->adjustEntry($this, $amounts, $actor);
+
+        return $adjusted;
     }
 }
