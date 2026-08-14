@@ -21,6 +21,8 @@
 
 <body class="min-h-screen bg-[linear-gradient(180deg,#f8fafc_0%,#e2e8f0_100%)] font-sans antialiased text-slate-900">
     <main class="min-h-screen">
+        @include('layouts.partials.sandbox-banner')
+
         @yield('content')
     </main>
 

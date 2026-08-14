@@ -3,20 +3,24 @@
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\BlueReturnStatementPdfController;
 use App\Http\Controllers\PortalController;
+use App\Http\Controllers\SandboxController;
 use App\Http\Controllers\SetupController;
 use Illuminate\Support\Facades\Route;
 
 Route::view('/', 'welcome');
 
-Route::view('dashboard', 'dashboard')
-    ->middleware(['auth', 'verified'])
-    ->name('dashboard');
+if (config('sandbox.enabled')) {
+    Route::get('/sandbox', [SandboxController::class, 'index'])->name('sandbox.index');
+    Route::post('/sandbox', [SandboxController::class, 'issue'])->name('sandbox.issue');
+    Route::get('/sandbox/expired', [SandboxController::class, 'expired'])->name('sandbox.expired');
+    Route::get('/sandbox/{token}', [SandboxController::class, 'enter'])->name('sandbox.enter');
+}
 
 Route::view('profile', 'profile')
-    ->middleware(['auth'])
+    ->middleware(['auth', 'sandbox.active'])
     ->name('profile');
 
-Route::middleware(['auth'])->group(function () {
+Route::middleware(['auth', 'sandbox.active'])->group(function () {
 
     Route::get('/dashboard', PortalController::class)->name('dashboard');
     Route::get('/initialize', [SetupController::class, 'initialize'])->name('initialize');

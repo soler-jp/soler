@@ -77,6 +77,11 @@ class User extends Authenticatable
         return $this->hasMany(BusinessUnitMembership::class);
     }
 
+    public function sandboxSessions(): HasMany
+    {
+        return $this->hasMany(SandboxSession::class);
+    }
+
     public function createBusinessUnitWithDefaults(array $attributes): BusinessUnit
     {
         return \DB::transaction(function () use ($attributes) {
