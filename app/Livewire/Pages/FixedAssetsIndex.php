@@ -4,6 +4,7 @@ namespace App\Livewire\Pages;
 
 use App\Models\Account;
 use App\Models\BusinessUnit;
+use App\Models\DepreciationEntry;
 use App\Models\FiscalYear;
 use App\Models\FixedAsset;
 use App\Models\SubAccount;
@@ -78,6 +79,16 @@ class FixedAssetsIndex extends Component
      * @var list<int>
      */
     public array $expanded_asset_ids = [];
+
+    public ?int $editing_entry_id = null;
+
+    public $edit_opening_balance = null;
+
+    public $edit_ordinary_amount = null;
+
+    public $edit_special_amount = null;
+
+    public $edit_business_usage_percent = null;
 
     public function mount(): void
     {
@@ -469,7 +480,14 @@ class FixedAssetsIndex extends Component
      *     calc_amount: int|null,
      *     calc_ending: int|null,
      *     actual_amount: int|null,
+     *     actual_ordinary_amount: int|null,
+     *     actual_special_amount: int|null,
+     *     actual_business_usage_percent: int|null,
+     *     actual_deductible_amount: int|null,
      *     actual_ending: int|null,
+     *     entry_id: int|null,
+     *     is_editable: bool,
+     *     is_manually_adjusted: bool,
      *     is_current: bool,
      * }>
      */
@@ -484,15 +502,129 @@ class FixedAssetsIndex extends Component
 
         $currentYear = $this->fiscalYear()->year;
 
-        return array_map(fn (int $year): array => [
-            'year' => $year,
-            'months' => (int) ($actual[$year]['months'] ?? $calc[$year]['months'] ?? 0),
-            'calc_amount' => isset($calc[$year]) ? (int) $calc[$year]['total_amount'] : null,
-            'calc_ending' => isset($calc[$year]) ? (int) $calc[$year]['ending_balance'] : null,
-            'actual_amount' => isset($actual[$year]) ? (int) $actual[$year]['total_amount'] : null,
-            'actual_ending' => isset($actual[$year]) ? (int) $actual[$year]['ending_balance'] : null,
-            'is_current' => $year === $currentYear,
-        ], $years);
+        $entriesByYear = $asset->depreciationEntries()
+            ->with('fiscalYear:id,year,is_closed')
+            ->get()
+            ->keyBy(fn ($entry): int => (int) $entry->fiscalYear->year);
+
+        return array_map(function (int $year) use ($actual, $calc, $currentYear, $entriesByYear): array {
+            $entry = $entriesByYear->get($year);
+
+            $isEditable = $entry !== null
+                && $entry->isUnposted()
+                && $entry->fiscalYear !== null
+                && ! $entry->fiscalYear->is_closed;
+
+            return [
+                'year' => $year,
+                'months' => (int) ($actual[$year]['months'] ?? $calc[$year]['months'] ?? 0),
+                'calc_amount' => isset($calc[$year]) ? (int) $calc[$year]['total_amount'] : null,
+                'calc_ending' => isset($calc[$year]) ? (int) $calc[$year]['ending_balance'] : null,
+                'actual_amount' => isset($actual[$year]) ? (int) $actual[$year]['total_amount'] : null,
+                'actual_opening_balance' => isset($actual[$year]) ? (int) $actual[$year]['opening_balance'] : null,
+                'actual_ordinary_amount' => $entry !== null ? (int) $entry->ordinary_amount : null,
+                'actual_special_amount' => $entry !== null ? (int) $entry->special_amount : null,
+                'actual_business_usage_percent' => $entry !== null
+                    ? (int) round((float) $entry->business_usage_ratio * 100)
+                    : null,
+                'actual_deductible_amount' => $entry !== null ? (int) $entry->deductible_amount : null,
+                'actual_ending' => isset($actual[$year]) ? (int) $actual[$year]['ending_balance'] : null,
+                'entry_id' => $entry?->id,
+                'is_editable' => $isEditable,
+                'is_manually_adjusted' => $entry !== null && (bool) $entry->is_manually_adjusted,
+                'has_opening_balance_override' => $entry !== null && $entry->opening_balance_override !== null,
+                'is_current' => $year === $currentYear,
+            ];
+        }, $years);
+    }
+
+    public function startEditEntry(int $entryId): void
+    {
+        $entry = $this->findEditableEntry($entryId);
+
+        if ($entry === null) {
+            return;
+        }
+
+        $service = app(DepreciationService::class);
+        $schedule = $service->calculateDepreciationScheduleUntilFullyDepreciated($entry->fixedAsset);
+        $year = (int) $entry->fiscalYear->year;
+
+        $this->editing_entry_id = $entryId;
+        $this->edit_opening_balance = (int) ($schedule[$year]['opening_balance']
+            ?? $entry->opening_balance_override
+            ?? 0);
+        $this->edit_ordinary_amount = (int) $entry->ordinary_amount;
+        $this->edit_special_amount = (int) $entry->special_amount;
+        $this->edit_business_usage_percent = (int) round((float) $entry->business_usage_ratio * 100);
+        $this->resetErrorBag();
+    }
+
+    public function cancelEditEntry(): void
+    {
+        $this->editing_entry_id = null;
+        $this->edit_opening_balance = null;
+        $this->edit_ordinary_amount = null;
+        $this->edit_special_amount = null;
+        $this->edit_business_usage_percent = null;
+        $this->resetErrorBag();
+    }
+
+    public function submitEditEntry(): void
+    {
+        if ($this->editing_entry_id === null) {
+            return;
+        }
+
+        $entry = $this->findEditableEntry($this->editing_entry_id);
+
+        if ($entry === null) {
+            $this->cancelEditEntry();
+
+            return;
+        }
+
+        $this->validate([
+            'edit_opening_balance' => ['required', 'integer', 'min:0'],
+            'edit_ordinary_amount' => ['required', 'integer', 'min:0'],
+            'edit_special_amount' => ['required', 'integer', 'min:0'],
+            'edit_business_usage_percent' => ['required', 'integer', 'min:0', 'max:100'],
+        ]);
+
+        try {
+            app(DepreciationService::class)->adjustEntry($entry, [
+                'opening_balance' => (int) $this->edit_opening_balance,
+                'ordinary_amount' => (int) $this->edit_ordinary_amount,
+                'special_amount' => (int) $this->edit_special_amount,
+                'business_usage_ratio' => ((int) $this->edit_business_usage_percent) / 100,
+            ], auth()->user());
+        } catch (\Throwable $e) {
+            session()->flash('fixed_asset_panel_error', __('fixed_assets.messages.adjust_failed').': '.$e->getMessage());
+
+            return;
+        }
+
+        session()->flash('fixed_asset_panel_message', __('fixed_assets.messages.adjusted'));
+        $this->cancelEditEntry();
+        unset($this->fixedAssets);
+        $this->dispatch('dashboard-transaction-created');
+    }
+
+    private function findEditableEntry(int $entryId): ?DepreciationEntry
+    {
+        $unit = auth()->user()->selectedBusinessUnitOrFail();
+
+        $entry = DepreciationEntry::query()
+            ->with(['fiscalYear', 'fixedAsset'])
+            ->whereHas('fixedAsset', fn ($q) => $q->where('business_unit_id', $unit->id))
+            ->whereKey($entryId)
+            ->first();
+
+        if ($entry === null || ! $entry->isUnposted() || $entry->fiscalYear === null || $entry->fiscalYear->is_closed) {
+            return null;
+        }
+
+        return $entry;
     }
 
     /**

@@ -92,9 +92,27 @@ class DepreciationSection extends Component
         $user = $this->requireUser();
         $entry = DepreciationEntry::query()->findOrFail($entryId);
 
+        $totalAmount = filter_var($this->totalAmounts[$entryId] ?? null, FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 0],
+        ]);
+
+        if ($totalAmount === false) {
+            $this->errorMessage = __('fiscal_year_closing.depreciation.invalid_total');
+
+            return;
+        }
+
+        $ordinaryAmount = $totalAmount - (int) $entry->special_amount;
+
+        if ($ordinaryAmount < 0) {
+            $this->errorMessage = __('fiscal_year_closing.depreciation.total_below_special');
+
+            return;
+        }
+
         try {
             $adjustedEntry = app(DepreciationService::class)->adjustEntry($entry, [
-                'total_amount' => $this->totalAmounts[$entryId] ?? null,
+                'ordinary_amount' => $ordinaryAmount,
             ], $user);
         } catch (AuthorizationException|InvalidArgumentException $exception) {
             $this->errorMessage = $exception->getMessage();

@@ -283,7 +283,7 @@ class DepreciationService
     /**
      * 取得年度から耐用年数を使い切るまでの減価償却予定を年別に返す。
      *
-     * @return array<int, array{months: int, ordinary_amount: int, special_amount: int, total_amount: int, ending_balance: int}>
+     * @return array<int, array{months: int, opening_balance: int, ordinary_amount: int, special_amount: int, total_amount: int, ending_balance: int}>
      */
     #[SkipActorGuard('read-only な減価償却スケジュール計算。呼び出し側で FixedAsset を actor でガードする前提。')]
     public function calculateDepreciationScheduleUntilFullyDepreciated(
@@ -325,8 +325,18 @@ class DepreciationService
             }
 
             $factualEntry = $factualEntries->get($year);
+
+            if (
+                $factualEntry instanceof DepreciationEntry
+                && $factualEntry->isFactual()
+                && $factualEntry->opening_balance_override !== null
+            ) {
+                $openingBalance = (int) $factualEntry->opening_balance_override;
+            }
+
             if ($factualEntry instanceof DepreciationEntry && $factualEntry->isFactual()) {
                 $ordinaryAmount = (int) $factualEntry->ordinary_amount;
+                $specialAmount = (int) $factualEntry->special_amount;
                 $totalAmount = (int) $factualEntry->total_amount;
             } else {
                 $ordinaryAmount = (int) round($annualAmount * ($months / 12), 0, PHP_ROUND_HALF_UP);
@@ -335,8 +345,8 @@ class DepreciationService
                     $ordinaryAmount = $openingBalance;
                 }
 
+                $specialAmount = 0;
                 $totalAmount = $ordinaryAmount;
-                $ordinaryAmount = $totalAmount;
             }
 
             $endingBalance = max(0, $openingBalance - $totalAmount);
@@ -344,8 +354,9 @@ class DepreciationService
 
             $schedule[$year] = [
                 'months' => $months,
+                'opening_balance' => $openingBalance,
                 'ordinary_amount' => $ordinaryAmount,
-                'special_amount' => 0,
+                'special_amount' => $specialAmount,
                 'total_amount' => $totalAmount,
                 'ending_balance' => $endingBalance,
             ];
@@ -760,14 +771,19 @@ class DepreciationService
             ->all();
     }
 
+    /**
+     * @param  array{
+     *     ordinary_amount?: int|string|null,
+     *     special_amount?: int|string|null,
+     *     business_usage_ratio?: int|float|string|null,
+     *     opening_balance?: int|string|null,
+     * }  $amounts
+     */
     public function adjustEntry(DepreciationEntry $entry, array $amounts, ?User $actor): DepreciationEntry
     {
         $this->authorizeBusinessUnitAccess($entry, $actor, 'この減価償却明細を調整する権限がありません。');
 
-        $totalAmount = $amounts['total_amount'] ?? null;
-        $deductibleAmount = $amounts['deductible_amount'] ?? null;
-
-        return DB::transaction(function () use ($entry, $totalAmount, $deductibleAmount): DepreciationEntry {
+        return DB::transaction(function () use ($entry, $amounts): DepreciationEntry {
             $lockedEntry = DepreciationEntry::query()
                 ->with(['fiscalYear', 'fixedAsset'])
                 ->lockForUpdate()
@@ -777,38 +793,83 @@ class DepreciationService
                 throw new InvalidArgumentException('この減価償却明細は既に記帳済みです。');
             }
 
-            $normalizedTotalAmount = filter_var($totalAmount, FILTER_VALIDATE_INT, [
-                'options' => ['min_range' => 0],
-            ]);
-
-            if ($normalizedTotalAmount === false) {
-                throw new InvalidArgumentException('金額は 0 以上の整数で入力してください。');
+            if ($lockedEntry->fiscalYear !== null && $lockedEntry->fiscalYear->is_closed) {
+                throw new InvalidArgumentException('決算済みの年度の減価償却明細は調整できません。');
             }
 
-            if ((int) $lockedEntry->special_amount !== 0) {
-                throw new InvalidArgumentException('特別償却額がある減価償却明細は手動調整できません。');
-            }
+            $ordinaryAmount = $this->normalizeNonNegativeInt(
+                $amounts['ordinary_amount'] ?? (int) $lockedEntry->ordinary_amount,
+                '普通償却額は 0 以上の整数で入力してください。',
+            );
 
-            $openingBalance = $this->resolveOpeningBalanceForEntry($lockedEntry);
+            $specialAmount = $this->normalizeNonNegativeInt(
+                $amounts['special_amount'] ?? (int) $lockedEntry->special_amount,
+                '割増償却額は 0 以上の整数で入力してください。',
+            );
 
-            if ($normalizedTotalAmount > $openingBalance) {
+            $businessUsageRatio = $this->normalizeBusinessUsageRatio(
+                $amounts['business_usage_ratio'] ?? (float) $lockedEntry->business_usage_ratio,
+            );
+
+            $totalAmount = $ordinaryAmount + $specialAmount;
+
+            $referenceOpeningBalance = $this->resolveOpeningBalanceForEntry($lockedEntry);
+
+            $openingBalanceInput = array_key_exists('opening_balance', $amounts)
+                ? $this->normalizeNonNegativeInt(
+                    $amounts['opening_balance'],
+                    '期首金額は 0 以上の整数で入力してください。',
+                )
+                : ($lockedEntry->opening_balance_override ?? $referenceOpeningBalance);
+
+            $openingBalanceOverride = $openingBalanceInput === $referenceOpeningBalance
+                ? null
+                : $openingBalanceInput;
+
+            $effectiveOpeningBalance = $openingBalanceOverride ?? $referenceOpeningBalance;
+
+            if ($totalAmount > $effectiveOpeningBalance) {
                 throw new InvalidArgumentException('未償却残高がマイナスになる金額には調整できません。');
             }
 
-            $normalizedDeductibleAmount = $deductibleAmount === null
-                ? (int) floor($normalizedTotalAmount * (float) $lockedEntry->business_usage_ratio)
-                : (int) $deductibleAmount;
+            $deductibleAmount = (int) floor($totalAmount * $businessUsageRatio);
 
             $lockedEntry->forceFill([
-                'ordinary_amount' => $normalizedTotalAmount,
-                'special_amount' => 0,
-                'total_amount' => $normalizedTotalAmount,
-                'deductible_amount' => $normalizedDeductibleAmount,
+                'ordinary_amount' => $ordinaryAmount,
+                'special_amount' => $specialAmount,
+                'total_amount' => $totalAmount,
+                'business_usage_ratio' => $businessUsageRatio,
+                'deductible_amount' => $deductibleAmount,
                 'is_manually_adjusted' => true,
+                'opening_balance_override' => $openingBalanceOverride,
             ])->save();
 
             return $lockedEntry->refresh();
         });
+    }
+
+    private function normalizeNonNegativeInt(int|string|null $value, string $errorMessage): int
+    {
+        $normalized = filter_var($value, FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 0],
+        ]);
+
+        if ($normalized === false) {
+            throw new InvalidArgumentException($errorMessage);
+        }
+
+        return $normalized;
+    }
+
+    private function normalizeBusinessUsageRatio(int|float|string|null $value): float
+    {
+        $normalized = filter_var($value, FILTER_VALIDATE_FLOAT);
+
+        if ($normalized === false || $normalized < 0.0 || $normalized > 1.0) {
+            throw new InvalidArgumentException('事業使用割合は 0% 〜 100% で指定してください。');
+        }
+
+        return $normalized;
     }
 
     /**

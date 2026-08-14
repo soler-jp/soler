@@ -33,6 +33,8 @@ return [
         'adjust_success' => ':name の償却額を保存しました。',
         'success' => ':name の減価償却費を計上しました。',
         'invalid_percent' => '割合は 0 〜 100 の数値で入力してください。',
+        'invalid_total' => '償却額は 0 以上の整数で入力してください。',
+        'total_below_special' => '入力額が既に設定されている割増償却額を下回っています。',
     ],
 
     'planned' => [

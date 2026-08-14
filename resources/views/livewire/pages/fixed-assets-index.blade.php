@@ -136,14 +136,20 @@
                                         <tr wire:key="fixed-asset-schedule-{{ $asset->id }}">
                                             <td colspan="7" class="py-3 pr-3">
                                                 <div class="inline-block rounded-card border border-line bg-surface-muted p-3">
+                                                    @php $numericInputClasses = 'w-24 px-2 py-1 text-xs tabular-nums text-right bg-surface text-content border border-line rounded-control focus:outline-none focus:ring-2 focus:ring-focus [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-outer-spin-button]:m-0 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-inner-spin-button]:m-0'; @endphp
                                                     <table class="text-xs">
                                                         <thead class="text-left text-content-muted border-b border-line">
                                                             <tr>
                                                                 <th class="py-1 px-3 font-medium">{{ __('fixed_assets.list.schedule.columns.year') }}</th>
                                                                 <th class="py-1 px-3 font-medium text-right border-l-2 border-line">{{ __('fixed_assets.list.schedule.columns.calc_amount') }}</th>
                                                                 <th class="py-1 px-3 font-medium text-right">{{ __('fixed_assets.list.schedule.columns.calc_ending') }}</th>
-                                                                <th class="py-1 px-3 font-medium text-right border-l-2 border-line">{{ __('fixed_assets.list.schedule.columns.actual_amount') }}</th>
-                                                                <th class="py-1 px-3 font-medium text-right">{{ __('fixed_assets.list.schedule.columns.actual_ending') }}</th>
+                                                                <th class="py-1 px-3 font-medium text-right border-l-2 border-line">{{ __('fixed_assets.list.schedule.columns.opening_balance') }}</th>
+                                                                <th class="py-1 px-3 font-medium text-right">{{ __('fixed_assets.list.schedule.columns.ordinary_amount') }}</th>
+                                                                <th class="py-1 px-3 font-medium text-right">{{ __('fixed_assets.list.schedule.columns.special_amount') }}</th>
+                                                                <th class="py-1 px-3 font-medium text-right">{{ __('fixed_assets.list.schedule.columns.business_usage_percent') }}</th>
+                                                                <th class="py-1 px-3 font-medium text-right">{{ __('fixed_assets.list.schedule.columns.deductible_amount') }}</th>
+                                                                <th class="py-1 px-3 font-medium text-right">{{ __('fixed_assets.list.schedule.columns.ending_balance') }}</th>
+                                                                <th class="py-1 px-3 font-medium"></th>
                                                             </tr>
                                                         </thead>
                                                         <tbody class="divide-y divide-line">
@@ -152,16 +158,94 @@
                                                                 <td class="py-1 px-3 text-right tabular-nums text-content-muted border-l-2 border-line">-</td>
                                                                 <td class="py-1 px-3 text-right tabular-nums text-content-muted">{{ number_format((int) $asset->acquisition_cost) }}</td>
                                                                 <td class="py-1 px-3 text-right tabular-nums text-content-muted border-l-2 border-line">-</td>
+                                                                <td class="py-1 px-3 text-right tabular-nums text-content-muted">-</td>
+                                                                <td class="py-1 px-3 text-right tabular-nums text-content-muted">-</td>
+                                                                <td class="py-1 px-3 text-right tabular-nums text-content-muted">-</td>
+                                                                <td class="py-1 px-3 text-right tabular-nums text-content-muted">-</td>
                                                                 <td class="py-1 px-3 text-right tabular-nums text-content-muted">{{ number_format((int) $asset->acquisition_cost) }}</td>
+                                                                <td class="py-1 px-3"></td>
                                                             </tr>
                                                             @foreach ($this->assetSchedule($asset) as $row)
-                                                                <tr @class(['bg-status-warning' => $row['is_current']])>
-                                                                    <td class="py-1 px-3 tabular-nums text-content">{{ __('fixed_assets.list.schedule.year_with_months', ['year' => $row['year'], 'months' => $row['months']]) }}</td>
-                                                                    <td class="py-1 px-3 text-right tabular-nums text-content border-l-2 border-line">{{ $row['calc_amount'] !== null ? number_format($row['calc_amount']) : '-' }}</td>
-                                                                    <td class="py-1 px-3 text-right tabular-nums text-content-muted">{{ $row['calc_ending'] !== null ? number_format($row['calc_ending']) : '-' }}</td>
-                                                                    <td class="py-1 px-3 text-right tabular-nums text-content border-l-2 border-line">{{ $row['actual_amount'] !== null ? number_format($row['actual_amount']) : '-' }}</td>
-                                                                    <td class="py-1 px-3 text-right tabular-nums text-content-muted">{{ $row['actual_ending'] !== null ? number_format($row['actual_ending']) : '-' }}</td>
-                                                                </tr>
+                                                                @php $isEditing = $editing_entry_id !== null && $row['entry_id'] === $editing_entry_id; @endphp
+                                                                @if ($isEditing)
+                                                                    <tr wire:key="schedule-row-{{ $asset->id }}-{{ $row['year'] }}-edit"
+                                                                        x-data="{
+                                                                            opening: Number(@js((int) ($edit_opening_balance ?? 0))),
+                                                                            ordinary: Number(@js((int) ($edit_ordinary_amount ?? 0))),
+                                                                            special: Number(@js((int) ($edit_special_amount ?? 0))),
+                                                                            percent: Number(@js((int) ($edit_business_usage_percent ?? 0))),
+                                                                            get total() { return (Number(this.ordinary) || 0) + (Number(this.special) || 0); },
+                                                                            get deductible() { return Math.floor(this.total * (Number(this.percent) || 0) / 100); },
+                                                                            get ending() { return (Number(this.opening) || 0) - this.total; },
+                                                                        }"
+                                                                        @class(['bg-status-warning' => $row['is_current']])>
+                                                                        <td class="py-1 px-3 tabular-nums text-content">
+                                                                            {{ __('fixed_assets.list.schedule.year_with_months', ['year' => $row['year'], 'months' => $row['months']]) }}
+                                                                        </td>
+                                                                        <td class="py-1 px-3 text-right tabular-nums text-content border-l-2 border-line">{{ $row['calc_amount'] !== null ? number_format($row['calc_amount']) : '-' }}</td>
+                                                                        <td class="py-1 px-3 text-right tabular-nums text-content-muted">{{ $row['calc_ending'] !== null ? number_format($row['calc_ending']) : '-' }}</td>
+                                                                        <td class="py-1 px-3 text-right border-l-2 border-line">
+                                                                            <input type="number" min="0" wire:model.defer="edit_opening_balance" x-model.number="opening" class="{{ $numericInputClasses }}">
+                                                                        </td>
+                                                                        <td class="py-1 px-3 text-right">
+                                                                            <input type="number" min="0" wire:model.defer="edit_ordinary_amount" x-model.number="ordinary" class="{{ $numericInputClasses }}">
+                                                                        </td>
+                                                                        <td class="py-1 px-3 text-right">
+                                                                            <input type="number" min="0" wire:model.defer="edit_special_amount" x-model.number="special" class="{{ $numericInputClasses }}">
+                                                                        </td>
+                                                                        <td class="py-1 px-3 text-right">
+                                                                            <input type="number" min="0" max="100" wire:model.defer="edit_business_usage_percent" x-model.number="percent" class="w-16 px-2 py-1 text-xs tabular-nums text-right bg-surface text-content border border-line rounded-control focus:outline-none focus:ring-2 focus:ring-focus [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-outer-spin-button]:m-0 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-inner-spin-button]:m-0">
+                                                                        </td>
+                                                                        <td class="py-1 px-3 text-right tabular-nums text-content" x-text="deductible.toLocaleString()"></td>
+                                                                        <td class="py-1 px-3 text-right tabular-nums text-content-muted" x-text="ending.toLocaleString()"></td>
+                                                                        <td class="py-1 px-3 text-right whitespace-nowrap">
+                                                                            <button type="button" wire:click="submitEditEntry"
+                                                                                class="text-xs px-2 py-0.5 rounded-control bg-action-primary text-action-primary-fg border border-transparent hover:opacity-90">
+                                                                                {{ __('fixed_assets.list.schedule.edit.submit') }}
+                                                                            </button>
+                                                                            <button type="button" wire:click="cancelEditEntry"
+                                                                                class="text-xs px-2 py-0.5 rounded-control bg-surface text-content border border-line hover:bg-surface-muted">
+                                                                                {{ __('fixed_assets.list.schedule.edit.cancel') }}
+                                                                            </button>
+                                                                        </td>
+                                                                    </tr>
+                                                                    <tr wire:key="schedule-row-{{ $asset->id }}-{{ $row['year'] }}-errors">
+                                                                        <td colspan="10" class="py-1 px-3">
+                                                                            @error('edit_opening_balance')<div class="text-xs text-status-danger-fg">{{ $message }}</div>@enderror
+                                                                            @error('edit_ordinary_amount')<div class="text-xs text-status-danger-fg">{{ $message }}</div>@enderror
+                                                                            @error('edit_special_amount')<div class="text-xs text-status-danger-fg">{{ $message }}</div>@enderror
+                                                                            @error('edit_business_usage_percent')<div class="text-xs text-status-danger-fg">{{ $message }}</div>@enderror
+                                                                        </td>
+                                                                    </tr>
+                                                                @else
+                                                                    <tr wire:key="schedule-row-{{ $asset->id }}-{{ $row['year'] }}" @class(['bg-status-warning' => $row['is_current']])>
+                                                                        <td class="py-1 px-3 tabular-nums text-content">
+                                                                            {{ __('fixed_assets.list.schedule.year_with_months', ['year' => $row['year'], 'months' => $row['months']]) }}
+                                                                            @if ($row['is_manually_adjusted'])
+                                                                                <span class="ml-1 text-[10px] px-1 py-0.5 rounded-control bg-status-info text-status-info-fg border border-status-info-border">{{ __('fixed_assets.list.schedule.manually_adjusted_badge') }}</span>
+                                                                            @endif
+                                                                            @if ($row['has_opening_balance_override'])
+                                                                                <span class="ml-1 text-[10px] px-1 py-0.5 rounded-control bg-status-warning text-status-warning-fg border border-status-warning-border">{{ __('fixed_assets.list.schedule.opening_override_badge') }}</span>
+                                                                            @endif
+                                                                        </td>
+                                                                        <td class="py-1 px-3 text-right tabular-nums text-content border-l-2 border-line">{{ $row['calc_amount'] !== null ? number_format($row['calc_amount']) : '-' }}</td>
+                                                                        <td class="py-1 px-3 text-right tabular-nums text-content-muted">{{ $row['calc_ending'] !== null ? number_format($row['calc_ending']) : '-' }}</td>
+                                                                        <td class="py-1 px-3 text-right tabular-nums text-content border-l-2 border-line">{{ $row['actual_opening_balance'] !== null ? number_format($row['actual_opening_balance']) : '-' }}</td>
+                                                                        <td class="py-1 px-3 text-right tabular-nums text-content">{{ $row['actual_ordinary_amount'] !== null ? number_format($row['actual_ordinary_amount']) : '-' }}</td>
+                                                                        <td class="py-1 px-3 text-right tabular-nums text-content">{{ $row['actual_special_amount'] !== null ? number_format($row['actual_special_amount']) : '-' }}</td>
+                                                                        <td class="py-1 px-3 text-right tabular-nums text-content-muted">{{ $row['actual_business_usage_percent'] !== null ? $row['actual_business_usage_percent'].'%' : '-' }}</td>
+                                                                        <td class="py-1 px-3 text-right tabular-nums text-content">{{ $row['actual_deductible_amount'] !== null ? number_format($row['actual_deductible_amount']) : '-' }}</td>
+                                                                        <td class="py-1 px-3 text-right tabular-nums text-content-muted">{{ $row['actual_ending'] !== null ? number_format($row['actual_ending']) : '-' }}</td>
+                                                                        <td class="py-1 px-3 text-right">
+                                                                            @if ($row['is_editable'])
+                                                                                <button type="button" wire:click="startEditEntry({{ $row['entry_id'] }})"
+                                                                                    class="text-xs px-2 py-0.5 rounded-control bg-surface text-content border border-line hover:bg-surface-muted">
+                                                                                    {{ __('fixed_assets.list.schedule.edit.start') }}
+                                                                                </button>
+                                                                            @endif
+                                                                        </td>
+                                                                    </tr>
+                                                                @endif
                                                             @endforeach
                                                         </tbody>
                                                     </table>

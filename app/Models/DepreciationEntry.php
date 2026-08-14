@@ -19,12 +19,14 @@ class DepreciationEntry extends Model implements ResolvesBusinessUnit
         'business_usage_ratio',
         'deductible_amount',
         'is_manually_adjusted',
+        'opening_balance_override',
         'transaction_id',
     ];
 
     protected $casts = [
         'business_usage_ratio' => 'decimal:2',
         'is_manually_adjusted' => 'boolean',
+        'opening_balance_override' => 'integer',
     ];
 
     // 対象の会計年度

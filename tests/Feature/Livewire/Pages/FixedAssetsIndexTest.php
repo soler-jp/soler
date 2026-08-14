@@ -735,7 +735,9 @@ class FixedAssetsIndexTest extends TestCase
         $component->call('toggleAssetSchedule', $asset->id)
             ->assertSet('expanded_asset_ids', [$asset->id])
             ->assertSee(__('fixed_assets.list.schedule.columns.calc_amount'))
-            ->assertSee(__('fixed_assets.list.schedule.columns.actual_amount'))
+            ->assertSee(__('fixed_assets.list.schedule.columns.opening_balance'))
+            ->assertSee(__('fixed_assets.list.schedule.columns.ordinary_amount'))
+            ->assertSee(__('fixed_assets.list.schedule.columns.special_amount'))
             ->assertSee(__('fixed_assets.list.schedule.acquisition_row', ['date' => '2025-01-01']))
             ->assertSee(__('fixed_assets.list.schedule.year_with_months', ['year' => 2025, 'months' => 12]));
 
@@ -803,7 +805,7 @@ class FixedAssetsIndexTest extends TestCase
             ->where('fiscal_year_id', $fiscalYear->id)
             ->firstOrFail();
 
-        $service->adjustEntry($entry, ['total_amount' => 111_111], $user);
+        $service->adjustEntry($entry, ['ordinary_amount' => 111_111], $user);
 
         $rows = Livewire::actingAs($user)
             ->test(FixedAssetsIndex::class)
@@ -814,6 +816,132 @@ class FixedAssetsIndexTest extends TestCase
         $this->assertSame(2025, $rows[0]['year']);
         $this->assertSame(120_240, $rows[0]['calc_amount']);
         $this->assertSame(111_111, $rows[0]['actual_amount']);
+        $this->assertSame(111_111, $rows[0]['actual_ordinary_amount']);
+        $this->assertSame(0, $rows[0]['actual_special_amount']);
         $this->assertNotSame($rows[0]['calc_ending'], $rows[0]['actual_ending']);
+    }
+
+    #[Test]
+    public function start_edit_entryで編集フォームが開き_submit_edit_entryで割増償却額を保存できる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user, year: 2025);
+        $fiscalYear = $unit->currentFiscalYear;
+
+        $paymentSub = $unit->getAccountByName('事業主借')->subAccounts()->firstOrFail();
+
+        $asset = app(DepreciationService::class)->registerNewStandardCar(
+            $fiscalYear,
+            $paymentSub,
+            [
+                'name' => 'inline編集テスト',
+                'acquisition_date' => '2025-01-01',
+                'taxable_amount' => 720_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2025-01-01', 'description' => 'inline編集テスト を取得'],
+        );
+
+        $entry = DepreciationEntry::query()
+            ->where('fixed_asset_id', $asset->id)
+            ->where('fiscal_year_id', $fiscalYear->id)
+            ->firstOrFail();
+
+        Livewire::actingAs($user)
+            ->test(FixedAssetsIndex::class)
+            ->call('startEditEntry', $entry->id)
+            ->assertSet('editing_entry_id', $entry->id)
+            ->assertSet('edit_ordinary_amount', (int) $entry->ordinary_amount)
+            ->assertSet('edit_special_amount', 0)
+            ->assertSet('edit_business_usage_percent', 100)
+            ->set('edit_ordinary_amount', 100_000)
+            ->set('edit_special_amount', 50_000)
+            ->set('edit_business_usage_percent', 80)
+            ->call('submitEditEntry')
+            ->assertSet('editing_entry_id', null);
+
+        $entry->refresh();
+        $this->assertSame(100_000, (int) $entry->ordinary_amount);
+        $this->assertSame(50_000, (int) $entry->special_amount);
+        $this->assertSame(150_000, (int) $entry->total_amount);
+        $this->assertSame(120_000, (int) $entry->deductible_amount);
+        $this->assertSame('0.80', (string) $entry->business_usage_ratio);
+        $this->assertTrue((bool) $entry->is_manually_adjusted);
+    }
+
+    #[Test]
+    public function submit_edit_entryで期首金額の上書きも保存できる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user, year: 2025);
+        $fiscalYear = $unit->currentFiscalYear;
+
+        $paymentSub = $unit->getAccountByName('事業主借')->subAccounts()->firstOrFail();
+
+        $asset = app(DepreciationService::class)->registerNewStandardCar(
+            $fiscalYear,
+            $paymentSub,
+            [
+                'name' => '期首上書き編集テスト',
+                'acquisition_date' => '2025-01-01',
+                'taxable_amount' => 720_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2025-01-01', 'description' => '期首上書き編集テスト を取得'],
+        );
+
+        $entry = DepreciationEntry::query()
+            ->where('fixed_asset_id', $asset->id)
+            ->where('fiscal_year_id', $fiscalYear->id)
+            ->firstOrFail();
+
+        Livewire::actingAs($user)
+            ->test(FixedAssetsIndex::class)
+            ->call('startEditEntry', $entry->id)
+            ->assertSet('edit_opening_balance', 720_000)
+            ->set('edit_opening_balance', 600_000)
+            ->set('edit_ordinary_amount', 100_000)
+            ->set('edit_special_amount', 0)
+            ->set('edit_business_usage_percent', 100)
+            ->call('submitEditEntry')
+            ->assertSet('editing_entry_id', null);
+
+        $entry->refresh();
+        $this->assertSame(600_000, (int) $entry->opening_balance_override);
+        $this->assertSame(100_000, (int) $entry->ordinary_amount);
+    }
+
+    #[Test]
+    public function start_edit_entryは決算済みの明細を開かない(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user, year: 2025);
+        $fiscalYear = $unit->currentFiscalYear;
+
+        $paymentSub = $unit->getAccountByName('事業主借')->subAccounts()->firstOrFail();
+
+        $asset = app(DepreciationService::class)->registerNewStandardCar(
+            $fiscalYear,
+            $paymentSub,
+            [
+                'name' => '決算済み編集不可テスト',
+                'acquisition_date' => '2025-01-01',
+                'taxable_amount' => 720_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2025-01-01', 'description' => '決算済み編集不可テスト を取得'],
+        );
+
+        $entry = DepreciationEntry::query()
+            ->where('fixed_asset_id', $asset->id)
+            ->where('fiscal_year_id', $fiscalYear->id)
+            ->firstOrFail();
+
+        $fiscalYear->forceFill(['is_closed' => true])->save();
+
+        Livewire::actingAs($user)
+            ->test(FixedAssetsIndex::class)
+            ->call('startEditEntry', $entry->id)
+            ->assertSet('editing_entry_id', null);
     }
 }

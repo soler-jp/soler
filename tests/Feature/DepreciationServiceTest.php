@@ -490,6 +490,7 @@ class DepreciationServiceTest extends TestCase
         $this->assertSame([
             2023 => [
                 'months' => 3,
+                'opening_balance' => 480000,
                 'ordinary_amount' => 30000,
                 'special_amount' => 0,
                 'total_amount' => 30000,
@@ -497,6 +498,7 @@ class DepreciationServiceTest extends TestCase
             ],
             2024 => [
                 'months' => 12,
+                'opening_balance' => 450000,
                 'ordinary_amount' => 120000,
                 'special_amount' => 0,
                 'total_amount' => 120000,
@@ -504,6 +506,7 @@ class DepreciationServiceTest extends TestCase
             ],
             2025 => [
                 'months' => 12,
+                'opening_balance' => 330000,
                 'ordinary_amount' => 120000,
                 'special_amount' => 0,
                 'total_amount' => 120000,
@@ -511,6 +514,7 @@ class DepreciationServiceTest extends TestCase
             ],
             2026 => [
                 'months' => 12,
+                'opening_balance' => 210000,
                 'ordinary_amount' => 120000,
                 'special_amount' => 0,
                 'total_amount' => 120000,
@@ -518,6 +522,7 @@ class DepreciationServiceTest extends TestCase
             ],
             2027 => [
                 'months' => 9,
+                'opening_balance' => 90000,
                 'ordinary_amount' => 90000,
                 'special_amount' => 0,
                 'total_amount' => 90000,
@@ -1252,7 +1257,7 @@ class DepreciationServiceTest extends TestCase
             ->where('fiscal_year_id', $fiscalYear2026->id)
             ->firstOrFail();
 
-        $service->adjustEntry($entry2026, ['total_amount' => 240_000], $user);
+        $service->adjustEntry($entry2026, ['ordinary_amount' => 240_000], $user);
 
         $actual = $service->calculateDepreciationScheduleUntilFullyDepreciated($fixedAsset->fresh());
         $pure = $service->calculateDepreciationScheduleUntilFullyDepreciated($fixedAsset->fresh(), ignoreFactual: true);
@@ -1306,7 +1311,7 @@ class DepreciationServiceTest extends TestCase
             ->where('fiscal_year_id', $fiscalYear2026->id)
             ->firstOrFail();
 
-        $service->adjustEntry($entry2026, ['total_amount' => 120_001], $user);
+        $service->adjustEntry($entry2026, ['ordinary_amount' => 120_001], $user);
 
         $schedule = $service->calculateDepreciationScheduleUntilFullyDepreciated($fixedAsset->fresh());
 
@@ -1355,7 +1360,7 @@ class DepreciationServiceTest extends TestCase
             ->where('fiscal_year_id', $fiscalYear2026->id)
             ->firstOrFail();
 
-        $service->adjustEntry($entry2026, ['total_amount' => 100_000], $user);
+        $service->adjustEntry($entry2026, ['ordinary_amount' => 100_000], $user);
         $service->prepareEntriesFor($fiscalYear2026, $user);
 
         $entry2026->refresh();
@@ -1436,7 +1441,7 @@ class DepreciationServiceTest extends TestCase
         $entry = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->firstOrFail();
 
         $adjusted = $entry->adjust([
-            'total_amount' => 10_001,
+            'ordinary_amount' => 10_001,
         ], $user);
 
         $this->assertSame(10_001, (int) $adjusted->total_amount);
@@ -1538,7 +1543,7 @@ class DepreciationServiceTest extends TestCase
     }
 
     #[Test]
-    public function adjust_entryはspecial_amountがある明細を拒否する(): void
+    public function adjust_entryでspecial_amountを設定できる(): void
     {
         $user = User::factory()->create();
         $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
@@ -1556,7 +1561,223 @@ class DepreciationServiceTest extends TestCase
             $assetSubAccount,
             $paymentSubAccount,
             [
-                'name' => '特別償却テスト資産',
+                'name' => '割増償却テスト資産',
+                'asset_category' => 'machinery',
+                'acquisition_date' => '2025-01-01',
+                'taxable_amount' => 1_200_000,
+                'tax_amount' => 0,
+                'depreciation_method' => FixedAsset::DEPRECIATION_METHOD_STRAIGHT_LINE,
+                'useful_life' => 60,
+            ],
+            ['date' => '2025-01-01', 'description' => '割増償却テスト資産の取得'],
+        );
+
+        $entry = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->firstOrFail();
+
+        $adjusted = app(DepreciationService::class)->adjustEntry($entry, [
+            'ordinary_amount' => 240_000,
+            'special_amount' => 60_000,
+        ], $user);
+
+        $this->assertSame(240_000, (int) $adjusted->ordinary_amount);
+        $this->assertSame(60_000, (int) $adjusted->special_amount);
+        $this->assertSame(300_000, (int) $adjusted->total_amount);
+        $this->assertSame(300_000, (int) $adjusted->deductible_amount);
+        $this->assertTrue((bool) $adjusted->is_manually_adjusted);
+    }
+
+    #[Test]
+    public function adjust_entryで設定したspecial_amountは翌年度以降のスケジュールに反映される(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
+        $fiscalYear2025 = $unit->createFiscalYear(2025, $user);
+        $fiscalYear2026 = $unit->createFiscalYear(2026, $user);
+        $unit->createFiscalYear(2027, $user);
+
+        $assetSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($query) => $query->where('name', '機械装置'))
+            ->firstOrFail();
+        $paymentSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($query) => $query->where('name', 'その他の預金'))
+            ->firstOrFail();
+
+        // 480_000 / 48ヶ月 = 月10_000。年額120_000。
+        $fixedAsset = app(DepreciationService::class)->registerFixedAsset(
+            $fiscalYear2025,
+            $assetSubAccount,
+            $paymentSubAccount,
+            [
+                'name' => '割増償却の連鎖テスト資産',
+                'asset_category' => 'machinery',
+                'acquisition_date' => '2025-01-01',
+                'taxable_amount' => 480_000,
+                'tax_amount' => 0,
+                'depreciation_method' => FixedAsset::DEPRECIATION_METHOD_STRAIGHT_LINE,
+                'useful_life' => 48,
+            ],
+            ['date' => '2025-01-01', 'description' => '割増償却の連鎖テスト資産の取得'],
+        );
+
+        $service = app(DepreciationService::class);
+
+        $entry2025 = DepreciationEntry::query()
+            ->where('fixed_asset_id', $fixedAsset->id)
+            ->where('fiscal_year_id', $fiscalYear2025->id)
+            ->firstOrFail();
+
+        // 2025年に普通120_000 + 割増60_000 = 合計180_000を設定
+        $service->adjustEntry($entry2025, [
+            'ordinary_amount' => 120_000,
+            'special_amount' => 60_000,
+        ], $user);
+
+        $schedule = $service->calculateDepreciationScheduleUntilFullyDepreciated($fixedAsset->fresh());
+
+        // 2025年末の未償却残高は 480_000 - 180_000 = 300_000
+        $this->assertSame(180_000, $schedule[2025]['total_amount']);
+        $this->assertSame(60_000, $schedule[2025]['special_amount']);
+        $this->assertSame(300_000, $schedule[2025]['ending_balance']);
+        $this->assertSame(300_000, $service->calculateOpeningBalanceFor($fixedAsset->fresh(), $fiscalYear2026));
+
+        // 2026年度以降も未償却残高が正しく連鎖する
+        $this->assertSame(180_000, $schedule[2026]['ending_balance']);
+        $this->assertSame(60_000, $schedule[2027]['ending_balance']);
+    }
+
+    #[Test]
+    public function adjust_entryでopening_balanceを上書きすると翌年度以降のスケジュールに連鎖する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
+        $fiscalYear2025 = $unit->createFiscalYear(2025, $user);
+        $fiscalYear2026 = $unit->createFiscalYear(2026, $user);
+        $unit->createFiscalYear(2027, $user);
+
+        $assetSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($query) => $query->where('name', '機械装置'))
+            ->firstOrFail();
+        $paymentSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($query) => $query->where('name', 'その他の預金'))
+            ->firstOrFail();
+
+        // 480_000 / 48ヶ月 = 月10_000 → 年120_000
+        $fixedAsset = app(DepreciationService::class)->registerFixedAsset(
+            $fiscalYear2025,
+            $assetSubAccount,
+            $paymentSubAccount,
+            [
+                'name' => '期首上書きテスト資産',
+                'asset_category' => 'machinery',
+                'acquisition_date' => '2025-01-01',
+                'taxable_amount' => 480_000,
+                'tax_amount' => 0,
+                'depreciation_method' => FixedAsset::DEPRECIATION_METHOD_STRAIGHT_LINE,
+                'useful_life' => 48,
+            ],
+            ['date' => '2025-01-01', 'description' => '期首上書きテスト資産の取得'],
+        );
+
+        $service = app(DepreciationService::class);
+
+        $entry2025 = DepreciationEntry::query()
+            ->where('fixed_asset_id', $fixedAsset->id)
+            ->where('fiscal_year_id', $fiscalYear2025->id)
+            ->firstOrFail();
+
+        // 2025年の期首金額を 480_000 → 400_000 に上書き。ordinary は 100_000 に。
+        $adjusted = $service->adjustEntry($entry2025, [
+            'opening_balance' => 400_000,
+            'ordinary_amount' => 100_000,
+        ], $user);
+
+        $this->assertSame(400_000, (int) $adjusted->opening_balance_override);
+
+        $schedule = $service->calculateDepreciationScheduleUntilFullyDepreciated($fixedAsset->fresh());
+
+        // 2025年: opening = 400_000, total = 100_000, ending = 300_000
+        $this->assertSame(400_000, $schedule[2025]['opening_balance']);
+        $this->assertSame(300_000, $schedule[2025]['ending_balance']);
+
+        // 翌年度 (2026) の期首は前年末残高 300_000 を継承
+        $this->assertSame(300_000, $service->calculateOpeningBalanceFor($fixedAsset->fresh(), $fiscalYear2026));
+        $this->assertSame(300_000, $schedule[2026]['opening_balance']);
+    }
+
+    #[Test]
+    public function adjust_entryで入力したopening_balanceがreference値と等しければoverrideはクリアされる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
+        $fiscalYear2025 = $unit->createFiscalYear(2025, $user);
+
+        $assetSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($query) => $query->where('name', '機械装置'))
+            ->firstOrFail();
+        $paymentSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($query) => $query->where('name', 'その他の預金'))
+            ->firstOrFail();
+
+        $fixedAsset = app(DepreciationService::class)->registerFixedAsset(
+            $fiscalYear2025,
+            $assetSubAccount,
+            $paymentSubAccount,
+            [
+                'name' => 'override クリアテスト資産',
+                'asset_category' => 'machinery',
+                'acquisition_date' => '2025-01-01',
+                'taxable_amount' => 480_000,
+                'tax_amount' => 0,
+                'depreciation_method' => FixedAsset::DEPRECIATION_METHOD_STRAIGHT_LINE,
+                'useful_life' => 48,
+            ],
+            ['date' => '2025-01-01', 'description' => 'override クリアテスト資産の取得'],
+        );
+
+        $service = app(DepreciationService::class);
+
+        $entry = DepreciationEntry::query()
+            ->where('fixed_asset_id', $fixedAsset->id)
+            ->where('fiscal_year_id', $fiscalYear2025->id)
+            ->firstOrFail();
+
+        // 一度上書きしてから
+        $service->adjustEntry($entry, [
+            'opening_balance' => 400_000,
+            'ordinary_amount' => 100_000,
+        ], $user);
+
+        $this->assertSame(400_000, (int) $entry->fresh()->opening_balance_override);
+
+        // reference値 (取得年度なので acquisition_cost = 480_000) と等しい値を入れて上書きを解除
+        $service->adjustEntry($entry->fresh(), [
+            'opening_balance' => 480_000,
+            'ordinary_amount' => 100_000,
+        ], $user);
+
+        $this->assertNull($entry->fresh()->opening_balance_override);
+    }
+
+    #[Test]
+    public function adjust_entryは決算済み年度の明細を拒否する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
+        $fiscalYear2025 = $unit->createFiscalYear(2025, $user);
+
+        $assetSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($query) => $query->where('name', '機械装置'))
+            ->firstOrFail();
+        $paymentSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($query) => $query->where('name', 'その他の預金'))
+            ->firstOrFail();
+
+        $fixedAsset = app(DepreciationService::class)->registerFixedAsset(
+            $fiscalYear2025,
+            $assetSubAccount,
+            $paymentSubAccount,
+            [
+                'name' => '決算済み年度テスト資産',
                 'asset_category' => 'machinery',
                 'acquisition_date' => '2025-01-01',
                 'taxable_amount' => 120_000,
@@ -1564,19 +1785,17 @@ class DepreciationServiceTest extends TestCase
                 'depreciation_method' => FixedAsset::DEPRECIATION_METHOD_STRAIGHT_LINE,
                 'useful_life' => 60,
             ],
-            ['date' => '2025-01-01', 'description' => '特別償却テスト資産の取得'],
+            ['date' => '2025-01-01', 'description' => '決算済み年度テスト資産の取得'],
         );
 
         $entry = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->firstOrFail();
-        $entry->forceFill([
-            'special_amount' => 1,
-            'total_amount' => (int) $entry->ordinary_amount + 1,
-        ])->save();
+
+        $fiscalYear2025->forceFill(['is_closed' => true])->save();
 
         $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('特別償却額がある減価償却明細は手動調整できません。');
+        $this->expectExceptionMessage('決算済みの年度の減価償却明細は調整できません。');
 
-        app(DepreciationService::class)->adjustEntry($entry->fresh(), ['total_amount' => 10_000], $user);
+        app(DepreciationService::class)->adjustEntry($entry->fresh(), ['ordinary_amount' => 10_000], $user);
     }
 
     #[Test]

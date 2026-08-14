@@ -35,10 +35,23 @@ return [
                 'calc_amount' => '計算償却費',
                 'calc_ending' => '計算未償却残高',
                 'actual_amount' => '反映償却費',
-                'actual_ending' => '反映未償却残高',
+                'opening_balance' => '期首金額',
+                'ordinary_amount' => '普通償却',
+                'special_amount' => '割増償却',
+                'business_usage_percent' => '事業使用割合',
+                'deductible_amount' => '経費算入額',
+                'ending_balance' => '残高',
+                'actions' => '',
             ],
             'year_with_months' => ':year 年 (:months ヶ月)',
             'acquisition_row' => '取得時 (:date)',
+            'manually_adjusted_badge' => '手動調整',
+            'opening_override_badge' => '期首上書き',
+            'edit' => [
+                'start' => '編集',
+                'submit' => '保存',
+                'cancel' => 'キャンセル',
+            ],
         ],
     ],
 
@@ -93,6 +106,8 @@ return [
         'registration_failed' => '固定資産の登録に失敗しました',
         'opening_transfer_registered' => '期首残高として計上しました。',
         'opening_transfer_failed' => '期首残高の計上に失敗しました',
+        'adjusted' => '減価償却明細を更新しました。',
+        'adjust_failed' => '減価償却明細の更新に失敗しました',
     ],
 
     'opening_transfer' => [
