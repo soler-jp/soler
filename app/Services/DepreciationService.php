@@ -919,6 +919,40 @@ class DepreciationService
         $expenseSubAccount = $this->resolveDepreciationExpenseSubAccount($entry->fiscalYear);
         $assetSubAccount = $this->resolveFixedAssetSubAccount($entry->fiscalYear, $entry->fixedAsset);
 
+        $totalAmount = (int) $entry->total_amount;
+        $deductibleAmount = (int) $entry->deductible_amount;
+        $householdAmount = $totalAmount - $deductibleAmount;
+
+        $journalEntries = [
+            [
+                'sub_account_id' => $expenseSubAccount->id,
+                'type' => JournalEntry::TYPE_DEBIT,
+                'net_amount' => $deductibleAmount,
+                'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+                'tax_amount' => 0,
+            ],
+        ];
+
+        if ($householdAmount > 0) {
+            $ownerDrawSubAccount = $this->resolveOwnerDrawSubAccount($entry->fiscalYear);
+
+            $journalEntries[] = [
+                'sub_account_id' => $ownerDrawSubAccount->id,
+                'type' => JournalEntry::TYPE_DEBIT,
+                'net_amount' => $householdAmount,
+                'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+                'tax_amount' => 0,
+            ];
+        }
+
+        $journalEntries[] = [
+            'sub_account_id' => $assetSubAccount->id,
+            'type' => JournalEntry::TYPE_CREDIT,
+            'net_amount' => $totalAmount,
+            'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            'tax_amount' => 0,
+        ];
+
         $transaction = $this->transactionRegistrar->register(
             $entry->fiscalYear,
             [
@@ -927,22 +961,7 @@ class DepreciationService
                 'is_adjusting_entry' => true,
                 'adjusting_entry_type' => Transaction::ADJUSTING_ENTRY_TYPE_DEPRECIATION,
             ],
-            [
-                [
-                    'sub_account_id' => $expenseSubAccount->id,
-                    'type' => JournalEntry::TYPE_DEBIT,
-                    'net_amount' => $entry->deductible_amount,
-                    'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
-                    'tax_amount' => 0,
-                ],
-                [
-                    'sub_account_id' => $assetSubAccount->id,
-                    'type' => JournalEntry::TYPE_CREDIT,
-                    'net_amount' => $entry->deductible_amount,
-                    'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
-                    'tax_amount' => 0,
-                ],
-            ],
+            $journalEntries,
             $actor,
         );
 
@@ -991,6 +1010,17 @@ class DepreciationService
 
         if ($subAccount === null) {
             throw new \RuntimeException('減価償却費の補助科目が見つかりません。');
+        }
+
+        return $subAccount;
+    }
+
+    private function resolveOwnerDrawSubAccount(FiscalYear $fiscalYear): SubAccount
+    {
+        $subAccount = $fiscalYear->businessUnit->getSubAccountByName('事業主貸', '事業主貸');
+
+        if ($subAccount === null) {
+            throw new \RuntimeException('事業主貸の補助科目が見つかりません。');
         }
 
         return $subAccount;

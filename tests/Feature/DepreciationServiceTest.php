@@ -1960,6 +1960,80 @@ class DepreciationServiceTest extends TestCase
     }
 
     #[Test]
+    public function register_transaction_forは事業使用割合が100未満のとき家事按分分を事業主貸に振る(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '家事按分テスト事業体']);
+        $fiscalYear2025 = $unit->createFiscalYear(2025, $user);
+
+        $assetSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($query) => $query->where('name', '機械装置'))
+            ->firstOrFail();
+        $paymentSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($query) => $query->where('name', 'その他の預金'))
+            ->firstOrFail();
+        $expenseSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($query) => $query->where('name', '減価償却費'))
+            ->firstOrFail();
+        $ownerDrawSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($query) => $query->where('name', '事業主貸'))
+            ->firstOrFail();
+
+        // 1_200_000 / 48ヶ月 = 月25_000。2025年一杯で total = 300_000。
+        $fixedAsset = app(DepreciationService::class)->registerFixedAsset(
+            $fiscalYear2025,
+            $assetSubAccount,
+            $paymentSubAccount,
+            [
+                'name' => '家事按分対象機',
+                'asset_category' => 'machinery',
+                'acquisition_date' => '2025-01-01',
+                'taxable_amount' => 1_200_000,
+                'tax_amount' => 0,
+                'depreciation_method' => 'straight_line',
+                'useful_life' => 48,
+            ],
+            ['date' => '2025-01-01', 'description' => '家事按分対象機購入'],
+        );
+
+        $entry = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->firstOrFail();
+
+        // 事業使用割合80%で記帳
+        // → 減価償却費 240_000 / 事業主貸 60_000 / 機械装置 300_000
+        app(DepreciationService::class)->postWithRatio($entry, 0.80, $user);
+
+        $transaction = Transaction::findOrFail($entry->fresh()->transaction_id);
+        $this->assertCount(3, $transaction->journalEntries);
+
+        $this->assertTrue(
+            $transaction->journalEntries->contains(
+                fn (JournalEntry $je) => $je->type === JournalEntry::TYPE_DEBIT
+                    && $je->sub_account_id === $expenseSubAccount->id
+                    && $je->net_amount === 240_000
+            ),
+            '減価償却費の借方が deductible_amount で計上されている',
+        );
+
+        $this->assertTrue(
+            $transaction->journalEntries->contains(
+                fn (JournalEntry $je) => $je->type === JournalEntry::TYPE_DEBIT
+                    && $je->sub_account_id === $ownerDrawSubAccount->id
+                    && $je->net_amount === 60_000
+            ),
+            '事業主貸の借方が家事按分分 (total - deductible) で計上されている',
+        );
+
+        $this->assertTrue(
+            $transaction->journalEntries->contains(
+                fn (JournalEntry $je) => $je->type === JournalEntry::TYPE_CREDIT
+                    && $je->sub_account_id === $assetSubAccount->id
+                    && $je->net_amount === 300_000
+            ),
+            '固定資産の貸方が total_amount で計上されている',
+        );
+    }
+
+    #[Test]
     public function register_transaction_forは他ユーザーのentryを記帳できない()
     {
         $user = User::factory()->create();
