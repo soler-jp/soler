@@ -27,6 +27,19 @@ return [
             'disposed' => '除却済',
             'in_use' => '使用中',
         ],
+        'schedule' => [
+            'toggle_show' => '償却スケジュール',
+            'toggle_hide' => '閉じる',
+            'columns' => [
+                'year' => '年 (月数)',
+                'calc_amount' => '計算償却費',
+                'calc_ending' => '計算未償却残高',
+                'actual_amount' => '反映償却費',
+                'actual_ending' => '反映未償却残高',
+            ],
+            'year_with_months' => ':year 年 (:months ヶ月)',
+            'acquisition_row' => '取得時 (:date)',
+        ],
     ],
 
     'units' => [

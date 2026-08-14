@@ -83,12 +83,16 @@
                                     <th class="py-2 pr-3 font-medium text-right">{{ __('fixed_assets.list.columns.acquisition_cost') }}</th>
                                     <th class="py-2 pr-3 font-medium text-right">{{ __('fixed_assets.list.columns.useful_life') }}</th>
                                     <th class="py-2 pr-3 font-medium">{{ __('fixed_assets.list.columns.status') }}</th>
+                                    <th class="py-2 pr-3 font-medium"></th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-line">
                                 @foreach ($this->fixedAssets as $asset)
-                                    @php $needsOpeningTransfer = $this->assetNeedsOpeningTransfer($asset); @endphp
-                                    <tr>
+                                    @php
+                                        $needsOpeningTransfer = $this->assetNeedsOpeningTransfer($asset);
+                                        $isExpanded = in_array($asset->id, $expanded_asset_ids, true);
+                                    @endphp
+                                    <tr wire:key="fixed-asset-{{ $asset->id }}">
                                         <td class="py-2 pr-3">
                                             <div class="font-medium text-content">{{ $asset->name }}</div>
                                             <div class="text-xs text-content-muted">{{ $asset->account?->name }}</div>
@@ -120,7 +124,51 @@
                                                 @endif
                                             </div>
                                         </td>
+                                        <td class="py-2 pr-3 text-right">
+                                            <button type="button"
+                                                wire:click="toggleAssetSchedule({{ $asset->id }})"
+                                                class="text-xs px-2 py-0.5 rounded-control bg-surface text-content border border-line hover:bg-surface-muted">
+                                                {{ $isExpanded ? __('fixed_assets.list.schedule.toggle_hide') : __('fixed_assets.list.schedule.toggle_show') }}
+                                            </button>
+                                        </td>
                                     </tr>
+                                    @if ($isExpanded)
+                                        <tr wire:key="fixed-asset-schedule-{{ $asset->id }}">
+                                            <td colspan="7" class="py-3 pr-3">
+                                                <div class="inline-block rounded-card border border-line bg-surface-muted p-3">
+                                                    <table class="text-xs">
+                                                        <thead class="text-left text-content-muted border-b border-line">
+                                                            <tr>
+                                                                <th class="py-1 px-3 font-medium">{{ __('fixed_assets.list.schedule.columns.year') }}</th>
+                                                                <th class="py-1 px-3 font-medium text-right border-l-2 border-line">{{ __('fixed_assets.list.schedule.columns.calc_amount') }}</th>
+                                                                <th class="py-1 px-3 font-medium text-right">{{ __('fixed_assets.list.schedule.columns.calc_ending') }}</th>
+                                                                <th class="py-1 px-3 font-medium text-right border-l-2 border-line">{{ __('fixed_assets.list.schedule.columns.actual_amount') }}</th>
+                                                                <th class="py-1 px-3 font-medium text-right">{{ __('fixed_assets.list.schedule.columns.actual_ending') }}</th>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody class="divide-y divide-line">
+                                                            <tr>
+                                                                <td class="py-1 px-3 tabular-nums text-content-muted">{{ __('fixed_assets.list.schedule.acquisition_row', ['date' => $asset->acquisition_date?->format('Y-m-d')]) }}</td>
+                                                                <td class="py-1 px-3 text-right tabular-nums text-content-muted border-l-2 border-line">-</td>
+                                                                <td class="py-1 px-3 text-right tabular-nums text-content-muted">{{ number_format((int) $asset->acquisition_cost) }}</td>
+                                                                <td class="py-1 px-3 text-right tabular-nums text-content-muted border-l-2 border-line">-</td>
+                                                                <td class="py-1 px-3 text-right tabular-nums text-content-muted">{{ number_format((int) $asset->acquisition_cost) }}</td>
+                                                            </tr>
+                                                            @foreach ($this->assetSchedule($asset) as $row)
+                                                                <tr @class(['bg-status-warning' => $row['is_current']])>
+                                                                    <td class="py-1 px-3 tabular-nums text-content">{{ __('fixed_assets.list.schedule.year_with_months', ['year' => $row['year'], 'months' => $row['months']]) }}</td>
+                                                                    <td class="py-1 px-3 text-right tabular-nums text-content border-l-2 border-line">{{ $row['calc_amount'] !== null ? number_format($row['calc_amount']) : '-' }}</td>
+                                                                    <td class="py-1 px-3 text-right tabular-nums text-content-muted">{{ $row['calc_ending'] !== null ? number_format($row['calc_ending']) : '-' }}</td>
+                                                                    <td class="py-1 px-3 text-right tabular-nums text-content border-l-2 border-line">{{ $row['actual_amount'] !== null ? number_format($row['actual_amount']) : '-' }}</td>
+                                                                    <td class="py-1 px-3 text-right tabular-nums text-content-muted">{{ $row['actual_ending'] !== null ? number_format($row['actual_ending']) : '-' }}</td>
+                                                                </tr>
+                                                            @endforeach
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    @endif
                                 @endforeach
                             </tbody>
                         </table>

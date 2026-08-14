@@ -705,4 +705,115 @@ class FixedAssetsIndexTest extends TestCase
             ->assertDontSee(__('fixed_assets.opening_transfer.not_booked_label'))
             ->assertDontSee(__('fixed_assets.opening_transfer.actions.start'));
     }
+
+    #[Test]
+    public function 償却スケジュールのアコーディオンを開閉すると計算列と反映列が表示される(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user, year: 2025);
+        $fiscalYear = $unit->currentFiscalYear;
+
+        $paymentSub = $unit->getAccountByName('事業主借')->subAccounts()->firstOrFail();
+
+        $service = app(DepreciationService::class);
+        $asset = $service->registerNewStandardCar(
+            $fiscalYear,
+            $paymentSub,
+            [
+                'name' => 'スケジュール表示テスト',
+                'acquisition_date' => '2025-01-01',
+                'taxable_amount' => 720_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2025-01-01', 'description' => 'スケジュール表示テスト を取得'],
+        );
+
+        $component = Livewire::actingAs($user)->test(FixedAssetsIndex::class);
+
+        $component->assertDontSee(__('fixed_assets.list.schedule.columns.calc_amount'));
+
+        $component->call('toggleAssetSchedule', $asset->id)
+            ->assertSet('expanded_asset_ids', [$asset->id])
+            ->assertSee(__('fixed_assets.list.schedule.columns.calc_amount'))
+            ->assertSee(__('fixed_assets.list.schedule.columns.actual_amount'))
+            ->assertSee(__('fixed_assets.list.schedule.acquisition_row', ['date' => '2025-01-01']))
+            ->assertSee(__('fixed_assets.list.schedule.year_with_months', ['year' => 2025, 'months' => 12]));
+
+        $component->call('toggleAssetSchedule', $asset->id)
+            ->assertSet('expanded_asset_ids', [])
+            ->assertDontSee(__('fixed_assets.list.schedule.columns.calc_amount'));
+    }
+
+    #[Test]
+    public function 複数の資産のスケジュールを同時に展開できる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user, year: 2025);
+        $fiscalYear = $unit->currentFiscalYear;
+
+        $paymentSub = $unit->getAccountByName('事業主借')->subAccounts()->firstOrFail();
+
+        $service = app(DepreciationService::class);
+        $assetA = $service->registerNewStandardCar($fiscalYear, $paymentSub, [
+            'name' => '複数展開A',
+            'acquisition_date' => '2025-01-01',
+            'taxable_amount' => 720_000,
+            'tax_amount' => 0,
+        ], ['date' => '2025-01-01', 'description' => '複数展開A を取得']);
+        $assetB = $service->registerNewStandardCar($fiscalYear, $paymentSub, [
+            'name' => '複数展開B',
+            'acquisition_date' => '2025-02-01',
+            'taxable_amount' => 480_000,
+            'tax_amount' => 0,
+        ], ['date' => '2025-02-01', 'description' => '複数展開B を取得']);
+
+        Livewire::actingAs($user)
+            ->test(FixedAssetsIndex::class)
+            ->call('toggleAssetSchedule', $assetA->id)
+            ->call('toggleAssetSchedule', $assetB->id)
+            ->assertSet('expanded_asset_ids', [$assetA->id, $assetB->id])
+            ->call('toggleAssetSchedule', $assetA->id)
+            ->assertSet('expanded_asset_ids', [$assetB->id]);
+    }
+
+    #[Test]
+    public function 手動調整の後は償却スケジュールで計算列と反映列に差が出る(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user, year: 2025);
+        $fiscalYear = $unit->currentFiscalYear;
+
+        $paymentSub = $unit->getAccountByName('事業主借')->subAccounts()->firstOrFail();
+
+        $service = app(DepreciationService::class);
+        $asset = $service->registerNewStandardCar(
+            $fiscalYear,
+            $paymentSub,
+            [
+                'name' => '手動調整表示テスト',
+                'acquisition_date' => '2025-01-01',
+                'taxable_amount' => 720_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2025-01-01', 'description' => '手動調整表示テスト を取得'],
+        );
+
+        $entry = DepreciationEntry::query()
+            ->where('fixed_asset_id', $asset->id)
+            ->where('fiscal_year_id', $fiscalYear->id)
+            ->firstOrFail();
+
+        $service->adjustEntry($entry, ['total_amount' => 111_111], $user);
+
+        $rows = Livewire::actingAs($user)
+            ->test(FixedAssetsIndex::class)
+            ->call('toggleAssetSchedule', $asset->id)
+            ->instance()
+            ->assetSchedule($asset->fresh());
+
+        $this->assertSame(2025, $rows[0]['year']);
+        $this->assertSame(120_240, $rows[0]['calc_amount']);
+        $this->assertSame(111_111, $rows[0]['actual_amount']);
+        $this->assertNotSame($rows[0]['calc_ending'], $rows[0]['actual_ending']);
+    }
 }

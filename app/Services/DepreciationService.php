@@ -287,7 +287,8 @@ class DepreciationService
      */
     #[SkipActorGuard('read-only な減価償却スケジュール計算。呼び出し側で FixedAsset を actor でガードする前提。')]
     public function calculateDepreciationScheduleUntilFullyDepreciated(
-        FixedAsset $asset
+        FixedAsset $asset,
+        bool $ignoreFactual = false,
     ): array {
         $acquisitionDate = $asset->acquisition_date?->toDateString();
 
@@ -303,10 +304,12 @@ class DepreciationService
             ? 0
             : (int) round(((int) $asset->acquisition_cost) * $depreciationRate, 0, PHP_ROUND_HALF_UP);
 
-        $factualEntries = $asset->depreciationEntries()
-            ->with('fiscalYear:id,year')
-            ->get()
-            ->keyBy(fn (DepreciationEntry $entry): int => (int) $entry->fiscalYear->year);
+        $factualEntries = $ignoreFactual
+            ? collect()
+            : $asset->depreciationEntries()
+                ->with('fiscalYear:id,year')
+                ->get()
+                ->keyBy(fn (DepreciationEntry $entry): int => (int) $entry->fiscalYear->year);
 
         $schedule = [];
 

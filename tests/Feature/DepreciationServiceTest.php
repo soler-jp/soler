@@ -1212,6 +1212,60 @@ class DepreciationServiceTest extends TestCase
     }
 
     #[Test]
+    public function ignore_factualを指定するとfactualentryを無視して純粋計算のスケジュールを返す(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
+        $fiscalYear2025 = $unit->createFiscalYear(2025, $user);
+        $fiscalYear2026 = $unit->createFiscalYear(2026, $user);
+        $unit->createFiscalYear(2027, $user);
+        $unit->createFiscalYear(2028, $user);
+
+        $assetSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($query) => $query->where('name', '機械装置'))
+            ->firstOrFail();
+        $paymentSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($query) => $query->where('name', 'その他の預金'))
+            ->firstOrFail();
+
+        $fixedAsset = app(DepreciationService::class)->registerFixedAsset(
+            $fiscalYear2025,
+            $assetSubAccount,
+            $paymentSubAccount,
+            [
+                'name' => 'ignore_factualテスト資産',
+                'asset_category' => 'machinery',
+                'acquisition_date' => '2025-01-01',
+                'taxable_amount' => 480_000,
+                'tax_amount' => 0,
+                'depreciation_method' => FixedAsset::DEPRECIATION_METHOD_STRAIGHT_LINE,
+                'useful_life' => 48,
+            ],
+            ['date' => '2025-01-01', 'description' => 'ignore_factualテスト資産の取得'],
+        );
+
+        $service = app(DepreciationService::class);
+        $service->prepareEntriesFor($fiscalYear2026, $user);
+
+        $entry2026 = DepreciationEntry::query()
+            ->where('fixed_asset_id', $fixedAsset->id)
+            ->where('fiscal_year_id', $fiscalYear2026->id)
+            ->firstOrFail();
+
+        $service->adjustEntry($entry2026, ['total_amount' => 240_000], $user);
+
+        $actual = $service->calculateDepreciationScheduleUntilFullyDepreciated($fixedAsset->fresh());
+        $pure = $service->calculateDepreciationScheduleUntilFullyDepreciated($fixedAsset->fresh(), ignoreFactual: true);
+
+        $this->assertSame(240_000, $actual[2026]['total_amount']);
+        $this->assertSame(120_000, $pure[2026]['total_amount']);
+        $this->assertSame(240_000, $pure[2026]['ending_balance']);
+        $this->assertSame(0, $actual[2027]['ending_balance']);
+        $this->assertArrayNotHasKey(2028, $actual);
+        $this->assertArrayHasKey(2028, $pure);
+    }
+
+    #[Test]
     public function 手動調整済みentryは翌年度以降のスケジュール計算に連鎖する(): void
     {
         $user = User::factory()->create();

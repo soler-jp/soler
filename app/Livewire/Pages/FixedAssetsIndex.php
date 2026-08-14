@@ -74,6 +74,11 @@ class FixedAssetsIndex extends Component
 
     public ?int $opening_transfer_asset_id = null;
 
+    /**
+     * @var list<int>
+     */
+    public array $expanded_asset_ids = [];
+
     public function mount(): void
     {
         $fiscalYear = $this->fiscalYear();
@@ -441,6 +446,53 @@ class FixedAssetsIndex extends Component
     public function assetNeedsOpeningTransfer(FixedAsset $asset): bool
     {
         return $asset->needsInitialOpeningTransfer($this->fiscalYear());
+    }
+
+    public function toggleAssetSchedule(int $assetId): void
+    {
+        if (in_array($assetId, $this->expanded_asset_ids, true)) {
+            $this->expanded_asset_ids = array_values(array_filter(
+                $this->expanded_asset_ids,
+                fn (int $id): bool => $id !== $assetId,
+            ));
+
+            return;
+        }
+
+        $this->expanded_asset_ids[] = $assetId;
+    }
+
+    /**
+     * @return list<array{
+     *     year: int,
+     *     months: int,
+     *     calc_amount: int|null,
+     *     calc_ending: int|null,
+     *     actual_amount: int|null,
+     *     actual_ending: int|null,
+     *     is_current: bool,
+     * }>
+     */
+    public function assetSchedule(FixedAsset $asset): array
+    {
+        $service = app(DepreciationService::class);
+        $actual = $service->calculateDepreciationScheduleUntilFullyDepreciated($asset);
+        $calc = $service->calculateDepreciationScheduleUntilFullyDepreciated($asset, ignoreFactual: true);
+
+        $years = array_values(array_unique([...array_keys($actual), ...array_keys($calc)]));
+        sort($years);
+
+        $currentYear = $this->fiscalYear()->year;
+
+        return array_map(fn (int $year): array => [
+            'year' => $year,
+            'months' => (int) ($actual[$year]['months'] ?? $calc[$year]['months'] ?? 0),
+            'calc_amount' => isset($calc[$year]) ? (int) $calc[$year]['total_amount'] : null,
+            'calc_ending' => isset($calc[$year]) ? (int) $calc[$year]['ending_balance'] : null,
+            'actual_amount' => isset($actual[$year]) ? (int) $actual[$year]['total_amount'] : null,
+            'actual_ending' => isset($actual[$year]) ? (int) $actual[$year]['ending_balance'] : null,
+            'is_current' => $year === $currentYear,
+        ], $years);
     }
 
     /**
