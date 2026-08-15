@@ -883,16 +883,20 @@ class FixedAssetsIndexTest extends TestCase
 
         $paymentSub = $unit->getAccountByName('事業主借')->subAccounts()->firstOrFail();
 
+        // 過年度 (2024) 取得 → 2025 の entry で期首上書き可能。
+        // 720_000 / 償却率 0.167 (=ceil(12/72*1000)/1000) → 年 120_240
+        // 2024: 12ヶ月, ordinary = 120_240, ending = 599_760
         $asset = app(DepreciationService::class)->registerNewStandardCar(
             $fiscalYear,
             $paymentSub,
             [
                 'name' => '期首上書き編集テスト',
-                'acquisition_date' => '2025-01-01',
+                'acquisition_date' => '2024-01-01',
                 'taxable_amount' => 720_000,
                 'tax_amount' => 0,
             ],
-            ['date' => '2025-01-01', 'description' => '期首上書き編集テスト を取得'],
+            ['date' => '2024-01-01', 'description' => '期首上書き編集テスト を取得'],
+            true,
         );
 
         $entry = DepreciationEntry::query()
@@ -903,8 +907,8 @@ class FixedAssetsIndexTest extends TestCase
         Livewire::actingAs($user)
             ->test(FixedAssetsIndex::class)
             ->call('startEditEntry', $entry->id)
-            ->assertSet('edit_opening_balance', 720_000)
-            ->set('edit_opening_balance', 600_000)
+            ->assertSet('edit_opening_balance', 599_760)
+            ->set('edit_opening_balance', 500_000)
             ->set('edit_ordinary_amount', 100_000)
             ->set('edit_special_amount', 0)
             ->set('edit_business_usage_percent', 100)
@@ -912,7 +916,7 @@ class FixedAssetsIndexTest extends TestCase
             ->assertSet('editing_entry_id', null);
 
         $entry->refresh();
-        $this->assertSame(600_000, (int) $entry->opening_balance_override);
+        $this->assertSame(500_000, (int) $entry->opening_balance_override);
         $this->assertSame(100_000, (int) $entry->ordinary_amount);
     }
 

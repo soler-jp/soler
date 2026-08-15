@@ -1748,7 +1748,9 @@ class DepreciationServiceTest extends TestCase
             ->whereHas('account', fn ($query) => $query->where('name', 'その他の預金'))
             ->firstOrFail();
 
-        // 480_000 / 48ヶ月 = 月10_000 → 年120_000
+        // 過年度 (2024) 取得。480_000 / 48ヶ月 = 月10_000 → 年120_000
+        // 2024 は 12ヶ月、ordinary = 120_000、ending = 360_000
+        // → 2025 の reference opening = 360_000
         $fixedAsset = app(DepreciationService::class)->registerFixedAsset(
             $fiscalYear2025,
             $assetSubAccount,
@@ -1756,13 +1758,14 @@ class DepreciationServiceTest extends TestCase
             [
                 'name' => '期首上書きテスト資産',
                 'asset_category' => 'machinery',
-                'acquisition_date' => '2025-01-01',
+                'acquisition_date' => '2024-01-01',
                 'taxable_amount' => 480_000,
                 'tax_amount' => 0,
                 'depreciation_method' => FixedAsset::DEPRECIATION_METHOD_STRAIGHT_LINE,
                 'useful_life' => 48,
             ],
-            ['date' => '2025-01-01', 'description' => '期首上書きテスト資産の取得'],
+            ['date' => '2024-01-01', 'description' => '期首上書きテスト資産の取得'],
+            true,
         );
 
         $service = app(DepreciationService::class);
@@ -1772,7 +1775,7 @@ class DepreciationServiceTest extends TestCase
             ->where('fiscal_year_id', $fiscalYear2025->id)
             ->firstOrFail();
 
-        // 2025年の期首金額を 480_000 → 400_000 に上書き。ordinary は 100_000 に。
+        // 2025年の期首金額を 360_000 → 400_000 に上書き。ordinary は 100_000 に。
         $adjusted = $service->adjustEntry($entry2025, [
             'opening_balance' => 400_000,
             'ordinary_amount' => 100_000,
@@ -1805,6 +1808,7 @@ class DepreciationServiceTest extends TestCase
             ->whereHas('account', fn ($query) => $query->where('name', 'その他の預金'))
             ->firstOrFail();
 
+        // 過年度 (2024) 取得。2025 の reference opening = 360_000 (上のテストと同じ)
         $fixedAsset = app(DepreciationService::class)->registerFixedAsset(
             $fiscalYear2025,
             $assetSubAccount,
@@ -1812,13 +1816,14 @@ class DepreciationServiceTest extends TestCase
             [
                 'name' => 'override クリアテスト資産',
                 'asset_category' => 'machinery',
-                'acquisition_date' => '2025-01-01',
+                'acquisition_date' => '2024-01-01',
                 'taxable_amount' => 480_000,
                 'tax_amount' => 0,
                 'depreciation_method' => FixedAsset::DEPRECIATION_METHOD_STRAIGHT_LINE,
                 'useful_life' => 48,
             ],
-            ['date' => '2025-01-01', 'description' => 'override クリアテスト資産の取得'],
+            ['date' => '2024-01-01', 'description' => 'override クリアテスト資産の取得'],
+            true,
         );
 
         $service = app(DepreciationService::class);
@@ -1836,13 +1841,520 @@ class DepreciationServiceTest extends TestCase
 
         $this->assertSame(400_000, (int) $entry->fresh()->opening_balance_override);
 
-        // reference値 (取得年度なので acquisition_cost = 480_000) と等しい値を入れて上書きを解除
+        // reference値 (schedule 計算値 360_000) と等しい値を入れて上書きを解除
         $service->adjustEntry($entry->fresh(), [
-            'opening_balance' => 480_000,
+            'opening_balance' => 360_000,
             'ordinary_amount' => 100_000,
         ], $user);
 
         $this->assertNull($entry->fresh()->opening_balance_override);
+    }
+
+    #[Test]
+    public function adjust_entryは当年度取得のentryでopening_balanceの上書きを拒否する_p3(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
+        $fiscalYear2025 = $unit->createFiscalYear(2025, $user);
+
+        $assetSubAccount = $unit->getSubAccountByName('機械装置', '機械装置');
+        $paymentSubAccount = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+
+        // 当年度 (2025) 取得
+        $fixedAsset = app(DepreciationService::class)->registerFixedAsset(
+            $fiscalYear2025,
+            $assetSubAccount,
+            $paymentSubAccount,
+            [
+                'name' => '当年度取得の期首上書き拒否テスト',
+                'asset_category' => 'machinery',
+                'acquisition_date' => '2025-01-01',
+                'taxable_amount' => 480_000,
+                'tax_amount' => 0,
+                'depreciation_method' => FixedAsset::DEPRECIATION_METHOD_STRAIGHT_LINE,
+                'useful_life' => 48,
+            ],
+            ['date' => '2025-01-01', 'description' => '当年度取得資産'],
+        );
+
+        $entry = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->firstOrFail();
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('当年度取得の固定資産の期首金額は上書きできません。');
+
+        app(DepreciationService::class)->adjustEntry(
+            $entry,
+            ['opening_balance' => 400_000, 'ordinary_amount' => 100_000],
+            $user,
+        );
+    }
+
+    #[Test]
+    public function adjust_entryはopening_txが未登録なら期首仕訳を触らない_p1_s1(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
+        $unit->createFiscalYear(2024, $user);
+        $fiscalYear2025 = $unit->createFiscalYear(2025, $user);
+
+        $paymentSubAccount = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+
+        // 過年度 (2024) 取得。opening tx はまだ未登録 (registerInitialOpeningTransfer を呼ばない)
+        $asset = app(DepreciationService::class)->registerNewLightCar(
+            $fiscalYear2025,
+            $paymentSubAccount,
+            [
+                'name' => 'S1テスト軽自動車',
+                'acquisition_date' => '2024-01-01',
+                'taxable_amount' => 1_200_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2024-01-01', 'description' => 'S1テスト軽自動車'],
+            true,
+        );
+
+        $entry2025 = DepreciationEntry::query()
+            ->where('fixed_asset_id', $asset->id)
+            ->where('fiscal_year_id', $fiscalYear2025->id)
+            ->firstOrFail();
+
+        $this->assertNull($entry2025->opening_transaction_id, 'opening_transaction_id は null');
+
+        $beforeOpeningCount = $fiscalYear2025->transactions()->where('is_opening_entry', true)->count();
+
+        // opening_balance を上書き
+        app(DepreciationService::class)->adjustEntry(
+            $entry2025,
+            ['opening_balance' => 500_000, 'ordinary_amount' => 100_000],
+            $user,
+        );
+
+        // 期首仕訳は一切作られない
+        $afterOpeningCount = $fiscalYear2025->transactions()->where('is_opening_entry', true)->count();
+        $this->assertSame($beforeOpeningCount, $afterOpeningCount);
+        $this->assertSame(0, $afterOpeningCount);
+
+        // entry の override は保存される
+        $this->assertSame(500_000, (int) $entry2025->fresh()->opening_balance_override);
+    }
+
+    #[Test]
+    public function adjust_entryはopening_txが登録済かつactiveなら期首仕訳をreviseする_p2_s2(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
+        $unit->createFiscalYear(2024, $user);
+        $fiscalYear2025 = $unit->createFiscalYear(2025, $user);
+
+        $paymentSubAccount = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+
+        $asset = app(DepreciationService::class)->registerNewLightCar(
+            $fiscalYear2025,
+            $paymentSubAccount,
+            [
+                'name' => 'S2テスト軽自動車',
+                'acquisition_date' => '2024-01-01',
+                'taxable_amount' => 1_200_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2024-01-01', 'description' => 'S2テスト軽自動車'],
+            true,
+        );
+
+        // 期首振替を登録 → opening tx がアクティブに存在
+        $initialTx = app(DepreciationService::class)->registerInitialOpeningTransfer(
+            $asset,
+            $fiscalYear2025,
+            $user,
+        );
+
+        $entry2025 = DepreciationEntry::query()
+            ->where('fixed_asset_id', $asset->id)
+            ->where('fiscal_year_id', $fiscalYear2025->id)
+            ->firstOrFail();
+
+        $this->assertSame($initialTx->id, (int) $entry2025->opening_transaction_id);
+        $this->assertTrue($initialTx->fresh()->is_active);
+
+        // opening_balance を上書き → 期首仕訳が revise される
+        app(DepreciationService::class)->adjustEntry(
+            $entry2025,
+            ['opening_balance' => 500_000, 'ordinary_amount' => 100_000],
+            $user,
+        );
+
+        // 元 tx は deactivated
+        $this->assertFalse($initialTx->fresh()->is_active);
+
+        // active な fixed_asset opening tx は 1 本のまま、debit は override 値
+        $activeTx = $fiscalYear2025->transactions()
+            ->where('is_opening_entry', true)
+            ->where('opening_entry_type', Transaction::OPENING_ENTRY_TYPE_FIXED_ASSET)
+            ->where('is_active', true)
+            ->firstOrFail();
+        $this->assertNotSame($initialTx->id, $activeTx->id);
+
+        $activeTx->load('journalEntries.subAccount.account');
+        $debit = $activeTx->journalEntries->firstWhere('type', JournalEntry::TYPE_DEBIT);
+        $credit = $activeTx->journalEntries->firstWhere('type', JournalEntry::TYPE_CREDIT);
+        $this->assertSame(500_000, (int) $debit->net_amount);
+        $this->assertSame(500_000, (int) $credit->net_amount);
+        $this->assertSame('車両運搬具', $debit->subAccount->account->name);
+        $this->assertSame('元入金', $credit->subAccount->account->name);
+    }
+
+    #[Test]
+    public function adjust_entryはopening_txがdeactivatedでもactive_revisionがあればreviseする_p2_s3(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
+        $unit->createFiscalYear(2024, $user);
+        $fiscalYear2025 = $unit->createFiscalYear(2025, $user);
+
+        $paymentSubAccount = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+        $service = app(DepreciationService::class);
+
+        // 資産A を登録 → T1 作成、entryA.opening_transaction_id = T1
+        $assetA = $service->registerNewLightCar(
+            $fiscalYear2025,
+            $paymentSubAccount,
+            [
+                'name' => 'S3-A',
+                'acquisition_date' => '2024-01-01',
+                'taxable_amount' => 1_200_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2024-01-01', 'description' => 'S3-A取得'],
+            true,
+        );
+        $t1 = $service->registerInitialOpeningTransfer($assetA, $fiscalYear2025, $user);
+
+        // 資産B を登録 → T1 を revise して T2 作成、entryB.opening_transaction_id = T2
+        // この時 T1 は deactivated だが T2 が active revision として存在
+        $assetB = $service->registerNewLightCar(
+            $fiscalYear2025,
+            $paymentSubAccount,
+            [
+                'name' => 'S3-B',
+                'acquisition_date' => '2024-01-01',
+                'taxable_amount' => 800_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2024-01-01', 'description' => 'S3-B取得'],
+            true,
+        );
+        $t2 = $service->registerInitialOpeningTransfer($assetB, $fiscalYear2025, $user);
+
+        $this->assertFalse($t1->fresh()->is_active);
+        $this->assertTrue($t2->fresh()->is_active);
+
+        $entryA = DepreciationEntry::query()
+            ->where('fixed_asset_id', $assetA->id)
+            ->where('fiscal_year_id', $fiscalYear2025->id)
+            ->firstOrFail();
+
+        // entryA.opening_transaction_id は T1 (deactivated) を指したまま
+        $this->assertSame($t1->id, (int) $entryA->opening_transaction_id);
+
+        // entryA の opening_balance を上書き → T2 (active revision) を再度 revise
+        $service->adjustEntry(
+            $entryA,
+            ['opening_balance' => 1_000_000, 'ordinary_amount' => 100_000],
+            $user,
+        );
+
+        // T2 が deactivated、新 T3 が active
+        $this->assertFalse($t2->fresh()->is_active);
+
+        $activeTx = $fiscalYear2025->transactions()
+            ->where('is_opening_entry', true)
+            ->where('opening_entry_type', Transaction::OPENING_ENTRY_TYPE_FIXED_ASSET)
+            ->where('is_active', true)
+            ->firstOrFail();
+        $this->assertNotSame($t1->id, $activeTx->id);
+        $this->assertNotSame($t2->id, $activeTx->id);
+
+        // 新 tx には A の新 opening (1_000_000) と B の opening (残存簿価) の 2 本の debit
+        $activeTx->load('journalEntries.subAccount.account');
+        $debits = $activeTx->journalEntries->where('type', JournalEntry::TYPE_DEBIT)->values();
+        $this->assertCount(2, $debits);
+
+        $totalDebit = (int) $debits->sum('net_amount');
+        $credit = $activeTx->journalEntries->firstWhere('type', JournalEntry::TYPE_CREDIT);
+        $this->assertSame($totalDebit, (int) $credit->net_amount);
+    }
+
+    #[Test]
+    public function adjust_entryはopening_txがdeactivatedで_active_revisionが無ければ期首仕訳を触らない_p1_s4(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
+        $unit->createFiscalYear(2024, $user);
+        $fiscalYear2025 = $unit->createFiscalYear(2025, $user);
+
+        $paymentSubAccount = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+        $service = app(DepreciationService::class);
+
+        $asset = $service->registerNewLightCar(
+            $fiscalYear2025,
+            $paymentSubAccount,
+            [
+                'name' => 'S4テスト',
+                'acquisition_date' => '2024-01-01',
+                'taxable_amount' => 1_200_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2024-01-01', 'description' => 'S4テスト取得'],
+            true,
+        );
+
+        $t1 = $service->registerInitialOpeningTransfer($asset, $fiscalYear2025, $user);
+
+        // T1 を revision chain 外で deactivate (取消系相当)
+        $t1->forceFill(['is_active' => false])->save();
+
+        $activeCountBefore = $fiscalYear2025->transactions()
+            ->where('is_opening_entry', true)
+            ->where('opening_entry_type', Transaction::OPENING_ENTRY_TYPE_FIXED_ASSET)
+            ->where('is_active', true)
+            ->count();
+        $this->assertSame(0, $activeCountBefore, 'active な fixed_asset opening tx は無い');
+
+        $entry = DepreciationEntry::query()
+            ->where('fixed_asset_id', $asset->id)
+            ->where('fiscal_year_id', $fiscalYear2025->id)
+            ->firstOrFail();
+
+        // opening_balance を上書き → active な opening tx が無いので revise しない
+        $service->adjustEntry(
+            $entry,
+            ['opening_balance' => 500_000, 'ordinary_amount' => 100_000],
+            $user,
+        );
+
+        // active な opening tx は依然として無い (新規作成もされない)
+        $activeCountAfter = $fiscalYear2025->transactions()
+            ->where('is_opening_entry', true)
+            ->where('opening_entry_type', Transaction::OPENING_ENTRY_TYPE_FIXED_ASSET)
+            ->where('is_active', true)
+            ->count();
+        $this->assertSame(0, $activeCountAfter);
+
+        // entry の override は保存される
+        $this->assertSame(500_000, (int) $entry->fresh()->opening_balance_override);
+    }
+
+    #[Test]
+    public function adjust_entryはordinary_amountなどopening_balance以外の修正では期首仕訳を触らない_a1(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
+        $unit->createFiscalYear(2024, $user);
+        $fiscalYear2025 = $unit->createFiscalYear(2025, $user);
+
+        $paymentSubAccount = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+        $service = app(DepreciationService::class);
+
+        $asset = $service->registerNewLightCar(
+            $fiscalYear2025,
+            $paymentSubAccount,
+            [
+                'name' => 'A1テスト軽自動車',
+                'acquisition_date' => '2024-01-01',
+                'taxable_amount' => 1_200_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2024-01-01', 'description' => 'A1テスト取得'],
+            true,
+        );
+
+        $initialTx = $service->registerInitialOpeningTransfer($asset, $fiscalYear2025, $user);
+        $initialDebitAmount = (int) $initialTx->journalEntries
+            ->firstWhere('type', JournalEntry::TYPE_DEBIT)->net_amount;
+
+        $entry = DepreciationEntry::query()
+            ->where('fixed_asset_id', $asset->id)
+            ->where('fiscal_year_id', $fiscalYear2025->id)
+            ->firstOrFail();
+
+        // ordinary_amount と business_usage_ratio のみ修正 (opening_balance は触らない)
+        $service->adjustEntry(
+            $entry,
+            ['ordinary_amount' => 200_000, 'business_usage_ratio' => 0.8],
+            $user,
+        );
+
+        // 元 opening tx は active のまま (revise されない)
+        $this->assertTrue($initialTx->fresh()->is_active);
+
+        // active な fixed_asset opening tx は元と同じ、debit も変わらない
+        $activeTx = $fiscalYear2025->transactions()
+            ->where('is_opening_entry', true)
+            ->where('opening_entry_type', Transaction::OPENING_ENTRY_TYPE_FIXED_ASSET)
+            ->where('is_active', true)
+            ->firstOrFail();
+        $this->assertSame($initialTx->id, $activeTx->id);
+
+        $activeTx->load('journalEntries');
+        $debit = $activeTx->journalEntries->firstWhere('type', JournalEntry::TYPE_DEBIT);
+        $this->assertSame($initialDebitAmount, (int) $debit->net_amount);
+    }
+
+    #[Test]
+    public function adjust_entryは一般opening経由のentryを固定資産opening_revise時に混ぜない(): void
+    {
+        // 回帰: prepareEntriesFor が「任意の active opening entry」を FK にセットするため、
+        // 一般 opening しか存在しない年度で rollover 経由の資産の entry には一般 opening の
+        // tx id が入る。その後で別の年度 (or 別の資産経由) で fixed_asset opening を
+        // 作った場合、sync 対象を fixed_asset opening の revision chain に絞らないと
+        // 一般 opening 経由の entry まで rebuild に巻き込んでしまう。
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
+        $unit->createFiscalYear(2024, $user);
+        $fiscalYear2025 = $unit->createFiscalYear(2025, $user);
+
+        $paymentSubAccount = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+        $service = app(DepreciationService::class);
+
+        // 資産 X (rollover 経由の想定): entry を作った後、opening_transaction_id に
+        // 手動で「一般 opening」の tx id を入れる (prepareEntriesFor が rollover 後にする挙動を再現)
+        $assetX = $service->registerNewLightCar(
+            $fiscalYear2025,
+            $paymentSubAccount,
+            [
+                'name' => 'X (rollover 経由想定)',
+                'acquisition_date' => '2024-01-01',
+                'taxable_amount' => 1_200_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2024-01-01', 'description' => 'X 取得'],
+            true,
+        );
+
+        // 一般 opening を作成 (現金 500_000 / 元入金 500_000)
+        $fiscalYear2025->registerOpeningEntry(
+            [['account_name' => '現金', 'sub_account_name' => '現金', 'amount' => 500_000]],
+            $user,
+        );
+        $generalOpening = $fiscalYear2025->transactions()
+            ->where('is_opening_entry', true)
+            ->where('opening_entry_type', Transaction::OPENING_ENTRY_TYPE_GENERAL)
+            ->where('is_active', true)
+            ->firstOrFail();
+
+        $entryX = DepreciationEntry::query()
+            ->where('fixed_asset_id', $assetX->id)
+            ->where('fiscal_year_id', $fiscalYear2025->id)
+            ->firstOrFail();
+        $entryX->forceFill(['opening_transaction_id' => $generalOpening->id])->save();
+
+        // 資産 Y を通常フローで期首振替登録 (fixed_asset opening を新規作成)
+        $assetY = $service->registerNewLightCar(
+            $fiscalYear2025,
+            $paymentSubAccount,
+            [
+                'name' => 'Y (通常登録)',
+                'acquisition_date' => '2024-01-01',
+                'taxable_amount' => 800_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2024-01-01', 'description' => 'Y 取得'],
+            true,
+        );
+        $fixedAssetOpening = $service->registerInitialOpeningTransfer($assetY, $fiscalYear2025, $user);
+
+        // fixed_asset opening の初期 debit は Y の期首簿価のみ (X は含まれない想定)
+        $fixedAssetOpening->load('journalEntries');
+        $initialDebitCount = $fixedAssetOpening->journalEntries
+            ->where('type', JournalEntry::TYPE_DEBIT)->count();
+        $this->assertSame(1, $initialDebitCount, '初期は Y の 1 行のみ');
+
+        // Y の entry の opening_balance を override → sync が発火
+        $entryY = DepreciationEntry::query()
+            ->where('fixed_asset_id', $assetY->id)
+            ->where('fiscal_year_id', $fiscalYear2025->id)
+            ->firstOrFail();
+
+        $service->adjustEntry(
+            $entryY,
+            ['opening_balance' => 700_000, 'ordinary_amount' => 100_000],
+            $user,
+        );
+
+        // revise 後、active な fixed_asset opening は Y のみを含む (X は混ざらない)
+        $activeTx = $fiscalYear2025->transactions()
+            ->where('is_opening_entry', true)
+            ->where('opening_entry_type', Transaction::OPENING_ENTRY_TYPE_FIXED_ASSET)
+            ->where('is_active', true)
+            ->firstOrFail();
+
+        $activeTx->load('journalEntries.subAccount.account');
+        $debits = $activeTx->journalEntries->where('type', JournalEntry::TYPE_DEBIT)->values();
+
+        $this->assertCount(1, $debits, 'X (一般 opening 経由) は含まれない');
+        $this->assertSame(700_000, (int) $debits->first()->net_amount);
+
+        // 一般 opening は無傷 (revise されない)
+        $this->assertTrue($generalOpening->fresh()->is_active);
+    }
+
+    #[Test]
+    public function adjust_entryは参加資産のopeningが全て0なら固定資産openingをdeactivateする(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
+        $unit->createFiscalYear(2024, $user);
+        $fiscalYear2025 = $unit->createFiscalYear(2025, $user);
+
+        $paymentSubAccount = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+        $service = app(DepreciationService::class);
+
+        $asset = $service->registerNewLightCar(
+            $fiscalYear2025,
+            $paymentSubAccount,
+            [
+                'name' => '全額償却テスト',
+                'acquisition_date' => '2024-01-01',
+                'taxable_amount' => 1_200_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2024-01-01', 'description' => '全額償却テスト取得'],
+            true,
+        );
+
+        $initialTx = $service->registerInitialOpeningTransfer($asset, $fiscalYear2025, $user);
+        $this->assertTrue($initialTx->fresh()->is_active);
+
+        $entry = DepreciationEntry::query()
+            ->where('fixed_asset_id', $asset->id)
+            ->where('fiscal_year_id', $fiscalYear2025->id)
+            ->firstOrFail();
+
+        // 唯一の参加資産の opening_balance を 0 に上書き
+        // → 新 debit 合計が 0 → revise で空 rows になり Validator 例外にならず、deactivate されること
+        $service->adjustEntry(
+            $entry,
+            ['opening_balance' => 0, 'ordinary_amount' => 0],
+            $user,
+        );
+
+        // 元 tx はまだ deactivated 状態
+        $this->assertFalse($initialTx->fresh()->is_active);
+
+        // active な fixed_asset opening tx は無い (revise では無く deactivate)
+        $activeCount = $fiscalYear2025->transactions()
+            ->where('is_opening_entry', true)
+            ->where('opening_entry_type', Transaction::OPENING_ENTRY_TYPE_FIXED_ASSET)
+            ->where('is_active', true)
+            ->count();
+        $this->assertSame(0, $activeCount);
+
+        // 新規 revision の Transaction が作られていないことも確認 (deactivate は revise ではない)
+        $totalFixedAssetOpeningCount = $fiscalYear2025->transactions()
+            ->where('is_opening_entry', true)
+            ->where('opening_entry_type', Transaction::OPENING_ENTRY_TYPE_FIXED_ASSET)
+            ->count();
+        $this->assertSame(1, $totalFixedAssetOpeningCount, 'revise ではなく deactivate なので tx 数は変わらない');
     }
 
     #[Test]

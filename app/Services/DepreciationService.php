@@ -817,8 +817,9 @@ class DepreciationService
     public function adjustEntry(DepreciationEntry $entry, array $amounts, ?User $actor): DepreciationEntry
     {
         $this->authorizeBusinessUnitAccess($entry, $actor, 'この減価償却明細を調整する権限がありません。');
+        assert($actor instanceof User);
 
-        return DB::transaction(function () use ($entry, $amounts): DepreciationEntry {
+        return DB::transaction(function () use ($entry, $amounts, $actor): DepreciationEntry {
             $lockedEntry = DepreciationEntry::query()
                 ->with(['fiscalYear', 'fixedAsset'])
                 ->lockForUpdate()
@@ -861,6 +862,25 @@ class DepreciationService
                 ? null
                 : $openingBalanceInput;
 
+            // 当年度取得の資産は期首金額 override を許可しない。
+            // reference と一致するなら実質 no-op なので通す (フォーム側が常に opening_balance を送る想定への配慮)。
+            if ($openingBalanceOverride !== null) {
+                $asset = $lockedEntry->fixedAsset;
+                $fiscalYear = $lockedEntry->fiscalYear;
+
+                if ($asset === null || $fiscalYear === null) {
+                    throw new InvalidArgumentException('減価償却明細の関連データが不足しています。');
+                }
+
+                if ($asset->acquisition_date !== null && ! $asset->acquisition_date->lt($fiscalYear->start_date)) {
+                    throw new InvalidArgumentException('当年度取得の固定資産の期首金額は上書きできません。');
+                }
+            }
+
+            $previousOverride = $lockedEntry->opening_balance_override !== null
+                ? (int) $lockedEntry->opening_balance_override
+                : null;
+
             $effectiveOpeningBalance = $openingBalanceOverride ?? $referenceOpeningBalance;
 
             if ($totalAmount > $effectiveOpeningBalance) {
@@ -879,8 +899,118 @@ class DepreciationService
                 'opening_balance_override' => $openingBalanceOverride,
             ])->save();
 
+            if ($openingBalanceOverride !== $previousOverride) {
+                $this->syncFixedAssetOpeningTransactionFor($lockedEntry->refresh(), $actor);
+            }
+
             return $lockedEntry->refresh();
         });
+    }
+
+    /**
+     * 固定資産専用の期首仕訳を、その年度の全参加固定資産の期首金額に基づき再構築する。
+     *
+     * 参加固定資産 = active fixed_asset 期首仕訳の revision chain に属する tx を
+     * opening_transaction_id に持つ DepreciationEntry。
+     * 一般 (general) 期首仕訳の tx id を FK に持つ entry (rollover 経由で prepareEntriesFor が
+     * セットしたもの) は混ぜない。
+     *
+     * 対象年度に active な fixed_asset 期首仕訳が無ければ何もしない
+     * (FK が指す tx が deactivate 済みで active revision が無い、または元々未登録)。
+     *
+     * 参加資産の期首金額が全て 0 になる (全て償却完了 / 唯一の資産の override を 0 に等) 場合、
+     * revise ではなく Transaction::deactivate で対応 (空の journal_entries は Validator が拒否)。
+     */
+    private function syncFixedAssetOpeningTransactionFor(
+        DepreciationEntry $modifiedEntry,
+        User $actor,
+    ): void {
+        $fiscalYear = $modifiedEntry->fiscalYear;
+
+        $activeOpeningTx = $fiscalYear->transactions()
+            ->where('is_opening_entry', true)
+            ->where('opening_entry_type', Transaction::OPENING_ENTRY_TYPE_FIXED_ASSET)
+            ->where('is_active', true)
+            ->lockForUpdate()
+            ->first();
+
+        if ($activeOpeningTx === null) {
+            return;
+        }
+
+        $chainIds = $this->collectRevisionChainIds($activeOpeningTx);
+
+        $capitalSubAccount = $this->resolveOwnerCapitalSubAccount($fiscalYear);
+
+        $participatingEntries = DepreciationEntry::query()
+            ->where('fiscal_year_id', $fiscalYear->id)
+            ->whereIn('opening_transaction_id', $chainIds)
+            ->with('fixedAsset.account')
+            ->get();
+
+        $rows = collect();
+        $totalDebit = 0;
+
+        foreach ($participatingEntries as $entry) {
+            $subAccount = $this->resolveFixedAssetSubAccount($fiscalYear, $entry->fixedAsset);
+            $openingBalance = (int) $this->calculateOpeningBalanceFor($entry->fixedAsset, $fiscalYear);
+
+            if ($openingBalance <= 0) {
+                continue;
+            }
+
+            $rows->push([
+                'sub_account_id' => $subAccount->id,
+                'type' => JournalEntry::TYPE_DEBIT,
+                'net_amount' => $openingBalance,
+            ]);
+            $totalDebit += $openingBalance;
+        }
+
+        if ($totalDebit === 0) {
+            $activeOpeningTx->deactivate(
+                $actor,
+                sprintf('固定資産「%s」の期首金額調整により参加資産が全て 0 になったため', $modifiedEntry->fixedAsset->name),
+            );
+
+            return;
+        }
+
+        $rows->push([
+            'sub_account_id' => $capitalSubAccount->id,
+            'type' => JournalEntry::TYPE_CREDIT,
+            'net_amount' => $totalDebit,
+        ]);
+
+        $this->transactionRevisor->revise(
+            $activeOpeningTx,
+            $actor,
+            [
+                'transaction' => [
+                    'revision_reason' => sprintf('固定資産「%s」の期首金額調整', $modifiedEntry->fixedAsset->name),
+                ],
+                'journal_entries' => $rows->all(),
+            ],
+        );
+    }
+
+    /**
+     * $tx を起点に revised_from_transaction_id を遡り、この revision chain に
+     * 属する全ての Transaction id を返す (active な $tx 自身を含む)。
+     *
+     * @return list<int>
+     */
+    private function collectRevisionChainIds(Transaction $tx): array
+    {
+        $ids = [(int) $tx->id];
+        $cursorId = $tx->revised_from_transaction_id;
+
+        while ($cursorId !== null) {
+            $ids[] = (int) $cursorId;
+            $cursorId = Transaction::query()->whereKey($cursorId)->value('revised_from_transaction_id');
+        }
+
+        return $ids;
     }
 
     private function normalizeNonNegativeInt(int|string|null $value, string $errorMessage): int

@@ -236,6 +236,7 @@ class TransactionRevisor
             'description' => $transaction->description,
             'remarks' => $transaction->remarks,
             'is_opening_entry' => $transaction->is_opening_entry,
+            'opening_entry_type' => $transaction->opening_entry_type,
             'counterparty_id' => $transaction->counterparty_id,
             'created_by' => $user->id,
             'revised_from_transaction_id' => $transaction->id,
