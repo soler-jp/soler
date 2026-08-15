@@ -71,5 +71,10 @@ return [
             'description' => '会計の基本ガイドと Setup Wizard を最初から試せる、導入前のまっさらな状態です。',
             'business_unit_name' => 'Sandbox 事業',
         ],
+        'initialized' => [
+            'name' => '初期セットアップなしで始める',
+            'description' => '初期設定が完了した状態で、発行後すぐにダッシュボードや日々の入力画面を試せます。',
+            'business_unit_name' => 'Sandbox 事業（セットアップ済み）',
+        ],
     ],
 ];

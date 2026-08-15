@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\SandboxSession;
 use App\Models\User;
+use Carbon\CarbonInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -20,6 +21,7 @@ class SandboxFlowTest extends TestCase
         $response->assertOk();
         $response->assertSee(__('sandbox.headline'));
         $response->assertSee(__('sandbox.seeds.pre_init.name'));
+        $response->assertSee(__('sandbox.seeds.initialized.name'));
         $response->assertSee(__('sandbox.cta'));
         $response->assertSee(__('sandbox.notice.line_1'));
         $response->assertDontSee('pre-alpha');
@@ -51,6 +53,35 @@ class SandboxFlowTest extends TestCase
         $initializeResponse->assertOk();
         $initializeResponse->assertSee('残り 3h 0m');
         $initializeResponse->assertSee(__('sandbox.banner.notice'));
+    }
+
+    #[Test]
+    public function 初期セットアップなしsandboxを発行して入室するとダッシュボードへ遷移する(): void
+    {
+        $issueResponse = $this
+            ->withServerVariables(['REMOTE_ADDR' => '203.0.113.11'])
+            ->post(route('sandbox.issue'), [
+                'seed_type' => 'initialized',
+            ]);
+
+        $sandboxSession = SandboxSession::query()->with('user.selectedBusinessUnit.currentFiscalYear')->sole();
+
+        $issueResponse->assertRedirect(route('sandbox.enter', ['token' => $sandboxSession->token]));
+        $this->assertNotNull($sandboxSession->user->selectedBusinessUnit);
+        $this->assertNotNull($sandboxSession->user->selectedBusinessUnit?->currentFiscalYear);
+        $this->assertSame((int) now()->year, $sandboxSession->user->selectedBusinessUnit?->currentFiscalYear?->year);
+
+        $enterResponse = $this->get(route('sandbox.enter', ['token' => $sandboxSession->token]));
+
+        $enterResponse->assertRedirect(route('dashboard'));
+        $this->assertAuthenticatedAs($sandboxSession->user);
+        $this->assertSame($sandboxSession->token, session(SandboxSession::SESSION_TOKEN_KEY));
+
+        $dashboardResponse = $this->get(route('dashboard'));
+
+        $dashboardResponse->assertOk();
+        $dashboardResponse->assertSee(__('sandbox.banner.notice'));
+        $dashboardResponse->assertSeeText($this->sandboxRemainingTimeLabel($sandboxSession->expires_at));
     }
 
     #[Test]
@@ -274,5 +305,18 @@ class SandboxFlowTest extends TestCase
         $response->assertRedirect(route('initialize'));
         $this->assertAuthenticatedAs($user);
         $this->assertSame($sandboxSession->token, session(SandboxSession::SESSION_TOKEN_KEY));
+    }
+
+    private function sandboxRemainingTimeLabel(CarbonInterface $expiresAt): string
+    {
+        $remainingSeconds = max(0, now()->diffInSeconds($expiresAt, false));
+        $remainingMinutesTotal = (int) ceil($remainingSeconds / 60);
+        $remainingHours = intdiv($remainingMinutesTotal, 60);
+        $remainingMinutes = $remainingMinutesTotal % 60;
+
+        return __('sandbox.banner.remaining_time', [
+            'hours' => $remainingHours,
+            'minutes' => $remainingMinutes,
+        ]);
     }
 }
