@@ -1463,7 +1463,7 @@ class DepreciationServiceTest extends TestCase
     }
 
     #[Test]
-    public function adjust_entryは記帳済みentryを拒否する(): void
+    public function adjust_entryは記帳済みentryを再記帳する(): void
     {
         $user = User::factory()->create();
         $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
@@ -1481,7 +1481,7 @@ class DepreciationServiceTest extends TestCase
             $assetSubAccount,
             $paymentSubAccount,
             [
-                'name' => '記帳済み調整拒否テスト資産',
+                'name' => '記帳済み再記帳テスト資産',
                 'asset_category' => 'machinery',
                 'acquisition_date' => '2025-01-01',
                 'taxable_amount' => 120_000,
@@ -1489,16 +1489,153 @@ class DepreciationServiceTest extends TestCase
                 'depreciation_method' => FixedAsset::DEPRECIATION_METHOD_STRAIGHT_LINE,
                 'useful_life' => 60,
             ],
-            ['date' => '2025-01-01', 'description' => '記帳済み調整拒否テスト資産の取得'],
+            ['date' => '2025-01-01', 'description' => '記帳済み再記帳テスト資産の取得'],
         );
 
         $entry = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->firstOrFail();
         app(DepreciationService::class)->postWithRatio($entry, 1.0, $user);
 
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('この減価償却明細は既に記帳済みです。');
+        $originalTransactionId = (int) $entry->fresh()->transaction_id;
 
-        app(DepreciationService::class)->adjustEntry($entry->fresh(), ['total_amount' => 10_000], $user);
+        $adjusted = app(DepreciationService::class)->adjustEntry(
+            $entry->fresh(),
+            ['ordinary_amount' => 10_000, 'special_amount' => 0],
+            $user,
+        );
+
+        $this->assertNotNull($adjusted->transaction_id);
+        $this->assertNotSame($originalTransactionId, (int) $adjusted->transaction_id);
+
+        $oldTx = Transaction::findOrFail($originalTransactionId);
+        $this->assertFalse((bool) $oldTx->is_active);
+        $this->assertNotNull($oldTx->deactivated_at);
+        $this->assertStringContainsString('再記帳', (string) $oldTx->deactivation_reason);
+
+        $newTx = Transaction::findOrFail((int) $adjusted->transaction_id);
+        $this->assertTrue((bool) $newTx->is_active);
+        $this->assertSame($originalTransactionId, (int) $newTx->revised_from_transaction_id);
+        $this->assertTrue((bool) $newTx->is_adjusting_entry);
+        $this->assertSame(
+            Transaction::ADJUSTING_ENTRY_TYPE_DEPRECIATION,
+            $newTx->adjusting_entry_type,
+        );
+
+        $this->assertSame(10_000, (int) $adjusted->total_amount);
+        $this->assertTrue((bool) $adjusted->is_manually_adjusted);
+
+        $newDebitTotal = (int) $newTx->journalEntries()
+            ->where('type', JournalEntry::TYPE_DEBIT)
+            ->sum('net_amount');
+        $newCreditTotal = (int) $newTx->journalEntries()
+            ->where('type', JournalEntry::TYPE_CREDIT)
+            ->sum('net_amount');
+        $this->assertSame(10_000, $newDebitTotal);
+        $this->assertSame(10_000, $newCreditTotal);
+    }
+
+    #[Test]
+    public function adjust_entryは事業使用割合0でも再記帳できる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
+        $fiscalYear2025 = $unit->createFiscalYear(2025, $user);
+
+        $assetSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($query) => $query->where('name', '機械装置'))
+            ->firstOrFail();
+        $paymentSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($query) => $query->where('name', 'その他の預金'))
+            ->firstOrFail();
+
+        $fixedAsset = app(DepreciationService::class)->registerFixedAsset(
+            $fiscalYear2025,
+            $assetSubAccount,
+            $paymentSubAccount,
+            [
+                'name' => 'ratio0再記帳テスト資産',
+                'asset_category' => 'machinery',
+                'acquisition_date' => '2025-01-01',
+                'taxable_amount' => 120_000,
+                'tax_amount' => 0,
+                'depreciation_method' => FixedAsset::DEPRECIATION_METHOD_STRAIGHT_LINE,
+                'useful_life' => 60,
+            ],
+            ['date' => '2025-01-01', 'description' => 'ratio0再記帳テスト資産の取得'],
+        );
+
+        $entry = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->firstOrFail();
+        app(DepreciationService::class)->postWithRatio($entry, 1.0, $user);
+
+        $adjusted = app(DepreciationService::class)->adjustEntry(
+            $entry->fresh(),
+            ['ordinary_amount' => 10_000, 'special_amount' => 0, 'business_usage_ratio' => 0.0],
+            $user,
+        );
+
+        $this->assertSame(0, (int) $adjusted->deductible_amount);
+        $this->assertNotNull($adjusted->transaction_id);
+
+        $newTx = Transaction::findOrFail((int) $adjusted->transaction_id);
+        $this->assertTrue((bool) $newTx->is_active);
+
+        $ownerDrawSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($q) => $q->where('name', '事業主貸'))
+            ->firstOrFail();
+        $expenseSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($q) => $q->where('name', '減価償却費'))
+            ->firstOrFail();
+
+        $this->assertSame(
+            0,
+            $newTx->journalEntries()->where('sub_account_id', $expenseSubAccount->id)->count(),
+            '経費 debit 行は net_amount 0 になるので生成されない',
+        );
+        $this->assertSame(
+            10_000,
+            (int) $newTx->journalEntries()
+                ->where('sub_account_id', $ownerDrawSubAccount->id)
+                ->where('type', JournalEntry::TYPE_DEBIT)
+                ->sum('net_amount'),
+        );
+    }
+
+    #[Test]
+    public function adjust_entryは決算済み年度のentryを拒否する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
+        $fiscalYear2025 = $unit->createFiscalYear(2025, $user);
+
+        $assetSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($query) => $query->where('name', '機械装置'))
+            ->firstOrFail();
+        $paymentSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($query) => $query->where('name', 'その他の預金'))
+            ->firstOrFail();
+
+        $fixedAsset = app(DepreciationService::class)->registerFixedAsset(
+            $fiscalYear2025,
+            $assetSubAccount,
+            $paymentSubAccount,
+            [
+                'name' => '決算済み調整拒否テスト資産',
+                'asset_category' => 'machinery',
+                'acquisition_date' => '2025-01-01',
+                'taxable_amount' => 120_000,
+                'tax_amount' => 0,
+                'depreciation_method' => FixedAsset::DEPRECIATION_METHOD_STRAIGHT_LINE,
+                'useful_life' => 60,
+            ],
+            ['date' => '2025-01-01', 'description' => '決算済み調整拒否テスト資産の取得'],
+        );
+
+        $entry = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->firstOrFail();
+        $fiscalYear2025->forceFill(['is_closed' => true])->save();
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('決算済みの年度');
+
+        app(DepreciationService::class)->adjustEntry($entry->fresh(), ['ordinary_amount' => 10_000], $user);
     }
 
     #[Test]

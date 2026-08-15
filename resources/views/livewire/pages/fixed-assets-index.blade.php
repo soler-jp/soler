@@ -209,6 +209,15 @@
                                                                             </button>
                                                                         </td>
                                                                     </tr>
+                                                                    @if ($row['is_posted'])
+                                                                        <tr wire:key="schedule-row-{{ $asset->id }}-{{ $row['year'] }}-posted-notice">
+                                                                            <td colspan="10" class="py-1 px-3">
+                                                                                <div class="text-xs text-status-warning-fg bg-status-warning border border-status-warning-border rounded-control px-2 py-1">
+                                                                                    {{ __('fixed_assets.list.schedule.edit.posted_notice') }}
+                                                                                </div>
+                                                                            </td>
+                                                                        </tr>
+                                                                    @endif
                                                                     <tr wire:key="schedule-row-{{ $asset->id }}-{{ $row['year'] }}-errors">
                                                                         <td colspan="10" class="py-1 px-3">
                                                                             @error('edit_opening_balance')<div class="text-xs text-status-danger-fg">{{ $message }}</div>@enderror

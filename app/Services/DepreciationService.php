@@ -931,10 +931,6 @@ class DepreciationService
                 ->lockForUpdate()
                 ->findOrFail($entry->getKey());
 
-            if (! $lockedEntry->isUnposted()) {
-                throw new InvalidArgumentException('この減価償却明細は既に記帳済みです。');
-            }
-
             if ($lockedEntry->fiscalYear !== null && $lockedEntry->fiscalYear->is_closed) {
                 throw new InvalidArgumentException('決算済みの年度の減価償却明細は調整できません。');
             }
@@ -1007,6 +1003,10 @@ class DepreciationService
 
             if ($openingBalanceOverride !== $previousOverride) {
                 $this->syncFixedAssetOpeningTransactionFor($lockedEntry->refresh(), $actor);
+            }
+
+            if ($lockedEntry->transaction_id !== null) {
+                $this->syncPostedDepreciationTransactionFor($lockedEntry->refresh(), $actor);
             }
 
             return $lockedEntry->refresh();
@@ -1188,27 +1188,105 @@ class DepreciationService
             throw new InvalidArgumentException('この減価償却明細は既に記帳済みです。');
         }
 
-        $expenseSubAccount = $this->resolveDepreciationExpenseSubAccount($entry->fiscalYear);
+        $journalEntries = $this->buildDepreciationJournalRows($entry);
+
+        if ($journalEntries === []) {
+            return;
+        }
+
+        $transaction = $this->transactionRegistrar->register(
+            $entry->fiscalYear,
+            $this->buildDepreciationTransactionData($entry),
+            $journalEntries,
+            $actor,
+        );
+
+        $entry->forceFill([
+            'transaction_id' => $transaction->id,
+        ])->save();
+    }
+
+    /**
+     * 記帳済み entry の内容が変わったときに、対応する減価償却 tx を再生成する。
+     *
+     * 減価償却 tx の journal rows は完全に entry から決まるので、
+     * 汎用 revise (行の部分編集) ではなく「旧 tx を deactivate → 新 tx を発行 →
+     * revised_from_transaction_id を張って entry の FK を新 tx に差し替え」で置換する。
+     *
+     * 変更後の total_amount が 0 になった場合は新 tx を発行せず、旧 tx を deactivate して
+     * entry.transaction_id を null に戻す。
+     */
+    private function syncPostedDepreciationTransactionFor(DepreciationEntry $entry, User $actor): void
+    {
+        $entry->loadMissing('fiscalYear.businessUnit', 'fixedAsset.account');
+
+        $oldTransaction = Transaction::query()
+            ->lockForUpdate()
+            ->findOrFail($entry->transaction_id);
+
+        $reason = sprintf(
+            '減価償却明細修正に伴う再記帳: %s',
+            $entry->fixedAsset->name,
+        );
+
+        $oldTransaction->deactivate($actor, $reason);
+
+        $journalEntries = $this->buildDepreciationJournalRows($entry);
+
+        if ($journalEntries === []) {
+            $entry->forceFill(['transaction_id' => null])->save();
+
+            return;
+        }
+
+        $newTransaction = $this->transactionRegistrar->register(
+            $entry->fiscalYear,
+            $this->buildDepreciationTransactionData($entry),
+            $journalEntries,
+            $actor,
+        );
+
+        $newTransaction->forceFill([
+            'revised_from_transaction_id' => $oldTransaction->id,
+        ])->save();
+
+        $entry->forceFill(['transaction_id' => $newTransaction->id])->save();
+    }
+
+    /**
+     * @return list<array{sub_account_id: int, type: string, net_amount: int, tax_type: string, tax_amount: int}>
+     */
+    private function buildDepreciationJournalRows(DepreciationEntry $entry): array
+    {
+        $totalAmount = (int) $entry->total_amount;
+
+        if ($totalAmount <= 0) {
+            return [];
+        }
+
         $assetSubAccount = $this->resolveFixedAssetSubAccount($entry->fiscalYear, $entry->fixedAsset);
 
-        $totalAmount = (int) $entry->total_amount;
         $deductibleAmount = (int) $entry->deductible_amount;
         $householdAmount = $totalAmount - $deductibleAmount;
 
-        $journalEntries = [
-            [
+        $rows = [];
+
+        if ($deductibleAmount > 0) {
+            $expenseSubAccount = $this->resolveDepreciationExpenseSubAccount($entry->fiscalYear);
+
+            $rows[] = [
                 'sub_account_id' => $expenseSubAccount->id,
                 'type' => JournalEntry::TYPE_DEBIT,
                 'net_amount' => $deductibleAmount,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
                 'tax_amount' => 0,
-            ],
-        ];
+            ];
+        }
 
         if ($householdAmount > 0) {
             $ownerDrawSubAccount = $this->resolveOwnerDrawSubAccount($entry->fiscalYear);
 
-            $journalEntries[] = [
+            $rows[] = [
                 'sub_account_id' => $ownerDrawSubAccount->id,
                 'type' => JournalEntry::TYPE_DEBIT,
                 'net_amount' => $householdAmount,
@@ -1217,7 +1295,7 @@ class DepreciationService
             ];
         }
 
-        $journalEntries[] = [
+        $rows[] = [
             'sub_account_id' => $assetSubAccount->id,
             'type' => JournalEntry::TYPE_CREDIT,
             'net_amount' => $totalAmount,
@@ -1225,21 +1303,20 @@ class DepreciationService
             'tax_amount' => 0,
         ];
 
-        $transaction = $this->transactionRegistrar->register(
-            $entry->fiscalYear,
-            [
-                'date' => $entry->fiscalYear->end_date->toDateString(),
-                'description' => sprintf('%d年 減価償却: %s', $entry->fiscalYear->year, $entry->fixedAsset->name),
-                'is_adjusting_entry' => true,
-                'adjusting_entry_type' => Transaction::ADJUSTING_ENTRY_TYPE_DEPRECIATION,
-            ],
-            $journalEntries,
-            $actor,
-        );
+        return $rows;
+    }
 
-        $entry->forceFill([
-            'transaction_id' => $transaction->id,
-        ])->save();
+    /**
+     * @return array{date: string, description: string, is_adjusting_entry: bool, adjusting_entry_type: string}
+     */
+    private function buildDepreciationTransactionData(DepreciationEntry $entry): array
+    {
+        return [
+            'date' => $entry->fiscalYear->end_date->toDateString(),
+            'description' => sprintf('%d年 減価償却: %s', $entry->fiscalYear->year, $entry->fixedAsset->name),
+            'is_adjusting_entry' => true,
+            'adjusting_entry_type' => Transaction::ADJUSTING_ENTRY_TYPE_DEPRECIATION,
+        ];
     }
 
     private function resolveBusinessUsageRatio(FixedAsset $asset): float

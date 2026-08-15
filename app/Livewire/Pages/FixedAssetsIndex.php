@@ -487,6 +487,7 @@ class FixedAssetsIndex extends Component
      *     actual_ending: int|null,
      *     entry_id: int|null,
      *     is_editable: bool,
+     *     is_posted: bool,
      *     is_manually_adjusted: bool,
      *     is_current: bool,
      * }>
@@ -511,7 +512,6 @@ class FixedAssetsIndex extends Component
             $entry = $entriesByYear->get($year);
 
             $isEditable = $entry !== null
-                && $entry->isUnposted()
                 && $entry->fiscalYear !== null
                 && ! $entry->fiscalYear->is_closed;
 
@@ -531,6 +531,7 @@ class FixedAssetsIndex extends Component
                 'actual_ending' => isset($actual[$year]) ? (int) $actual[$year]['ending_balance'] : null,
                 'entry_id' => $entry?->id,
                 'is_editable' => $isEditable,
+                'is_posted' => $entry !== null && ! $entry->isUnposted(),
                 'is_manually_adjusted' => $entry !== null && (bool) $entry->is_manually_adjusted,
                 'has_opening_balance_override' => $entry !== null && $entry->opening_balance_override !== null,
                 'is_current' => $year === $currentYear,
@@ -620,7 +621,7 @@ class FixedAssetsIndex extends Component
             ->whereKey($entryId)
             ->first();
 
-        if ($entry === null || ! $entry->isUnposted() || $entry->fiscalYear === null || $entry->fiscalYear->is_closed) {
+        if ($entry === null || $entry->fiscalYear === null || $entry->fiscalYear->is_closed) {
             return null;
         }
 
