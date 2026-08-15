@@ -479,7 +479,10 @@ class DepreciationServiceTest extends TestCase
         $this->assertNotNull($originalTransaction);
         $this->assertTrue($originalTransaction->is_active);
 
-        // 取得仕訳を revise
+        // 取得仕訳は本来 TransactionRevisor による直接 revise は serviceLockedReason で
+        // ブロックされる (FixedAsset 更新経由でのみ変更可能な設計)。本テストは
+        // activeAcquisitionTransaction が revision chain を辿ることを検証するのが目的なので、
+        // 内部サービス相当の bypass で revise 状態を作る。
         $revised = app(TransactionRevisor::class)->revise(
             $originalTransaction,
             $user,
@@ -491,6 +494,7 @@ class DepreciationServiceTest extends TestCase
                     'net_amount' => (int) $je->net_amount,
                 ])->all(),
             ],
+            bypassServiceLock: true,
         );
 
         $asset->refresh();

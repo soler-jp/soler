@@ -280,6 +280,9 @@ return [
     ],
 
     'index' => [
+        'actions' => [
+            'edit_via_fixed_assets' => 'これを編集するには固定資産の管理で修正してください',
+        ],
         'tabs' => [
             'yearly' => '全年',
         ],

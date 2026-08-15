@@ -257,7 +257,19 @@
                                             </button>
                                         @endif
                                     @else
-                                        <span class="text-[10px] text-slate-400" title="{{ $transaction->revisionBlockedReason() }}">-</span>
+                                        @if ($transaction->serviceLockedReason() !== null)
+                                            <span
+                                                class="inline-flex items-center justify-center rounded-full border border-amber-200 bg-amber-50 p-1 text-amber-600"
+                                                title="{{ __('transactions.index.actions.edit_via_fixed_assets') }}"
+                                                aria-label="{{ __('transactions.index.actions.edit_via_fixed_assets') }}">
+                                                <svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                                                    <path fill-rule="evenodd" d="M10 2a3 3 0 0 0-3 3v2H6a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-1V5a3 3 0 0 0-3-3Zm1 5V5a1 1 0 1 0-2 0v2h2Z" clip-rule="evenodd" />
+                                                </svg>
+                                                <span class="sr-only">{{ __('transactions.index.actions.edit_via_fixed_assets') }}</span>
+                                            </span>
+                                        @else
+                                            <span class="text-[10px] text-slate-400" title="{{ $transaction->revisionBlockedReason() }}">-</span>
+                                        @endif
                                     @endif
                                 </td>
                             </tr>

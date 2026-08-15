@@ -734,6 +734,7 @@ class DepreciationService
                 ],
                 'journal_entries' => $rows->all(),
             ],
+            bypassServiceLock: true,
         );
     }
 
@@ -991,6 +992,7 @@ class DepreciationService
                 ],
                 'journal_entries' => $rows->all(),
             ],
+            bypassServiceLock: true,
         );
     }
 

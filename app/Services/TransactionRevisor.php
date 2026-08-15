@@ -23,19 +23,25 @@ class TransactionRevisor
         public TransactionRegistrar $transactionRegistrar
     ) {}
 
-    public function revise(Transaction $transaction, User $user, array $data): Transaction
+    /**
+     * @param  bool  $bypassServiceLock  true の場合、Transaction::serviceLockedReason (取得仕訳・
+     *                                   固定資産期首仕訳などの「専用サービス経由のみ変更可」ロック) を
+     *                                   スキップする。ドメインサービス内部の revise 呼び出しでのみ true を渡す。
+     */
+    public function revise(Transaction $transaction, User $user, array $data, bool $bypassServiceLock = false): Transaction
     {
         $this->authorizeBusinessUnitAccess($transaction, $user, 'この取引を修正する権限がありません。');
 
         $validated = $this->validateRevisionPayload($data);
         $transactionOverrides = $validated['transaction'] ?? [];
 
-        return DB::transaction(function () use ($transaction, $user, $transactionOverrides, $validated) {
+        return DB::transaction(function () use ($transaction, $user, $transactionOverrides, $validated, $bypassServiceLock) {
             return $this->reviseLockedTransaction(
                 $this->lockTransactionForRevision($transaction),
                 $user,
                 $transactionOverrides,
                 $validated['journal_entries'],
+                $bypassServiceLock,
             );
         }, attempts: 5);
     }
@@ -59,9 +65,11 @@ class TransactionRevisor
         }, attempts: 5);
     }
 
-    protected function ensureTransactionCanBeRevised(Transaction $transaction): void
+    protected function ensureTransactionCanBeRevised(Transaction $transaction, bool $bypassServiceLock = false): void
     {
-        $reason = $transaction->revisionBlockedReason();
+        $reason = $bypassServiceLock
+            ? $transaction->baseRevisionBlockedReason()
+            : $transaction->revisionBlockedReason();
 
         if ($reason === null) {
             return;
@@ -178,8 +186,9 @@ class TransactionRevisor
         User $user,
         array $transactionOverrides,
         array $journalEntries,
+        bool $bypassServiceLock = false,
     ): Transaction {
-        $this->ensureTransactionCanBeRevised($lockedTransaction);
+        $this->ensureTransactionCanBeRevised($lockedTransaction, $bypassServiceLock);
 
         if ($lockedTransaction->revision()->exists()) {
             throw new \InvalidArgumentException('この取引はすでに修正されています。');

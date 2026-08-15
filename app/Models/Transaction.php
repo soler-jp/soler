@@ -142,6 +142,22 @@ class Transaction extends Model implements ResolvesBusinessUnit
         return $this->hasMany(DepreciationEntry::class);
     }
 
+    /**
+     * この取引が期首金額の計上に使われている DepreciationEntry (opening_transaction_id FK).
+     */
+    public function openingDepreciationEntries(): HasMany
+    {
+        return $this->hasMany(DepreciationEntry::class, 'opening_transaction_id');
+    }
+
+    /**
+     * この取引が取得仕訳として紐付いている FixedAsset (acquisition_transaction_id FK).
+     */
+    public function acquiredFixedAsset(): HasOne
+    {
+        return $this->hasOne(FixedAsset::class, 'acquisition_transaction_id');
+    }
+
     public function creditCardStatementLines(): HasMany
     {
         return $this->hasMany(CreditCardStatementLine::class);
@@ -281,8 +297,20 @@ class Transaction extends Model implements ResolvesBusinessUnit
     /**
      * 修正がブロックされる場合、その理由を返す。修正できる場合は null。
      * UI の tooltip や Service 側の throw メッセージの source of truth。
+     *
+     * baseRevisionBlockedReason (共通の禁則) と serviceLockedReason
+     * (専用サービス経由のみ変更可) の両方を合成する。
      */
     public function revisionBlockedReason(): ?string
+    {
+        return $this->baseRevisionBlockedReason() ?? $this->serviceLockedReason();
+    }
+
+    /**
+     * サービス経由のロックを除いた、共通の revision 禁則理由を返す。
+     * TransactionRevisor が bypassServiceLock=true で呼ばれた際に使う。
+     */
+    public function baseRevisionBlockedReason(): ?string
     {
         if (! $this->is_active) {
             return '無効化済みの取引は修正できません。';
@@ -314,6 +342,28 @@ class Transaction extends Model implements ResolvesBusinessUnit
 
         // 「すでに修正されている」ケースは修正時点で is_active=false になっているので、
         // 上の is_active チェックで捕捉される。ここでは重ねて判定しない。
+
+        return null;
+    }
+
+    /**
+     * 特定のドメインサービス経由のみ変更を許すべき tx か判定し、
+     * ブロック理由を返す。該当しなければ null。
+     *
+     * 取得仕訳 (FixedAsset.acquisition_transaction_id で参照) と
+     * 固定資産専用の期首仕訳 (opening_entry_type='fixed_asset') が対象。
+     * (期末減価償却仕訳は is_adjusting_entry / depreciationEntries で
+     *  baseRevisionBlockedReason 側が既に捕捉している)
+     */
+    public function serviceLockedReason(): ?string
+    {
+        if ($this->opening_entry_type === self::OPENING_ENTRY_TYPE_FIXED_ASSET) {
+            return '固定資産の期首仕訳は DepreciationService 経由でのみ変更できます。';
+        }
+
+        if ($this->acquiredFixedAsset()->exists()) {
+            return '取得仕訳は FixedAsset の更新経由でのみ変更できます。';
+        }
 
         return null;
     }

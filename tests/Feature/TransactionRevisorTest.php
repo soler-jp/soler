@@ -10,6 +10,7 @@ use App\Models\JournalEntry;
 use App\Models\RecurringTransactionPlan;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\DepreciationService;
 use App\Services\TransactionRegistrar;
 use App\Services\TransactionRevisor;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -715,5 +716,181 @@ class TransactionRevisorTest extends TestCase
                 ['sub_account_id' => $credit->id, 'type' => JournalEntry::TYPE_CREDIT, 'net_amount' => 2000],
             ],
         ]);
+    }
+
+    #[Test]
+    public function 取得仕訳は_transaction_revisorで直接reviseできない(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+
+        $assetSubAccount = $unit->getSubAccountByName('機械装置', '機械装置');
+        $paymentSubAccount = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+
+        $asset = app(DepreciationService::class)->registerFixedAsset(
+            $fiscalYear,
+            $assetSubAccount,
+            $paymentSubAccount,
+            [
+                'name' => 'ロックテスト資産',
+                'asset_category' => 'machinery',
+                'acquisition_date' => '2025-01-01',
+                'taxable_amount' => 120_000,
+                'tax_amount' => 0,
+                'depreciation_method' => 'straight_line',
+                'useful_life' => 60,
+            ],
+            ['date' => '2025-01-01', 'description' => 'ロックテスト資産の取得'],
+        );
+
+        $acquisitionTx = $asset->fresh()->acquisitionTransaction;
+        $this->assertNotNull($acquisitionTx);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('取得仕訳は FixedAsset の更新経由でのみ変更できます。');
+
+        app(TransactionRevisor::class)->revise($acquisitionTx, $user, [
+            'transaction' => ['revision_reason' => '外部からの直接編集'],
+            'journal_entries' => $acquisitionTx->journalEntries->map(fn ($je) => [
+                'sub_account_id' => $je->sub_account_id,
+                'type' => $je->type,
+                'net_amount' => (int) $je->net_amount,
+            ])->all(),
+        ]);
+    }
+
+    #[Test]
+    public function 固定資産期首仕訳は_transaction_revisorで直接reviseできない(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
+        $unit->createFiscalYear(2024, $user);
+        $fiscalYear2025 = $unit->createFiscalYear(2025, $user);
+
+        $paymentSubAccount = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+        $service = app(DepreciationService::class);
+
+        $asset = $service->registerNewLightCar(
+            $fiscalYear2025,
+            $paymentSubAccount,
+            [
+                'name' => 'ロックテスト軽自動車',
+                'acquisition_date' => '2024-01-01',
+                'taxable_amount' => 1_200_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2024-01-01', 'description' => 'ロックテスト取得'],
+            true,
+        );
+
+        $openingTx = $service->registerInitialOpeningTransfer($asset, $fiscalYear2025, $user);
+        $this->assertSame(Transaction::OPENING_ENTRY_TYPE_FIXED_ASSET, $openingTx->opening_entry_type);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('固定資産の期首仕訳は DepreciationService 経由でのみ変更できます。');
+
+        app(TransactionRevisor::class)->revise($openingTx, $user, [
+            'transaction' => ['revision_reason' => '外部からの直接編集'],
+            'journal_entries' => $openingTx->journalEntries->map(fn ($je) => [
+                'sub_account_id' => $je->sub_account_id,
+                'type' => $je->type,
+                'net_amount' => (int) $je->net_amount,
+            ])->all(),
+        ]);
+    }
+
+    #[Test]
+    public function 期末減価償却仕訳は_transaction_revisorで直接reviseできない(): void
+    {
+        // is_adjusting_entry / depreciationEntries()->exists() で baseRevisionBlockedReason
+        // 側が既に捕捉している (このロックは新規追加ではなく既存の禁則)。念のため回帰として
+        // 確認する。
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+
+        $assetSubAccount = $unit->getSubAccountByName('機械装置', '機械装置');
+        $paymentSubAccount = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+
+        $asset = app(DepreciationService::class)->registerFixedAsset(
+            $fiscalYear,
+            $assetSubAccount,
+            $paymentSubAccount,
+            [
+                'name' => '期末仕訳ロックテスト',
+                'asset_category' => 'machinery',
+                'acquisition_date' => '2025-01-01',
+                'taxable_amount' => 120_000,
+                'tax_amount' => 0,
+                'depreciation_method' => 'straight_line',
+                'useful_life' => 60,
+            ],
+            ['date' => '2025-01-01', 'description' => '期末仕訳ロックテストの取得'],
+        );
+
+        $entry = $asset->depreciationEntries()->firstOrFail();
+        app(DepreciationService::class)->registerTransactionFor($entry, $user);
+        $depTx = $entry->fresh()->transaction;
+        $this->assertNotNull($depTx);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('決算整理仕訳はこの修正機能の対象外です。');
+
+        app(TransactionRevisor::class)->revise($depTx, $user, [
+            'transaction' => ['revision_reason' => '外部からの直接編集'],
+            'journal_entries' => $depTx->journalEntries->map(fn ($je) => [
+                'sub_account_id' => $je->sub_account_id,
+                'type' => $je->type,
+                'net_amount' => (int) $je->net_amount,
+            ])->all(),
+        ]);
+    }
+
+    #[Test]
+    public function bypass_service_lockを渡せば固定資産期首仕訳もreviseできる(): void
+    {
+        // 内部ドメインサービス相当の呼び出し経路。DepreciationService::syncFixedAssetOpeningTransactionFor
+        // が使う。base の禁則 (is_adjusting_entry など) は bypass しない。
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
+        $unit->createFiscalYear(2024, $user);
+        $fiscalYear2025 = $unit->createFiscalYear(2025, $user);
+
+        $paymentSubAccount = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+        $service = app(DepreciationService::class);
+
+        $asset = $service->registerNewLightCar(
+            $fiscalYear2025,
+            $paymentSubAccount,
+            [
+                'name' => 'bypass テスト軽自動車',
+                'acquisition_date' => '2024-01-01',
+                'taxable_amount' => 1_200_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2024-01-01', 'description' => 'bypass テスト'],
+            true,
+        );
+
+        $openingTx = $service->registerInitialOpeningTransfer($asset, $fiscalYear2025, $user);
+
+        $revised = app(TransactionRevisor::class)->revise(
+            $openingTx,
+            $user,
+            [
+                'transaction' => ['revision_reason' => '内部サービス経由のテスト'],
+                'journal_entries' => $openingTx->journalEntries->map(fn ($je) => [
+                    'sub_account_id' => $je->sub_account_id,
+                    'type' => $je->type,
+                    'net_amount' => (int) $je->net_amount,
+                ])->all(),
+            ],
+            bypassServiceLock: true,
+        );
+
+        $this->assertNotSame($openingTx->id, $revised->id);
+        $this->assertTrue($revised->is_active);
+        $this->assertFalse($openingTx->fresh()->is_active);
     }
 }
