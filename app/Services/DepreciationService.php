@@ -649,22 +649,14 @@ class DepreciationService
     }
 
     /**
-     * 期首仕訳へ資産の debit 行を追加し、元入金を差引で再計算する。
-     * 既存の active な opening entry があれば TransactionRevisor で行追加、
+     * 固定資産専用の期首仕訳 (opening_entry_type='fixed_asset') に資産の debit 行を追加する。
+     *
+     * この Transaction は借方が固定資産 debit のみ、貸方が元入金 1 本、で構成される。
+     * 一般の期首仕訳 (現金・銀行・棚卸など) とは分離されているので、他行の保持や
+     * 差引計算は不要。debit 合計をそのまま元入金 credit として貼り直す。
+     *
+     * 既に固定資産専用の active な期首仕訳があれば TransactionRevisor で行追加、
      * 無ければ TransactionRegistrar で新規作成する。
-     *
-     * 「元入金」以外の行 (資産・負債・その他) は全て保持し、
-     * 元入金だけは (総debit - 総credit) で再計算する:
-     *  - 正なら credit 側
-     *  - 負なら debit 側 (負債超過ケース)
-     *
-     * 貸方が「元入金」1本と決まっているケース以外 (rollover 後の資産+負債+元入金など) にも対応する。
-     * 元入金以外の credit (例: 借入金) の科目残高を勝手に増やさない。
-     *
-     * TODO: BankAccountRegistrationService::syncOpeningEntries および
-     *       CashOnHandRegistrationService::syncOpeningEntries と同型のコピペ実装。
-     *       将来 OpeningBalanceRegistrationService に additive な addDebitLine プリミティブを
-     *       追加できたら、Bank/Cash と一緒にそちらへ移行する。
      */
     private function syncOpeningEntryForFixedAsset(
         FiscalYear $fiscalYear,
@@ -677,6 +669,7 @@ class DepreciationService
 
         $existingOpeningEntry = $fiscalYear->transactions()
             ->where('is_opening_entry', true)
+            ->where('opening_entry_type', Transaction::OPENING_ENTRY_TYPE_FIXED_ASSET)
             ->where('is_active', true)
             ->lockForUpdate()
             ->first();
@@ -686,8 +679,9 @@ class DepreciationService
                 $fiscalYear,
                 [
                     'date' => $fiscalYear->start_date->toDateString(),
-                    'description' => '期首残高設定',
+                    'description' => '固定資産の期首残高設定',
                     'is_opening_entry' => true,
+                    'opening_entry_type' => Transaction::OPENING_ENTRY_TYPE_FIXED_ASSET,
                 ],
                 [
                     [
@@ -707,8 +701,7 @@ class DepreciationService
 
         $existingOpeningEntry->loadMissing('journalEntries');
 
-        // 元入金の行 (debit/credit いずれも) は捨てて後で差引計算し直す。
-        // それ以外の行 (資産・負債など) は完全に保持する。
+        // 既存の固定資産 debit 行を全て保持する。元入金 credit は最後に総額で貼り直す。
         $rows = $existingOpeningEntry->journalEntries
             ->reject(fn (JournalEntry $entry): bool => $entry->sub_account_id === $capitalSubAccount->id)
             ->map(fn (JournalEntry $entry): array => [
@@ -718,31 +711,19 @@ class DepreciationService
             ])
             ->values();
 
-        // 資産の debit 行を追加。
         $rows->push([
             'sub_account_id' => $assetSubAccount->id,
             'type' => JournalEntry::TYPE_DEBIT,
             'net_amount' => $amount,
         ]);
 
-        // 元入金を除外した rows で差引計算する。
         $totalDebit = (int) $rows->where('type', JournalEntry::TYPE_DEBIT)->sum('net_amount');
-        $totalCredit = (int) $rows->where('type', JournalEntry::TYPE_CREDIT)->sum('net_amount');
-        $capital = $totalDebit - $totalCredit;
 
-        if ($capital > 0) {
-            $rows->push([
-                'sub_account_id' => $capitalSubAccount->id,
-                'type' => JournalEntry::TYPE_CREDIT,
-                'net_amount' => $capital,
-            ]);
-        } elseif ($capital < 0) {
-            $rows->push([
-                'sub_account_id' => $capitalSubAccount->id,
-                'type' => JournalEntry::TYPE_DEBIT,
-                'net_amount' => -$capital,
-            ]);
-        }
+        $rows->push([
+            'sub_account_id' => $capitalSubAccount->id,
+            'type' => JournalEntry::TYPE_CREDIT,
+            'net_amount' => $totalDebit,
+        ]);
 
         return $this->transactionRevisor->revise(
             $existingOpeningEntry,

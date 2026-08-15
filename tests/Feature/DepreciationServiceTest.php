@@ -8,7 +8,6 @@ use App\Models\JournalEntry;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\DepreciationService;
-use App\Services\TransactionRegistrar;
 use App\Services\TransactionRevisor;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -2237,9 +2236,10 @@ class DepreciationServiceTest extends TestCase
         $this->assertNotNull($transaction);
         $this->assertSame($fiscalYear2023->id, $transaction->fiscal_year_id);
         $this->assertTrue($transaction->is_opening_entry);
+        $this->assertSame(Transaction::OPENING_ENTRY_TYPE_FIXED_ASSET, $transaction->opening_entry_type);
         $this->assertFalse((bool) $transaction->is_adjusting_entry);
         $this->assertSame('2023-01-01', $transaction->date->toDateString());
-        $this->assertSame('期首残高設定', $transaction->description);
+        $this->assertSame('固定資産の期首残高設定', $transaction->description);
 
         $this->assertCount(2, $transaction->journalEntries);
 
@@ -2693,15 +2693,21 @@ class DepreciationServiceTest extends TestCase
             $user,
         );
 
+        // fixed_asset タイプの期首仕訳が 1 本存在する
         $this->assertSame(
             1,
-            $fiscalYear2023->transactions()->where('is_opening_entry', true)->where('is_active', true)->count(),
+            $fiscalYear2023->transactions()
+                ->where('is_opening_entry', true)
+                ->where('opening_entry_type', Transaction::OPENING_ENTRY_TYPE_FIXED_ASSET)
+                ->where('is_active', true)
+                ->count(),
         );
-        $this->assertSame('期首残高設定', $transaction->description);
+        $this->assertSame(Transaction::OPENING_ENTRY_TYPE_FIXED_ASSET, $transaction->opening_entry_type);
+        $this->assertSame('固定資産の期首残高設定', $transaction->description);
     }
 
     #[Test]
-    public function register_initial_opening_transferは既存opening_entryに車両運搬具行が無ければ_行追加でrevise()
+    public function register_initial_opening_transferは既存のgeneral期首仕訳を触らず_固定資産専用の期首仕訳を独立して作成する(): void
     {
         $user = User::factory()->create();
         $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
@@ -2711,7 +2717,7 @@ class DepreciationServiceTest extends TestCase
             ->whereHas('account', fn ($query) => $query->where('name', 'その他の預金'))
             ->firstOrFail();
 
-        // 既存の opening entry を「現金 1_000_000 / 元入金 1_000_000」で用意
+        // 既存の general opening entry を「現金 1_000_000 / 元入金 1_000_000」で用意
         $fiscalYear2023->registerOpeningEntry(
             [
                 ['account_name' => '現金', 'sub_account_name' => '現金', 'amount' => 1_000_000],
@@ -2719,11 +2725,11 @@ class DepreciationServiceTest extends TestCase
             $user,
         );
 
-        $originalOpeningEntry = $fiscalYear2023->transactions()
+        $generalOpeningEntry = $fiscalYear2023->transactions()
             ->where('is_opening_entry', true)
-            ->where('is_active', true)
+            ->where('opening_entry_type', Transaction::OPENING_ENTRY_TYPE_GENERAL)
             ->firstOrFail();
-        $originalId = $originalOpeningEntry->id;
+        $generalId = $generalOpeningEntry->id;
 
         $fixedAsset = app(DepreciationService::class)->registerNewStandardCar(
             $fiscalYear2023,
@@ -2740,99 +2746,44 @@ class DepreciationServiceTest extends TestCase
 
         $expectedOpeningBalance = 6_137_773;
 
-        $revised = app(DepreciationService::class)->registerInitialOpeningTransfer(
+        $fixedAssetOpening = app(DepreciationService::class)->registerInitialOpeningTransfer(
             $fixedAsset,
             $fiscalYear2023,
             $user,
         );
 
-        // 元の opening entry は deactivated
-        $this->assertNotSame($originalId, $revised->id);
-        $this->assertFalse(Transaction::find($originalId)->is_active);
-        $this->assertTrue($revised->is_active);
+        // 別 transaction として作成される
+        $this->assertNotSame($generalId, $fixedAssetOpening->id);
+        $this->assertSame(Transaction::OPENING_ENTRY_TYPE_FIXED_ASSET, $fixedAssetOpening->opening_entry_type);
 
-        // active opening entry は 1 本のまま
+        // general opening entry は無傷 (revise されていない)
+        $generalOpeningEntry->refresh();
+        $this->assertTrue($generalOpeningEntry->is_active);
+
+        $generalOpeningEntry->load('journalEntries.subAccount.account');
+        $this->assertCount(2, $generalOpeningEntry->journalEntries);
+        $generalDebit = $generalOpeningEntry->journalEntries->firstWhere('type', JournalEntry::TYPE_DEBIT);
+        $generalCredit = $generalOpeningEntry->journalEntries->firstWhere('type', JournalEntry::TYPE_CREDIT);
+        $this->assertSame('現金', $generalDebit->subAccount->account->name);
+        $this->assertSame(1_000_000, (int) $generalDebit->net_amount);
+        $this->assertSame('元入金', $generalCredit->subAccount->account->name);
+        $this->assertSame(1_000_000, (int) $generalCredit->net_amount);
+
+        // fixed_asset opening entry は 車両運搬具 debit + 元入金 credit
+        $fixedAssetOpening->load('journalEntries.subAccount.account');
+        $this->assertCount(2, $fixedAssetOpening->journalEntries);
+        $faDebit = $fixedAssetOpening->journalEntries->firstWhere('type', JournalEntry::TYPE_DEBIT);
+        $faCredit = $fixedAssetOpening->journalEntries->firstWhere('type', JournalEntry::TYPE_CREDIT);
+        $this->assertSame('車両運搬具', $faDebit->subAccount->account->name);
+        $this->assertSame($expectedOpeningBalance, (int) $faDebit->net_amount);
+        $this->assertSame('元入金', $faCredit->subAccount->account->name);
+        $this->assertSame($expectedOpeningBalance, (int) $faCredit->net_amount);
+
+        // 年度全体では general + fixed_asset の 2 本の opening entry が存在
         $this->assertSame(
-            1,
+            2,
             $fiscalYear2023->transactions()->where('is_opening_entry', true)->where('is_active', true)->count(),
         );
-
-        // 借方 2 行 (現金 保持 + 車両運搬具 新規), 貸方 1 行 (元入金 合計)
-        $revised->load('journalEntries.subAccount.account');
-        $debits = $revised->journalEntries->where('type', JournalEntry::TYPE_DEBIT)->values();
-        $credits = $revised->journalEntries->where('type', JournalEntry::TYPE_CREDIT)->values();
-
-        $this->assertCount(2, $debits);
-        $this->assertCount(1, $credits);
-
-        $accountNames = $debits->map(fn ($e) => $e->subAccount->account->name)->all();
-        $this->assertContains('現金', $accountNames);
-        $this->assertContains('車両運搬具', $accountNames);
-
-        $cashAmount = $debits->firstWhere(fn ($e) => $e->subAccount->account->name === '現金')->net_amount;
-        $vehicleAmount = $debits->firstWhere(fn ($e) => $e->subAccount->account->name === '車両運搬具')->net_amount;
-        $this->assertSame(1_000_000, (int) $cashAmount);
-        $this->assertSame($expectedOpeningBalance, (int) $vehicleAmount);
-
-        $creditAmount = (int) $credits->first()->net_amount;
-        $this->assertSame(1_000_000 + $expectedOpeningBalance, $creditAmount);
-        $this->assertSame('元入金', $credits->first()->subAccount->account->name);
-    }
-
-    #[Test]
-    public function register_initial_opening_transferは既存opening_entryに同じ車両運搬具行があっても_additiveで別行を追加()
-    {
-        $user = User::factory()->create();
-        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
-        $fiscalYear2023 = $unit->createFiscalYear(2023, $user);
-
-        $paymentSubAccount = $unit->subAccounts()
-            ->whereHas('account', fn ($query) => $query->where('name', 'その他の預金'))
-            ->firstOrFail();
-
-        // 既存の opening entry に「車両運搬具 3_000_000」の debit がある状態を作る
-        $fiscalYear2023->registerOpeningEntry(
-            [
-                ['account_name' => '車両運搬具', 'sub_account_name' => '車両運搬具', 'amount' => 3_000_000],
-            ],
-            $user,
-        );
-
-        $fixedAsset = app(DepreciationService::class)->registerNewStandardCar(
-            $fiscalYear2023,
-            $paymentSubAccount,
-            [
-                'name' => 'Tesla',
-                'acquisition_date' => '2022-11-20',
-                'taxable_amount' => 5_682_150,
-                'tax_amount' => 631_349,
-            ],
-            ['date' => '2022-11-20', 'description' => 'Tesla取得'],
-            true,
-        );
-
-        $expectedOpeningBalance = 6_137_773;
-
-        $revised = app(DepreciationService::class)->registerInitialOpeningTransfer(
-            $fixedAsset,
-            $fiscalYear2023,
-            $user,
-        );
-
-        $revised->load('journalEntries.subAccount.account');
-        $vehicleDebits = $revised->journalEntries
-            ->where('type', JournalEntry::TYPE_DEBIT)
-            ->filter(fn ($e) => $e->subAccount->account->name === '車両運搬具')
-            ->values();
-
-        // 車両運搬具 の debit 行は 2 行 (既存 3_000_000 + 新規 期首簿価)
-        $this->assertCount(2, $vehicleDebits);
-        $amounts = $vehicleDebits->map(fn ($e) => (int) $e->net_amount)->sort()->values()->all();
-        $this->assertSame([3_000_000, $expectedOpeningBalance], $amounts);
-
-        // 貸方は total
-        $credit = $revised->journalEntries->firstWhere('type', JournalEntry::TYPE_CREDIT);
-        $this->assertSame(3_000_000 + $expectedOpeningBalance, (int) $credit->net_amount);
     }
 
     #[Test]
@@ -2964,241 +2915,6 @@ class DepreciationServiceTest extends TestCase
 
         $this->assertContains('車両運搬具', $accountNames);
         $this->assertContains('機械装置', $accountNames);
-    }
-
-    #[Test]
-    public function 既存opening_entryの貸方が非元入金のみでも_資産分は元入金の新規行として追加される()
-    {
-        $user = User::factory()->create();
-        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
-        $fiscalYear2023 = $unit->createFiscalYear(2023, $user);
-
-        $paymentSubAccount = $unit->subAccounts()
-            ->whereHas('account', fn ($query) => $query->where('name', 'その他の預金'))
-            ->firstOrFail();
-
-        // 現金 500_000 debit + 借入金 500_000 credit (元入金は含まない) の期首仕訳を手動で作成
-        $cashSubAccount = $unit->getSubAccountByName('現金', '現金');
-        $loanSubAccount = $unit->accounts()->where('name', '借入金')->firstOrFail()
-            ->subAccounts()->firstOrCreate(['name' => '借入金']);
-
-        app(TransactionRegistrar::class)->register(
-            $fiscalYear2023,
-            [
-                'date' => $fiscalYear2023->start_date->toDateString(),
-                'description' => '期首残高設定',
-                'is_opening_entry' => true,
-            ],
-            [
-                ['sub_account_id' => $cashSubAccount->id, 'type' => JournalEntry::TYPE_DEBIT, 'net_amount' => 500_000],
-                ['sub_account_id' => $loanSubAccount->id, 'type' => JournalEntry::TYPE_CREDIT, 'net_amount' => 500_000],
-            ],
-            $user,
-        );
-
-        $fixedAsset = app(DepreciationService::class)->registerNewStandardCar(
-            $fiscalYear2023,
-            $paymentSubAccount,
-            [
-                'name' => 'Tesla',
-                'acquisition_date' => '2022-11-20',
-                'taxable_amount' => 5_682_150,
-                'tax_amount' => 631_349,
-            ],
-            ['date' => '2022-11-20', 'description' => 'Tesla取得'],
-            true,
-        );
-
-        $expectedOpeningBalance = 6_137_773;
-
-        $revised = app(DepreciationService::class)->registerInitialOpeningTransfer(
-            $fixedAsset,
-            $fiscalYear2023,
-            $user,
-        );
-
-        $revised->load('journalEntries.subAccount.account');
-        $credits = $revised->journalEntries->where('type', JournalEntry::TYPE_CREDIT)->values();
-
-        // 借入金 credit は据え置き、元入金 credit が新規に追加される
-        $this->assertCount(2, $credits);
-
-        $loanCredit = $credits->firstWhere(fn ($e) => $e->subAccount->account->name === '借入金');
-        $capitalCredit = $credits->firstWhere(fn ($e) => $e->subAccount->account->name === '元入金');
-
-        $this->assertNotNull($loanCredit, '借入金 credit は保持される');
-        $this->assertNotNull($capitalCredit, '元入金 credit が資産分として新規追加される');
-        $this->assertSame(500_000, (int) $loanCredit->net_amount, '借入金 は勝手に増額されない');
-        $this->assertSame($expectedOpeningBalance, (int) $capitalCredit->net_amount);
-
-        // 借方の合計と貸方の合計が一致
-        $totalDebit = (int) $revised->journalEntries->where('type', JournalEntry::TYPE_DEBIT)->sum('net_amount');
-        $totalCredit = (int) $revised->journalEntries->where('type', JournalEntry::TYPE_CREDIT)->sum('net_amount');
-        $this->assertSame($totalDebit, $totalCredit);
-    }
-
-    #[Test]
-    public function ロールオーバー型_資産と負債と元入金_の期首仕訳にも固定資産を追加できる()
-    {
-        $user = User::factory()->create();
-        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
-        $fiscalYear2023 = $unit->createFiscalYear(2023, $user);
-
-        $paymentSubAccount = $unit->subAccounts()
-            ->whereHas('account', fn ($query) => $query->where('name', 'その他の預金'))
-            ->firstOrFail();
-
-        // rollover 相当の期首仕訳を手動で作成:
-        //   借方: 現金 1_000_000
-        //   貸方: 借入金 300_000, 元入金 700_000
-        $cashSubAccount = $unit->getSubAccountByName('現金', '現金');
-        $capitalSubAccount = $unit->getSubAccountByName('元入金', '元入金');
-        $loanSubAccount = $unit->accounts()->where('name', '借入金')->firstOrFail()
-            ->subAccounts()->firstOrCreate(['name' => '借入金']);
-
-        app(TransactionRegistrar::class)->register(
-            $fiscalYear2023,
-            [
-                'date' => $fiscalYear2023->start_date->toDateString(),
-                'description' => '期首残高設定',
-                'is_opening_entry' => true,
-            ],
-            [
-                ['sub_account_id' => $cashSubAccount->id, 'type' => JournalEntry::TYPE_DEBIT, 'net_amount' => 1_000_000],
-                ['sub_account_id' => $loanSubAccount->id, 'type' => JournalEntry::TYPE_CREDIT, 'net_amount' => 300_000],
-                ['sub_account_id' => $capitalSubAccount->id, 'type' => JournalEntry::TYPE_CREDIT, 'net_amount' => 700_000],
-            ],
-            $user,
-        );
-
-        $fixedAsset = app(DepreciationService::class)->registerNewStandardCar(
-            $fiscalYear2023,
-            $paymentSubAccount,
-            [
-                'name' => 'Tesla',
-                'acquisition_date' => '2022-11-20',
-                'taxable_amount' => 5_682_150,
-                'tax_amount' => 631_349,
-            ],
-            ['date' => '2022-11-20', 'description' => 'Tesla取得'],
-            true,
-        );
-
-        $expectedOpeningBalance = 6_137_773;
-
-        $revised = app(DepreciationService::class)->registerInitialOpeningTransfer(
-            $fixedAsset,
-            $fiscalYear2023,
-            $user,
-        );
-
-        $revised->load('journalEntries.subAccount.account');
-
-        $debits = $revised->journalEntries->where('type', JournalEntry::TYPE_DEBIT)->values();
-        $credits = $revised->journalEntries->where('type', JournalEntry::TYPE_CREDIT)->values();
-
-        // 現金 debit と 車両運搬具 debit の 2 行
-        $this->assertCount(2, $debits);
-        $cashDebit = $debits->firstWhere(fn ($e) => $e->subAccount->account->name === '現金');
-        $vehicleDebit = $debits->firstWhere(fn ($e) => $e->subAccount->account->name === '車両運搬具');
-        $this->assertSame(1_000_000, (int) $cashDebit->net_amount);
-        $this->assertSame($expectedOpeningBalance, (int) $vehicleDebit->net_amount);
-
-        // 借入金 は据え置き、元入金 は差引で再計算される
-        $this->assertCount(2, $credits);
-        $loanCredit = $credits->firstWhere(fn ($e) => $e->subAccount->account->name === '借入金');
-        $capitalCredit = $credits->firstWhere(fn ($e) => $e->subAccount->account->name === '元入金');
-        $this->assertSame(300_000, (int) $loanCredit->net_amount, '借入金 は勝手に増額されない');
-
-        // 元入金 = (1_000_000 + 6_137_773) - 300_000 = 6_837_773
-        $this->assertSame(1_000_000 + $expectedOpeningBalance - 300_000, (int) $capitalCredit->net_amount);
-        // 元の 700_000 から資産分だけ増加していることを差分でも確認
-        $this->assertSame($expectedOpeningBalance, (int) $capitalCredit->net_amount - 700_000 - (-300_000 + 300_000));
-
-        // 借方 = 貸方
-        $totalDebit = (int) $revised->journalEntries->where('type', JournalEntry::TYPE_DEBIT)->sum('net_amount');
-        $totalCredit = (int) $revised->journalEntries->where('type', JournalEntry::TYPE_CREDIT)->sum('net_amount');
-        $this->assertSame($totalDebit, $totalCredit);
-    }
-
-    #[Test]
-    public function 負債超過ケースでは元入金がdebit側に来る()
-    {
-        $user = User::factory()->create();
-        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
-        $fiscalYear2023 = $unit->createFiscalYear(2023, $user);
-
-        $paymentSubAccount = $unit->subAccounts()
-            ->whereHas('account', fn ($query) => $query->where('name', 'その他の預金'))
-            ->firstOrFail();
-
-        // 現金 100_000 debit + 元入金 9_900_000 debit + 借入金 10_000_000 credit
-        // (負債超過 = 元入金 debit)
-        $cashSubAccount = $unit->getSubAccountByName('現金', '現金');
-        $capitalSubAccount = $unit->getSubAccountByName('元入金', '元入金');
-        $loanSubAccount = $unit->accounts()->where('name', '借入金')->firstOrFail()
-            ->subAccounts()->firstOrCreate(['name' => '借入金']);
-
-        app(TransactionRegistrar::class)->register(
-            $fiscalYear2023,
-            [
-                'date' => $fiscalYear2023->start_date->toDateString(),
-                'description' => '期首残高設定',
-                'is_opening_entry' => true,
-            ],
-            [
-                ['sub_account_id' => $cashSubAccount->id, 'type' => JournalEntry::TYPE_DEBIT, 'net_amount' => 100_000],
-                ['sub_account_id' => $capitalSubAccount->id, 'type' => JournalEntry::TYPE_DEBIT, 'net_amount' => 9_900_000],
-                ['sub_account_id' => $loanSubAccount->id, 'type' => JournalEntry::TYPE_CREDIT, 'net_amount' => 10_000_000],
-            ],
-            $user,
-        );
-
-        $fixedAsset = app(DepreciationService::class)->registerNewStandardCar(
-            $fiscalYear2023,
-            $paymentSubAccount,
-            [
-                'name' => 'Tesla',
-                'acquisition_date' => '2022-11-20',
-                'taxable_amount' => 5_682_150,
-                'tax_amount' => 631_349,
-            ],
-            ['date' => '2022-11-20', 'description' => 'Tesla取得'],
-            true,
-        );
-
-        $expectedOpeningBalance = 6_137_773;
-
-        $revised = app(DepreciationService::class)->registerInitialOpeningTransfer(
-            $fixedAsset,
-            $fiscalYear2023,
-            $user,
-        );
-
-        $revised->load('journalEntries.subAccount.account');
-
-        // 元入金は debit 側に残るはず
-        // 元入金以外の debit = 100_000 + 6_137_773 = 6_237_773
-        // credit = 10_000_000 (借入金)
-        // capital = 6_237_773 - 10_000_000 = -3_762_227 → 元入金 debit 3_762_227
-        $capitalRows = $revised->journalEntries
-            ->filter(fn ($e) => $e->subAccount->account->name === '元入金')
-            ->values();
-
-        $this->assertCount(1, $capitalRows);
-        $capital = $capitalRows->first();
-        $this->assertSame(JournalEntry::TYPE_DEBIT, $capital->type);
-        $this->assertSame(10_000_000 - $expectedOpeningBalance - 100_000, (int) $capital->net_amount);
-
-        // 借入金 は据え置き
-        $loanCredit = $revised->journalEntries
-            ->firstWhere(fn ($e) => $e->subAccount->account->name === '借入金');
-        $this->assertSame(10_000_000, (int) $loanCredit->net_amount);
-
-        // 借方 = 貸方
-        $totalDebit = (int) $revised->journalEntries->where('type', JournalEntry::TYPE_DEBIT)->sum('net_amount');
-        $totalCredit = (int) $revised->journalEntries->where('type', JournalEntry::TYPE_CREDIT)->sum('net_amount');
-        $this->assertSame($totalDebit, $totalCredit);
     }
 
     #[Test]

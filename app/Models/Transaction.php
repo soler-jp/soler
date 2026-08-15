@@ -34,6 +34,10 @@ class Transaction extends Model implements ResolvesBusinessUnit
 
     public const ADJUSTING_ENTRY_TYPE_DEPRECIATION = 'depreciation';
 
+    public const OPENING_ENTRY_TYPE_GENERAL = 'general';
+
+    public const OPENING_ENTRY_TYPE_FIXED_ASSET = 'fixed_asset';
+
     public const KIND_REVENUE = 'revenue';
 
     public const KIND_EXPENSE = 'expense';
@@ -50,6 +54,7 @@ class Transaction extends Model implements ResolvesBusinessUnit
         'description',
         'remarks',
         'is_opening_entry',
+        'opening_entry_type',
         'is_adjusting_entry',
         'adjusting_entry_type',
         'is_planned',

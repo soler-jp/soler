@@ -36,7 +36,7 @@ class OpeningEntryRegistrar
             return null;
         }
 
-        if ($fiscalYear->transactions()->where('is_opening_entry', true)->where('is_active', true)->exists()) {
+        if ($this->hasActiveGeneralOpeningEntry($fiscalYear)) {
             throw new DomainException('この会計年度にはすでに期首仕訳が登録されています。');
         }
 
@@ -45,6 +45,7 @@ class OpeningEntryRegistrar
                 'date' => $fiscalYear->start_date,
                 'description' => self::DESCRIPTION,
                 'is_opening_entry' => true,
+                'opening_entry_type' => Transaction::OPENING_ENTRY_TYPE_GENERAL,
                 'fiscal_year_id' => $fiscalYear->id,
             ];
 
@@ -88,7 +89,7 @@ class OpeningEntryRegistrar
             return null;
         }
 
-        if ($fiscalYear->transactions()->where('is_opening_entry', true)->where('is_active', true)->exists()) {
+        if ($this->hasActiveGeneralOpeningEntry($fiscalYear)) {
             throw new DomainException('この会計年度にはすでに期首仕訳が登録されています。');
         }
 
@@ -97,6 +98,7 @@ class OpeningEntryRegistrar
                 'date' => $fiscalYear->start_date,
                 'description' => self::DESCRIPTION,
                 'is_opening_entry' => true,
+                'opening_entry_type' => Transaction::OPENING_ENTRY_TYPE_GENERAL,
                 'fiscal_year_id' => $fiscalYear->id,
             ];
 
@@ -112,6 +114,15 @@ class OpeningEntryRegistrar
 
             return $fiscalYear->registerTransaction($transactionData, $journalEntriesData, $actor);
         });
+    }
+
+    private function hasActiveGeneralOpeningEntry(FiscalYear $fiscalYear): bool
+    {
+        return $fiscalYear->transactions()
+            ->where('is_opening_entry', true)
+            ->where('opening_entry_type', Transaction::OPENING_ENTRY_TYPE_GENERAL)
+            ->where('is_active', true)
+            ->exists();
     }
 
     protected function buildDebitEntry(FiscalYear $fiscalYear, array $entry): array
