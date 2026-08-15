@@ -9,6 +9,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Services\DepreciationService;
 use App\Services\TransactionRegistrar;
+use App\Services\TransactionRevisor;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -417,6 +418,93 @@ class DepreciationServiceTest extends TestCase
                     $e->net_amount === 165000
             )
         );
+
+        $this->assertSame($transaction->id, (int) $fixedAsset->fresh()->acquisition_transaction_id);
+    }
+
+    #[Test]
+    public function 過年度取得資産はacquisition_transaction_idが_null(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
+        $fiscalYear2025 = $unit->createFiscalYear(2025, $user);
+
+        $paymentSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($query) => $query->where('name', 'その他の預金'))
+            ->firstOrFail();
+
+        // 過年度 (2024) 取得の軽自動車を 2025 に登録
+        $asset = app(DepreciationService::class)->registerNewLightCar(
+            $fiscalYear2025,
+            $paymentSubAccount,
+            [
+                'name' => '過年度取得の軽自動車',
+                'acquisition_date' => '2024-01-01',
+                'taxable_amount' => 1_200_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2024-01-01', 'description' => '過年度取得の軽自動車 (取得仕訳は作成しない)'],
+            true,
+        );
+
+        $this->assertNull($asset->fresh()->acquisition_transaction_id);
+    }
+
+    #[Test]
+    public function active_acquisition_transactionはrevision_chainを辿って現行のactiveを返す(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+
+        $assetSubAccount = $unit->getSubAccountByName('機械装置', '機械装置');
+        $paymentSubAccount = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+
+        $asset = app(DepreciationService::class)->registerFixedAsset(
+            $fiscalYear,
+            $assetSubAccount,
+            $paymentSubAccount,
+            [
+                'name' => 'active取得仕訳テスト資産',
+                'asset_category' => 'machinery',
+                'acquisition_date' => '2025-01-01',
+                'taxable_amount' => 120_000,
+                'tax_amount' => 0,
+                'depreciation_method' => FixedAsset::DEPRECIATION_METHOD_STRAIGHT_LINE,
+                'useful_life' => 60,
+            ],
+            ['date' => '2025-01-01', 'description' => 'active取得仕訳テスト資産の取得'],
+        );
+
+        $originalTransaction = $asset->fresh()->acquisitionTransaction;
+        $this->assertNotNull($originalTransaction);
+        $this->assertTrue($originalTransaction->is_active);
+
+        // 取得仕訳を revise
+        $revised = app(TransactionRevisor::class)->revise(
+            $originalTransaction,
+            $user,
+            [
+                'transaction' => ['revision_reason' => '摘要を修正'],
+                'journal_entries' => $originalTransaction->journalEntries->map(fn ($je) => [
+                    'sub_account_id' => $je->sub_account_id,
+                    'type' => $je->type,
+                    'net_amount' => (int) $je->net_amount,
+                ])->all(),
+            ],
+        );
+
+        $asset->refresh();
+
+        // FK は元の (deactivated な) transaction を指したまま
+        $this->assertSame($originalTransaction->id, (int) $asset->acquisition_transaction_id);
+        $this->assertFalse($originalTransaction->fresh()->is_active);
+
+        // activeAcquisitionTransaction は revision chain を辿って現行の active を返す
+        $active = $asset->activeAcquisitionTransaction();
+        $this->assertNotNull($active);
+        $this->assertSame($revised->id, $active->id);
+        $this->assertTrue($active->is_active);
     }
 
     #[Test]

@@ -221,6 +221,8 @@ class DepreciationService
                         'net_amount' => $asset->acquisition_cost,
                     ],
                 ]);
+
+                $asset->forceFill(['acquisition_transaction_id' => $transaction->id])->save();
             }
 
             $this->createDepreciationEntriesUpTo($fiscalYear, $asset, $acquisitionDate, $fixedAssetData);

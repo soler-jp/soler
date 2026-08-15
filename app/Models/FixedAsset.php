@@ -34,6 +34,7 @@ class FixedAsset extends Model implements ResolvesBusinessUnit
         'tax_amount',
         'useful_life',
         'depreciation_method',
+        'acquisition_transaction_id',
         'is_disposed',
         'disposed_at',
         'disposal_amount',
@@ -114,6 +115,31 @@ class FixedAsset extends Model implements ResolvesBusinessUnit
     public function depreciationEntries(): HasMany
     {
         return $this->hasMany(DepreciationEntry::class);
+    }
+
+    /**
+     * 当年度取得時に作成した取得仕訳。過年度取得資産では null。
+     * TransactionRevisor で修正されると、この FK は元の (deactivated な) Transaction を指したままになる。
+     * 現行の active な仕訳を取りたい場合は activeAcquisitionTransaction() を使う。
+     */
+    public function acquisitionTransaction(): BelongsTo
+    {
+        return $this->belongsTo(Transaction::class, 'acquisition_transaction_id');
+    }
+
+    /**
+     * acquisition_transaction から revision chain を辿って、現行の active な仕訳を返す。
+     * 修正されていなければ acquisitionTransaction と同じ。すべて無効化されていれば null。
+     */
+    public function activeAcquisitionTransaction(): ?Transaction
+    {
+        $transaction = $this->acquisitionTransaction;
+
+        while ($transaction !== null && ! $transaction->is_active) {
+            $transaction = $transaction->revision;
+        }
+
+        return $transaction;
     }
 
     /**
