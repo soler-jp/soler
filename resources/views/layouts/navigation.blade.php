@@ -55,9 +55,11 @@
 @endphp
 
 @php
-    $fiscalYearLabel = Auth::user()?->selectedBusinessUnit?->currentFiscalYear?->year
-        ? Auth::user()->selectedBusinessUnit->currentFiscalYear->year . '年度'
+    $currentFiscalYear = Auth::user()?->selectedBusinessUnit?->currentFiscalYear;
+    $fiscalYearLabel = $currentFiscalYear?->year
+        ? $currentFiscalYear->year . '年度'
         : '年度未設定';
+    $isFiscalYearClosed = (bool) ($currentFiscalYear?->is_closed);
 @endphp
 
 <nav x-data="{ open: false }"
@@ -68,7 +70,16 @@
                 <img src="{{ asset('brand/logo-mark-light.png') }}" alt="{{ config('app.name', 'Laravel') }} logo"
                     class="h-7 w-7" />
             </span>
-            <span class="text-sm font-semibold text-chrome-fg">{{ $fiscalYearLabel }}</span>
+            <span class="text-sm font-semibold text-chrome-fg">
+                {{ $fiscalYearLabel }}
+                @if ($isFiscalYearClosed)
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"
+                        aria-label="{{ __('navigation.fiscal_year_closed') }}" role="img"
+                        class="ml-1 inline-block h-3.5 w-3.5 align-[-2px] text-chrome-muted">
+                        <path fill-rule="evenodd" d="M10 1a4 4 0 00-4 4v3H5a2 2 0 00-2 2v7a2 2 0 002 2h10a2 2 0 002-2v-7a2 2 0 00-2-2h-1V5a4 4 0 00-4-4zm2.5 7V5a2.5 2.5 0 10-5 0v3h5z" clip-rule="evenodd" />
+                    </svg>
+                @endif
+            </span>
         </a>
 
         <button @click="open = ! open"
@@ -91,7 +102,16 @@
                 </span>
                 <div class="min-w-0">
                     <p class="text-[11px] font-semibold uppercase tracking-[0.16em] text-chrome-muted">会計年度</p>
-                    <p class="truncate text-base font-semibold text-chrome-fg">{{ $fiscalYearLabel }}</p>
+                    <p class="truncate text-base font-semibold text-chrome-fg">
+                        {{ $fiscalYearLabel }}
+                        @if ($isFiscalYearClosed)
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"
+                                aria-label="{{ __('navigation.fiscal_year_closed') }}" role="img"
+                                class="ml-1 inline-block h-4 w-4 align-[-2px] text-chrome-muted">
+                                <path fill-rule="evenodd" d="M10 1a4 4 0 00-4 4v3H5a2 2 0 00-2 2v7a2 2 0 002 2h10a2 2 0 002-2v-7a2 2 0 00-2-2h-1V5a4 4 0 00-4-4zm2.5 7V5a2.5 2.5 0 10-5 0v3h5z" clip-rule="evenodd" />
+                            </svg>
+                        @endif
+                    </p>
                 </div>
             </a>
         </div>
@@ -174,7 +194,16 @@
     <div :class="{ 'block': open, 'hidden': ! open }" class="hidden border-t border-chrome-muted/20 bg-chrome lg:hidden">
         <div class="border-b border-chrome-muted/20 px-4 py-3">
             <p class="text-[11px] font-semibold uppercase tracking-[0.16em] text-chrome-muted">会計年度</p>
-            <p class="text-sm font-semibold text-chrome-fg">{{ $fiscalYearLabel }}</p>
+            <p class="text-sm font-semibold text-chrome-fg">
+                {{ $fiscalYearLabel }}
+                @if ($isFiscalYearClosed)
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"
+                        aria-label="{{ __('navigation.fiscal_year_closed') }}" role="img"
+                        class="ml-1 inline-block h-3.5 w-3.5 align-[-2px] text-chrome-muted">
+                        <path fill-rule="evenodd" d="M10 1a4 4 0 00-4 4v3H5a2 2 0 00-2 2v7a2 2 0 002 2h10a2 2 0 002-2v-7a2 2 0 00-2-2h-1V5a4 4 0 00-4-4zm2.5 7V5a2.5 2.5 0 10-5 0v3h5z" clip-rule="evenodd" />
+                    </svg>
+                @endif
+            </p>
         </div>
 
         @foreach ($navigationSections as $sectionIndex => $section)

@@ -58,5 +58,21 @@ class NavigationLayoutTest extends TestCase
 
         $response->assertOk();
         $response->assertSee('2025年度');
+        $response->assertDontSee(__('navigation.fiscal_year_closed'));
+    }
+
+    #[Test]
+    public function 締め済み年度を見ているときはヘッダーにロックアイコンが表示される(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+        $fiscalYear->close($user);
+
+        $response = $this->actingAs($user)->get(route('dashboard'));
+
+        $response->assertOk();
+        $response->assertSee('2025年度');
+        $response->assertSee('aria-label="'.__('navigation.fiscal_year_closed').'"', false);
     }
 }

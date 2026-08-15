@@ -24,4 +24,6 @@ return [
     'section_settings' => 'Settings',
     'fiscal_years' => '年度管理',
     'payment_locations' => '入出金の場所',
+
+    'fiscal_year_closed' => '締め済み',
 ];
