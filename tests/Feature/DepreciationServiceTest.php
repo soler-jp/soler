@@ -2166,6 +2166,60 @@ class DepreciationServiceTest extends TestCase
     }
 
     #[Test]
+    public function register_initial_opening_transferは当年entryのopening_balance_overrideを反映する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
+        $fiscalYear2025 = $unit->createFiscalYear(2025, $user);
+
+        $paymentSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($query) => $query->where('name', 'その他の預金'))
+            ->firstOrFail();
+
+        // 過年度 (2024) 取得の軽自動車を 2025 に登録
+        $asset = app(DepreciationService::class)->registerNewLightCar(
+            $fiscalYear2025,
+            $paymentSubAccount,
+            [
+                'name' => 'override反映テスト軽自動車',
+                'acquisition_date' => '2024-01-01',
+                'taxable_amount' => 1_200_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2024-01-01', 'description' => 'override反映テスト軽自動車の取得'],
+            true,
+        );
+
+        $service = app(DepreciationService::class);
+
+        // 期首振替を実行する「前」に、2025 の entry の期首金額を 500_000 に上書き
+        $entry2025 = DepreciationEntry::query()
+            ->where('fixed_asset_id', $asset->id)
+            ->where('fiscal_year_id', $fiscalYear2025->id)
+            ->firstOrFail();
+
+        $service->adjustEntry($entry2025, [
+            'opening_balance' => 500_000,
+            'ordinary_amount' => 100_000,
+        ], $user);
+
+        // その後で期首振替を実行 → override 値で作られること
+        $transaction = $service->registerInitialOpeningTransfer(
+            $asset->fresh(),
+            $fiscalYear2025,
+            $user,
+        );
+
+        $debit = $transaction->journalEntries->firstWhere('type', JournalEntry::TYPE_DEBIT);
+        $credit = $transaction->journalEntries->firstWhere('type', JournalEntry::TYPE_CREDIT);
+
+        $this->assertSame(500_000, (int) $debit->net_amount);
+        $this->assertSame(500_000, (int) $credit->net_amount);
+        $this->assertSame('車両運搬具', $debit->subAccount->account->name);
+        $this->assertSame('元入金', $credit->subAccount->account->name);
+    }
+
+    #[Test]
     public function register_initial_opening_transferは途中の_fiscal_yearが存在しなくても正しい期首簿価で作成する_2020取得2023登録()
     {
         $user = User::factory()->create();

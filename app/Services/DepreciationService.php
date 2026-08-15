@@ -716,6 +716,16 @@ class DepreciationService
     public function calculateOpeningBalanceFor(FixedAsset $asset, FiscalYear $fiscalYear): int
     {
         $schedule = $this->calculateDepreciationScheduleUntilFullyDepreciated($asset);
+
+        // 当年の schedule[year]['opening_balance'] は当年 entry の
+        // opening_balance_override を反映済み。前年の ending_balance を
+        // 読むと当年の override が無視されるので、当年の opening_balance
+        // を直接使う。schedule に当年が無い (償却完了後) 場合のみ
+        // 前年末残高にフォールバックする。
+        if (array_key_exists($fiscalYear->year, $schedule)) {
+            return (int) $schedule[$fiscalYear->year]['opening_balance'];
+        }
+
         $previousYear = $fiscalYear->year - 1;
 
         return (int) ($schedule[$previousYear]['ending_balance'] ?? 0);
