@@ -2162,7 +2162,11 @@ class DepreciationServiceTest extends TestCase
         $this->assertSame('車両運搬具', $debit->subAccount->account->name);
         $this->assertSame('元入金', $credit->subAccount->account->name);
 
-        $this->assertSame($transaction->id, $fixedAsset->fresh()->initial_opening_transaction_id);
+        $entry = DepreciationEntry::query()
+            ->where('fixed_asset_id', $fixedAsset->id)
+            ->where('fiscal_year_id', $fiscalYear2023->id)
+            ->firstOrFail();
+        $this->assertSame($transaction->id, (int) $entry->opening_transaction_id);
     }
 
     #[Test]
@@ -2495,23 +2499,29 @@ class DepreciationServiceTest extends TestCase
         $this->assertFalse($t1->fresh()->is_active);
         $this->assertTrue($t2->fresh()->is_active);
 
-        // 1件目資産の FK は T1 を指したまま
-        $assetA->refresh();
-        $this->assertSame($t1->id, $assetA->initial_opening_transaction_id);
+        // 1件目資産の DepreciationEntry の FK は T1 を指したまま
+        $entryA = DepreciationEntry::query()
+            ->where('fixed_asset_id', $assetA->id)
+            ->where('fiscal_year_id', $fiscalYear2023->id)
+            ->firstOrFail();
+        $this->assertSame($t1->id, (int) $entryA->opening_transaction_id);
 
         // active accessor は revision chain を辿って T2 を返す
-        $active = $assetA->activeInitialOpeningTransaction();
+        $active = $entryA->activeOpeningTransaction();
         $this->assertNotNull($active);
         $this->assertSame($t2->id, $active->id);
         $this->assertTrue($active->is_active);
 
-        // 2件目資産は FK 自体が T2
-        $assetB->refresh();
-        $this->assertSame($t2->id, $assetB->initial_opening_transaction_id);
+        // 2件目資産の DepreciationEntry の FK 自体が T2
+        $entryB = DepreciationEntry::query()
+            ->where('fixed_asset_id', $assetB->id)
+            ->where('fiscal_year_id', $fiscalYear2023->id)
+            ->firstOrFail();
+        $this->assertSame($t2->id, (int) $entryB->opening_transaction_id);
     }
 
     #[Test]
-    public function 期首振替_transactionを削除すると_fixed_assetの_fkが_nullにされる()
+    public function 期首振替_transactionを削除すると_depreciation_entryの_fkが_nullにされる()
     {
         $user = User::factory()->create();
         $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業体']);
@@ -2540,11 +2550,16 @@ class DepreciationServiceTest extends TestCase
             $user,
         );
 
-        $this->assertSame($transaction->id, $fixedAsset->fresh()->initial_opening_transaction_id);
+        $entry = DepreciationEntry::query()
+            ->where('fixed_asset_id', $fixedAsset->id)
+            ->where('fiscal_year_id', $fiscalYear2023->id)
+            ->firstOrFail();
+
+        $this->assertSame($transaction->id, (int) $entry->opening_transaction_id);
 
         $transaction->delete();
 
-        $this->assertNull($fixedAsset->fresh()->initial_opening_transaction_id);
+        $this->assertNull($entry->fresh()->opening_transaction_id);
 
         // FK がクリアされたので、再度期首振替を作成できる
         $newTransaction = app(DepreciationService::class)->registerInitialOpeningTransfer(

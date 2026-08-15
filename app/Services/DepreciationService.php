@@ -515,6 +515,10 @@ class DepreciationService
             ->orderBy('id')
             ->get();
 
+        // rollover 由来の期首仕訳が存在する場合、prior year entry を持つ資産に
+        // 対しては新規 entry の opening_transaction_id をこの仕訳で埋める。
+        $openingTransactionId = $this->resolveActiveOpeningTransactionId($fiscalYear);
+
         foreach ($fixedAssets as $fixedAsset) {
             $schedule = $this->calculateDepreciationScheduleUntilFullyDepreciated($fixedAsset);
             $values = $schedule[$fiscalYear->year] ?? null;
@@ -533,13 +537,43 @@ class DepreciationService
                 continue;
             }
 
-            $entry->fill($values + [
+            $fill = $values + [
                 'business_usage_ratio' => $businessUsageRatio,
                 'deductible_amount' => (int) floor($values['total_amount'] * $businessUsageRatio),
                 'is_manually_adjusted' => false,
                 'transaction_id' => null,
-            ])->save();
+            ];
+
+            if (
+                ! $entry->exists
+                && $openingTransactionId !== null
+                && $this->assetWasOnBooksBefore($fixedAsset, $fiscalYear)
+            ) {
+                $fill['opening_transaction_id'] = $openingTransactionId;
+            }
+
+            $entry->fill($fill)->save();
         }
+    }
+
+    private function resolveActiveOpeningTransactionId(FiscalYear $fiscalYear): ?int
+    {
+        return $fiscalYear->transactions()
+            ->where('is_opening_entry', true)
+            ->where('is_active', true)
+            ->value('id');
+    }
+
+    /**
+     * この資産が $fiscalYear の期首時点で既に帳簿に載っていたかを判定する。
+     * 前年度以前の DepreciationEntry が存在すれば、取得仕訳 (当年取得) 経由でも
+     * 期首振替 (過年度取得) 経由でも、帳簿には既に載っている。
+     */
+    private function assetWasOnBooksBefore(FixedAsset $asset, FiscalYear $fiscalYear): bool
+    {
+        return $asset->depreciationEntries()
+            ->whereHas('fiscalYear', fn ($q) => $q->where('year', '<', $fiscalYear->year))
+            ->exists();
     }
 
     /**
@@ -547,7 +581,8 @@ class DepreciationService
      * 借方: 資産勘定 (期首簿価) を追加する。貸方 (元入金) は total を再計算。
      *
      * 既存の active な期首仕訳 (Bank/Cash/OpeningBalance 由来) があれば行追加で revise し、
-     * 無ければ新規作成する。同一資産の二重登録は FixedAsset.initial_opening_transaction_id で拒否。
+     * 無ければ新規作成する。同一 (資産, 年度) の二重登録は
+     * DepreciationEntry.opening_transaction_id で拒否。
      */
     public function registerInitialOpeningTransfer(
         FixedAsset $asset,
@@ -581,10 +616,17 @@ class DepreciationService
         $assetSubAccount = $this->resolveFixedAssetSubAccount($fiscalYear, $asset);
 
         return DB::transaction(function () use ($asset, $fiscalYear, $openingBalance, $assetSubAccount, $actor) {
-            // Race safety: fixed_assets 行をロックしてから FK を再確認する。
-            $lockedAsset = FixedAsset::whereKey($asset->id)->lockForUpdate()->firstOrFail();
+            $lockedEntry = DepreciationEntry::query()
+                ->where('fixed_asset_id', $asset->id)
+                ->where('fiscal_year_id', $fiscalYear->id)
+                ->lockForUpdate()
+                ->first();
 
-            if ($lockedAsset->initial_opening_transaction_id !== null) {
+            if ($lockedEntry === null) {
+                throw new InvalidArgumentException('この年度の減価償却明細が存在しません。');
+            }
+
+            if ($lockedEntry->opening_transaction_id !== null) {
                 throw new InvalidArgumentException('この固定資産の期首振替は既に登録されています。');
             }
 
@@ -592,12 +634,12 @@ class DepreciationService
                 $fiscalYear,
                 $assetSubAccount,
                 $openingBalance,
-                $lockedAsset->name,
+                $asset->name,
                 $actor,
             );
 
-            $lockedAsset->forceFill([
-                'initial_opening_transaction_id' => $transaction->id,
+            $lockedEntry->forceFill([
+                'opening_transaction_id' => $transaction->id,
             ])->save();
 
             return $transaction;

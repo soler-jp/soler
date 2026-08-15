@@ -666,7 +666,12 @@ class FixedAssetsIndexTest extends TestCase
             ->assertSet('opening_transfer_asset_id', null)
             ->assertSee(__('fixed_assets.messages.opening_transfer_registered'));
 
-        $this->assertNotNull($pastAsset->fresh()->initial_opening_transaction_id);
+        $this->assertNotNull(
+            DepreciationEntry::query()
+                ->where('fixed_asset_id', $pastAsset->id)
+                ->where('fiscal_year_id', $fiscalYear->id)
+                ->value('opening_transaction_id'),
+        );
 
         // opening entry が 1 本作成されている
         $this->assertSame(

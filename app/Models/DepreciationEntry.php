@@ -21,6 +21,7 @@ class DepreciationEntry extends Model implements ResolvesBusinessUnit
         'is_manually_adjusted',
         'opening_balance_override',
         'transaction_id',
+        'opening_transaction_id',
     ];
 
     protected $casts = [
@@ -52,6 +53,57 @@ class DepreciationEntry extends Model implements ResolvesBusinessUnit
     public function transaction(): BelongsTo
     {
         return $this->belongsTo(Transaction::class);
+    }
+
+    /**
+     * この年度の期首金額を計上した期首仕訳。
+     * 過年度取得資産の初回登録 (registerInitialOpeningTransfer) または
+     * 前年度からの繰越 (rollover) のどちらかで設定される。
+     * TransactionRevisor で修正されると、この FK は元の (deactivated な) Transaction を指したままになる。
+     * 現行の active な仕訳を取りたい場合は activeOpeningTransaction() を使う。
+     */
+    public function openingTransaction(): BelongsTo
+    {
+        return $this->belongsTo(Transaction::class, 'opening_transaction_id');
+    }
+
+    /**
+     * opening_transaction から revision chain を辿って、現行の active な期首振替を返す。
+     * 修正されていなければ openingTransaction と同じ。すべて無効化されていれば null。
+     */
+    public function activeOpeningTransaction(): ?Transaction
+    {
+        $transaction = $this->openingTransaction;
+
+        while ($transaction !== null && ! $transaction->is_active) {
+            $transaction = $transaction->revision;
+        }
+
+        return $transaction;
+    }
+
+    /**
+     * この年度で、対応する固定資産の期首振替をまだ登録していないか判定する。
+     * 取得年度以前・当年取得の場合は false (そもそも期首振替の対象外)。
+     */
+    public function needsInitialOpeningTransfer(): bool
+    {
+        if ($this->opening_transaction_id !== null) {
+            return false;
+        }
+
+        $asset = $this->fixedAsset;
+        $fiscalYear = $this->fiscalYear;
+
+        if ($asset === null || $fiscalYear === null) {
+            return false;
+        }
+
+        if ($asset->acquisition_date === null) {
+            return false;
+        }
+
+        return $asset->acquisition_date->lt($fiscalYear->start_date);
     }
 
     public function getAcquisitionYearMonthAttribute(): ?string
