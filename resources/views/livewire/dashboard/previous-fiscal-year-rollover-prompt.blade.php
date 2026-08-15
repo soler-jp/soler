@@ -17,11 +17,15 @@
                 <div class="rounded-card border border-status-danger-border bg-status-danger px-3 py-2 text-sm text-status-danger-fg">
                     {{ __('previous_fiscal_year_rollover_prompt.not_closed', ['year' => $previousYear]) }}
                 </div>
-                <p class="text-sm">
-                    <a href="{{ route('fiscal-years.index') }}" class="font-semibold text-content underline underline-offset-4">
-                        {{ __('previous_fiscal_year_rollover_prompt.go_to_fiscal_years') }}
-                    </a>
-                </p>
+                <div>
+                    <x-ui.button
+                        variant="primary"
+                        wire:click="switchToPreviousAndClose"
+                        wire:loading.attr="disabled"
+                    >
+                        {{ __('previous_fiscal_year_rollover_prompt.go_to_fiscal_years', ['previous_year' => $previousYear]) }}
+                    </x-ui.button>
+                </div>
             @endif
 
             @if ($errorMessage)

@@ -47,16 +47,28 @@ class DashboardPreviousFiscalYearRolloverPromptTest extends TestCase
     }
 
     #[Test]
-    public function 前年度が未締めならボタンを無効化する案内と年度管理リンクを表示する(): void
+    public function 前年度が未締めならボタンを無効化する案内と年度切替ボタンを表示する(): void
     {
         [$user, $unit] = $this->createUserWithAdjacentFiscalYears();
 
         Livewire::actingAs($user)
             ->test(PreviousFiscalYearRolloverPrompt::class, ['businessUnit' => $unit])
             ->assertSee('2025年のデータが完了になっていないので初期データを作成できません。2025年のデータを締めてください。')
-            ->assertSee(route('fiscal-years.index'))
-            ->assertSee('年度管理で締め作業をする')
+            ->assertSee('2025年に切り替えて、締め作業をする')
             ->assertDontSee('2025年のデータを2026年の初期データとして読み込む');
+    }
+
+    #[Test]
+    public function 年度切替ボタンを押すと前年度に切り替わり年度管理画面へ遷移する(): void
+    {
+        [$user, $unit, $previousFiscalYear, $currentFiscalYear] = $this->createUserWithAdjacentFiscalYears();
+
+        Livewire::actingAs($user)
+            ->test(PreviousFiscalYearRolloverPrompt::class, ['businessUnit' => $unit])
+            ->call('switchToPreviousAndClose')
+            ->assertRedirect(route('fiscal-years.index'));
+
+        $this->assertSame($previousFiscalYear->id, $unit->fresh()->current_fiscal_year_id);
     }
 
     #[Test]

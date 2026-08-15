@@ -10,7 +10,7 @@ return [
     'confirm_button' => 'この内容で読み込む',
     'cancel_button' => 'キャンセル',
     'loading' => '読み込んでいます...',
-    'go_to_fiscal_years' => '年度管理で締め作業をする',
+    'go_to_fiscal_years' => ':previous_year年に切り替えて、締め作業をする',
     'not_closed' => ':year年のデータが完了になっていないので初期データを作成できません。:year年のデータを締めてください。',
     'already_loaded' => 'この年度の初期データはすでに読み込み済みです。',
     'completed' => ':previous_year年のデータを:current_year年の初期データとして読み込みました。',

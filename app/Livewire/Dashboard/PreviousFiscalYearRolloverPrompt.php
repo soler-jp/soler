@@ -88,6 +88,30 @@ class PreviousFiscalYearRolloverPrompt extends Component
         $this->showConfirmation = false;
     }
 
+    public function switchToPreviousAndClose(): mixed
+    {
+        $this->errorMessage = null;
+
+        $user = auth()->user();
+
+        if (! $user instanceof User) {
+            throw new LogicException('PreviousFiscalYearRolloverPrompt は認証済みユーザーからのみ利用できます。');
+        }
+
+        $businessUnit = BusinessUnit::query()->findOrFail($this->businessUnitId);
+        $previousFiscalYear = $businessUnit->fiscalYears()->findOrFail($this->previousFiscalYearId);
+
+        try {
+            $businessUnit->activateFiscalYear($previousFiscalYear, $user);
+        } catch (AuthorizationException|InvalidArgumentException $exception) {
+            $this->errorMessage = $exception->getMessage();
+
+            return null;
+        }
+
+        return $this->redirect(route('fiscal-years.index'), navigate: false);
+    }
+
     public function start(): mixed
     {
         $this->errorMessage = null;
