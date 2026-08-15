@@ -255,7 +255,7 @@ class BusinessUnitFiscalYearTest extends TestCase
                 'amount' => 125000,
                 'type' => 'debit',
             ],
-        ], $rolloverData['opening_entries']);
+        ], $rolloverData['general_opening_entries']);
         $this->assertSame([
             'account_name' => '元入金',
             'sub_account_name' => '元入金',
@@ -335,7 +335,7 @@ class BusinessUnitFiscalYearTest extends TestCase
                 'amount' => 90000,
                 'type' => 'debit',
             ],
-        ], $rolloverData['opening_entries']);
+        ], $rolloverData['general_opening_entries']);
     }
 
     #[Test]
@@ -392,6 +392,6 @@ class BusinessUnitFiscalYearTest extends TestCase
                 'amount' => 100000,
                 'type' => 'debit',
             ],
-        ], $rolloverData['opening_entries']);
+        ], $rolloverData['general_opening_entries']);
     }
 }

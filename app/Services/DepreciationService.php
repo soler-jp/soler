@@ -560,8 +560,12 @@ class DepreciationService
 
     private function resolveActiveOpeningTransactionId(FiscalYear $fiscalYear): ?int
     {
+        // 固定資産の期首簿価は fixed_asset 期首仕訳に集約する。DepreciationEntry
+        // が general 期首仕訳を指してしまうと、期首金額 override 時の sync が
+        // 効かなくなる (syncFixedAssetOpeningTransactionFor が fixed_asset タイプに絞るため)。
         return $fiscalYear->transactions()
             ->where('is_opening_entry', true)
+            ->where('opening_entry_type', Transaction::OPENING_ENTRY_TYPE_FIXED_ASSET)
             ->where('is_active', true)
             ->value('id');
     }
@@ -643,6 +647,107 @@ class DepreciationService
             $lockedEntry->forceFill([
                 'opening_transaction_id' => $transaction->id,
             ])->save();
+
+            return $transaction;
+        });
+    }
+
+    /**
+     * 翌期繰越用に、事前計算された資産一つずつの debit 行から fixed_asset 期首仕訳を新規登録する。
+     * この年度に既に fixed_asset 期首仕訳が存在する場合は例外 (rollover は一発勝負)。
+     *
+     * FiscalYear::createFiscalYear が prepareEntriesFor を呼ぶタイミングでは
+     * この仕訳がまだ無いので、当該年度の DepreciationEntry は opening_transaction_id
+     * が null で作られている。ここで作成後に該当 entry を再走査して、まだ紐付いて
+     * いないものだけ FK を埋め直す。
+     *
+     * @param  array<int, array{fixed_asset_id: int, account_name: string, sub_account_name: string, amount: int}>  $entries
+     */
+    public function registerRolloverOpeningEntry(
+        FiscalYear $fiscalYear,
+        array $entries,
+        ?User $actor,
+    ): ?Transaction {
+        $this->authorizeBusinessUnitAccess($fiscalYear, $actor, 'この会計年度に固定資産の期首仕訳を作成する権限がありません。');
+        assert($actor instanceof User);
+
+        if ($entries === []) {
+            return null;
+        }
+
+        return DB::transaction(function () use ($fiscalYear, $entries, $actor): ?Transaction {
+            $existing = $fiscalYear->transactions()
+                ->where('is_opening_entry', true)
+                ->where('opening_entry_type', Transaction::OPENING_ENTRY_TYPE_FIXED_ASSET)
+                ->where('is_active', true)
+                ->lockForUpdate()
+                ->first();
+
+            if ($existing !== null) {
+                throw new InvalidArgumentException('この会計年度にはすでに固定資産の期首仕訳が登録されています。');
+            }
+
+            $capitalSubAccount = $this->resolveOwnerCapitalSubAccount($fiscalYear);
+
+            $rows = [];
+            $totalDebit = 0;
+
+            foreach ($entries as $entry) {
+                $amount = (int) $entry['amount'];
+
+                if ($amount <= 0) {
+                    continue;
+                }
+
+                $accountName = (string) $entry['account_name'];
+                $subAccountName = (string) ($entry['sub_account_name'] ?? $accountName);
+
+                $subAccount = $fiscalYear->businessUnit->getSubAccountByName($accountName, $subAccountName);
+
+                if ($subAccount === null) {
+                    throw new \RuntimeException("{$accountName} の補助科目が見つかりません。");
+                }
+
+                $rows[] = [
+                    'sub_account_id' => $subAccount->id,
+                    'type' => JournalEntry::TYPE_DEBIT,
+                    'net_amount' => $amount,
+                ];
+                $totalDebit += $amount;
+            }
+
+            if ($totalDebit === 0) {
+                return null;
+            }
+
+            $rows[] = [
+                'sub_account_id' => $capitalSubAccount->id,
+                'type' => JournalEntry::TYPE_CREDIT,
+                'net_amount' => $totalDebit,
+            ];
+
+            $transaction = $this->transactionRegistrar->register(
+                $fiscalYear,
+                [
+                    'date' => $fiscalYear->start_date->toDateString(),
+                    'description' => '固定資産の期首残高設定',
+                    'is_opening_entry' => true,
+                    'opening_entry_type' => Transaction::OPENING_ENTRY_TYPE_FIXED_ASSET,
+                ],
+                $rows,
+                $actor,
+            );
+
+            $fixedAssetIds = array_values(array_unique(array_map(
+                static fn (array $entry): int => (int) $entry['fixed_asset_id'],
+                $entries,
+            )));
+
+            DepreciationEntry::query()
+                ->where('fiscal_year_id', $fiscalYear->id)
+                ->whereIn('fixed_asset_id', $fixedAssetIds)
+                ->whereNull('opening_transaction_id')
+                ->update(['opening_transaction_id' => $transaction->id]);
 
             return $transaction;
         });

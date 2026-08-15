@@ -108,7 +108,7 @@ class FiscalYearRolloverTest extends TestCase
                 'amount' => 20_000,
                 'type' => 'credit',
             ],
-        ], $rolloverData['opening_entries']);
+        ], $rolloverData['general_opening_entries']);
         $this->assertSame([
             'account_name' => '元入金',
             'sub_account_name' => '元入金',
@@ -205,7 +205,7 @@ class FiscalYearRolloverTest extends TestCase
                 'amount' => 200_000,
                 'type' => 'credit',
             ],
-        ], $rolloverData['opening_entries']);
+        ], $rolloverData['general_opening_entries']);
         $this->assertSame([
             'account_name' => '元入金',
             'sub_account_name' => '元入金',
@@ -339,7 +339,7 @@ class FiscalYearRolloverTest extends TestCase
                 'amount' => 680_000,
                 'type' => 'debit',
             ],
-        ], $rolloverData['opening_entries']);
+        ], $rolloverData['general_opening_entries']);
 
         $openingTransaction = app(FiscalYearRollover::class)->rollover($closedYear, $nextYear, $user);
 

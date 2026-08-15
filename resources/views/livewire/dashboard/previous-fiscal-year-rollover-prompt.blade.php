@@ -67,11 +67,19 @@
                                     </tr>
                                 </thead>
                                 <tbody class="divide-y divide-line bg-surface">
-                                    @foreach ($rolloverPreview['opening_entries'] as $entry)
+                                    @foreach ($rolloverPreview['general_opening_entries'] as $entry)
                                         <tr>
                                             <td class="px-3 py-2 text-content">{{ $entry['account_name'] }}</td>
                                             <td class="px-3 py-2 text-content-muted">{{ $entry['sub_account_name'] }}</td>
                                             <td class="px-3 py-2 text-content">{{ $entry['type'] === 'debit' ? __('previous_fiscal_year_rollover_prompt.table.debit') : __('previous_fiscal_year_rollover_prompt.table.credit') }}</td>
+                                            <td class="px-3 py-2 text-right font-semibold text-content">{{ number_format($entry['amount']) }}円</td>
+                                        </tr>
+                                    @endforeach
+                                    @foreach ($rolloverPreview['fixed_asset_opening_entries'] as $entry)
+                                        <tr>
+                                            <td class="px-3 py-2 text-content">{{ $entry['account_name'] }}</td>
+                                            <td class="px-3 py-2 text-content-muted">{{ $entry['sub_account_name'] }}</td>
+                                            <td class="px-3 py-2 text-content">{{ __('previous_fiscal_year_rollover_prompt.table.debit') }}</td>
                                             <td class="px-3 py-2 text-right font-semibold text-content">{{ number_format($entry['amount']) }}円</td>
                                         </tr>
                                     @endforeach

@@ -220,7 +220,7 @@
                         </div>
                         <div class="border border-slate-200 bg-slate-50 px-4 py-3">
                             <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">期首仕訳件数</p>
-                            <p class="mt-1 text-lg font-semibold text-slate-900">{{ count($rolloverPreview['opening_entries']) + ($rolloverPreview['capital_entry'] ? 1 : 0) }}件</p>
+                            <p class="mt-1 text-lg font-semibold text-slate-900">{{ count($rolloverPreview['general_opening_entries']) + count($rolloverPreview['fixed_asset_opening_entries']) + ($rolloverPreview['capital_entry'] ? 1 : 0) }}件</p>
                         </div>
                     </div>
 
@@ -240,7 +240,7 @@
                                     </tr>
                                 </thead>
                                 <tbody class="divide-y divide-slate-200">
-                                    @foreach ($rolloverPreview['opening_entries'] as $entry)
+                                    @foreach ($rolloverPreview['general_opening_entries'] as $entry)
                                         <tr>
                                             <td class="px-4 py-3">
                                                 <span @class([
@@ -250,6 +250,17 @@
                                                 ])>
                                                     {{ $entry['type'] === 'debit' ? '借方' : '貸方' }}
                                                 </span>
+                                            </td>
+                                            <td class="px-4 py-3 text-slate-900">{{ $entry['account_name'] }}</td>
+                                            <td class="px-4 py-3 text-slate-600">{{ $entry['sub_account_name'] }}</td>
+                                            <td class="px-4 py-3 text-right font-semibold text-slate-900">{{ number_format($entry['amount']) }}円</td>
+                                        </tr>
+                                    @endforeach
+
+                                    @foreach ($rolloverPreview['fixed_asset_opening_entries'] as $entry)
+                                        <tr>
+                                            <td class="px-4 py-3">
+                                                <span class="inline-flex items-center border border-sky-200 bg-sky-50 px-2 py-1 text-xs font-semibold text-sky-700">借方</span>
                                             </td>
                                             <td class="px-4 py-3 text-slate-900">{{ $entry['account_name'] }}</td>
                                             <td class="px-4 py-3 text-slate-600">{{ $entry['sub_account_name'] }}</td>

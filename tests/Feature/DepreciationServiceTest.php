@@ -8,10 +8,12 @@ use App\Models\JournalEntry;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\DepreciationService;
+use App\Services\FiscalYearRollover;
 use App\Services\TransactionRevisor;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -3479,6 +3481,156 @@ class DepreciationServiceTest extends TestCase
         );
 
         $this->assertFalse($pastAsset->fresh()->needsInitialOpeningTransfer($fiscalYear2023));
+    }
+
+    #[Test]
+    #[Group('mysql')]
+    public function rollover時は翌年度以降取得の固定資産を期首仕訳に含めない(): void
+    {
+        // 回帰: 未来取得の資産 (締めた年度末の帳簿にまだ載っていないもの) が
+        // rollover の fixed_asset 期首仕訳に混入し、BS を過大計上してしまう。
+        // 該当資産は取得年度の通常フローで扱う想定。
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '未来取得FA事業体']);
+
+        $fiscalYear2024 = $unit->createFiscalYear(2024, $user);
+        $paymentSubAccount = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+        $service = app(DepreciationService::class);
+
+        // 2024 に取得日 2025-06-01 の固定資産を先行登録 (取得仕訳は入らない)。
+        $service->registerNewLightCar(
+            $fiscalYear2024,
+            $paymentSubAccount,
+            [
+                'name' => '来年納車の軽自動車',
+                'acquisition_date' => '2025-06-01',
+                'taxable_amount' => 1_200_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2025-06-01', 'description' => '来年納車軽自動車'],
+            true,
+        );
+
+        // 2024 の帳簿は空 (取得仕訳は取得年度でないと入らないため)。close して rollover。
+        $fiscalYear2024->close($user);
+
+        $rolloverData = $fiscalYear2024->calculateRolloverData();
+        $this->assertSame([], $rolloverData['fixed_asset_opening_entries'], '未来取得の資産は含まれない');
+
+        $fiscalYear2025 = $unit->createFiscalYear(2025, $user);
+        try {
+            app(FiscalYearRollover::class)->rollover($fiscalYear2024, $fiscalYear2025, $user);
+        } catch (\DomainException $e) {
+            // 帳簿が空なら「繰越する残高がありません」で終わる - 期待挙動。
+            $this->assertSame('繰越する残高がありません。', $e->getMessage());
+        }
+
+        $fixedAssetOpening = $fiscalYear2025->transactions()
+            ->where('is_opening_entry', true)
+            ->where('opening_entry_type', Transaction::OPENING_ENTRY_TYPE_FIXED_ASSET)
+            ->where('is_active', true)
+            ->first();
+
+        $this->assertNull($fixedAssetOpening, '未来取得の資産で fixed_asset 期首仕訳が作られてはいけない');
+    }
+
+    #[Test]
+    #[Group('mysql')]
+    public function rollover後の期首金額override_が固定資産期首仕訳に反映される(): void
+    {
+        // 回帰: rollover が general 期首仕訳しか作らないと、次年度で
+        // opening_balance_override を変えても journal は書き変わらない。
+        // rollover は general と fixed_asset の 2 本を作り、adjustEntry の
+        // sync が fixed_asset 側だけを revise するのが期待する挙動。
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '繰越FA事業体']);
+
+        $fiscalYear2024 = $unit->createFiscalYear(2024, $user);
+        $paymentSubAccount = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+        $service = app(DepreciationService::class);
+
+        // 2024 年に車を取得 → 取得仕訳が入るので closed year 末で車両運搬具に残高が残る。
+        $car = $service->registerNewLightCar(
+            $fiscalYear2024,
+            $paymentSubAccount,
+            [
+                'name' => '軽自動車',
+                'acquisition_date' => '2024-01-10',
+                'taxable_amount' => 1_200_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2024-01-10', 'description' => '軽自動車取得'],
+            true,
+        );
+
+        // 2024 年の減価償却を確定させて close する。
+        $service->prepareEntriesFor($fiscalYear2024, $user);
+        foreach ($car->depreciationEntries()->get() as $entry) {
+            $service->registerTransactionFor($entry, $user);
+        }
+        $fiscalYear2024->close($user);
+
+        // 2025 年を作って rollover。
+        $fiscalYear2025 = $unit->createFiscalYear(2025, $user);
+        app(FiscalYearRollover::class)->rollover($fiscalYear2024, $fiscalYear2025, $user);
+
+        // general と fixed_asset の 2 本が active であるべき。
+        $generalOpening = $fiscalYear2025->transactions()
+            ->where('is_opening_entry', true)
+            ->where('opening_entry_type', Transaction::OPENING_ENTRY_TYPE_GENERAL)
+            ->where('is_active', true)
+            ->first();
+        $fixedAssetOpening = $fiscalYear2025->transactions()
+            ->with('journalEntries.subAccount.account')
+            ->where('is_opening_entry', true)
+            ->where('opening_entry_type', Transaction::OPENING_ENTRY_TYPE_FIXED_ASSET)
+            ->where('is_active', true)
+            ->first();
+
+        $this->assertNotNull($fixedAssetOpening, 'rollover 後に fixed_asset 期首仕訳が存在するはず');
+        // 車両運搬具 debit 行は fixed_asset 側にあり、general 側にはない。
+        if ($generalOpening !== null) {
+            $generalOpening->load('journalEntries.subAccount.account');
+            $generalHasCarDebit = $generalOpening->journalEntries
+                ->where('type', JournalEntry::TYPE_DEBIT)
+                ->contains(fn ($e) => $e->subAccount->account->name === '車両運搬具');
+            $this->assertFalse($generalHasCarDebit, '車両運搬具 debit は general 側に含まれない');
+        }
+
+        $initialFaDebit = (int) $fixedAssetOpening->journalEntries
+            ->where('type', JournalEntry::TYPE_DEBIT)->sum('net_amount');
+        $this->assertGreaterThan(0, $initialFaDebit, 'fixed_asset 期首仕訳に車の debit があるはず');
+
+        // prepareEntriesFor が entry を作り、fixed_asset opening tx に紐付ける。
+        $service->prepareEntriesFor($fiscalYear2025, $user);
+        $entry2025 = DepreciationEntry::query()
+            ->where('fixed_asset_id', $car->id)
+            ->where('fiscal_year_id', $fiscalYear2025->id)
+            ->firstOrFail();
+        $this->assertSame(
+            $fixedAssetOpening->id,
+            (int) $entry2025->opening_transaction_id,
+            'entry の opening_transaction_id は fixed_asset opening を指す',
+        );
+
+        // マスターで期首金額を override → sync が fixed_asset 期首仕訳を revise。
+        $overrideAmount = 300_000;
+        $service->adjustEntry(
+            $entry2025,
+            ['opening_balance' => $overrideAmount, 'ordinary_amount' => 100_000],
+            $user,
+        );
+
+        $activeFaOpening = $fiscalYear2025->transactions()
+            ->with('journalEntries')
+            ->where('is_opening_entry', true)
+            ->where('opening_entry_type', Transaction::OPENING_ENTRY_TYPE_FIXED_ASSET)
+            ->where('is_active', true)
+            ->firstOrFail();
+
+        $revisedFaDebit = (int) $activeFaOpening->journalEntries
+            ->where('type', JournalEntry::TYPE_DEBIT)->sum('net_amount');
+        $this->assertSame($overrideAmount, $revisedFaDebit, 'override 額が fixed_asset 期首仕訳に反映される');
     }
 
     // 後回し

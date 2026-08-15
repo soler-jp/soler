@@ -32,12 +32,20 @@ class FiscalYearRollover
 
             $rolloverData = $closedYear->calculateRolloverData();
 
-            $openingTransaction = app(OpeningEntryRegistrar::class)->registerForRollover(
+            $generalOpeningTransaction = app(OpeningEntryRegistrar::class)->registerForRollover(
                 $nextYear,
-                $rolloverData['opening_entries'],
+                $rolloverData['general_opening_entries'],
                 $rolloverData['capital_entry'],
                 $actor,
             );
+
+            $fixedAssetOpeningTransaction = app(DepreciationService::class)->registerRolloverOpeningEntry(
+                $nextYear,
+                $rolloverData['fixed_asset_opening_entries'],
+                $actor,
+            );
+
+            $openingTransaction = $generalOpeningTransaction ?? $fixedAssetOpeningTransaction;
 
             if ($openingTransaction === null) {
                 throw new DomainException('繰越する残高がありません。');

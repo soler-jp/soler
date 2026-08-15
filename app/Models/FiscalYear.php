@@ -1427,7 +1427,8 @@ class FiscalYear extends Model implements ResolvesBusinessUnit
     /**
      * @return array{
      *     next_year: int,
-     *     opening_entries: array<int, array{account_name: string, sub_account_name: string, amount: int, type: 'debit'|'credit'}>,
+     *     general_opening_entries: array<int, array{account_name: string, sub_account_name: string, amount: int, type: 'debit'|'credit'}>,
+     *     fixed_asset_opening_entries: array<int, array{fixed_asset_id: int, account_name: string, sub_account_name: string, amount: int}>,
      *     capital_entry: array{account_name: string, sub_account_name: string, amount: int, type: 'debit'|'credit'},
      *     current_profit: int
      * }

@@ -48,14 +48,16 @@ class FiscalYearIndex extends Component
      * @var array{
      *     next_year: int|null,
      *     current_profit: int,
-     *     opening_entries: array<int, array{account_name: string, sub_account_name: string, amount: int, type: 'debit'|'credit'}>,
+     *     general_opening_entries: array<int, array{account_name: string, sub_account_name: string, amount: int, type: 'debit'|'credit'}>,
+     *     fixed_asset_opening_entries: array<int, array{fixed_asset_id: int, account_name: string, sub_account_name: string, amount: int}>,
      *     capital_entry: array{account_name: string, sub_account_name: string, amount: int, type: 'debit'|'credit'}|null
      * }
      */
     public array $rolloverPreview = [
         'next_year' => null,
         'current_profit' => 0,
-        'opening_entries' => [],
+        'general_opening_entries' => [],
+        'fixed_asset_opening_entries' => [],
         'capital_entry' => null,
     ];
 
@@ -169,7 +171,8 @@ class FiscalYearIndex extends Component
         $this->rolloverPreview = [
             'next_year' => null,
             'current_profit' => 0,
-            'opening_entries' => [],
+            'general_opening_entries' => [],
+            'fixed_asset_opening_entries' => [],
             'capital_entry' => null,
         ];
     }
@@ -291,7 +294,7 @@ class FiscalYearIndex extends Component
      */
     private function rolloverOpeningEntries(): Collection
     {
-        return collect($this->rolloverPreview['opening_entries']);
+        return collect($this->rolloverPreview['general_opening_entries']);
     }
 
     /**
@@ -301,8 +304,31 @@ class FiscalYearIndex extends Component
     {
         $entries = $this->rolloverOpeningEntries();
 
+        foreach ($this->rolloverPreview['fixed_asset_opening_entries'] as $entry) {
+            $entries->push([
+                'account_name' => $entry['account_name'],
+                'sub_account_name' => $entry['sub_account_name'],
+                'amount' => $entry['amount'],
+                'type' => 'debit',
+            ]);
+        }
+
         if ($this->rolloverPreview['capital_entry'] !== null) {
             $entries->push($this->rolloverPreview['capital_entry']);
+        }
+
+        // fixed_asset 分の元入金 credit は general 側の capital_entry に含まれないので、
+        // preview 表示上のバランスを揃えるためにここで補う。
+        $fixedAssetDebitTotal = collect($this->rolloverPreview['fixed_asset_opening_entries'])
+            ->sum('amount');
+
+        if ($fixedAssetDebitTotal > 0) {
+            $entries->push([
+                'account_name' => '元入金',
+                'sub_account_name' => '元入金',
+                'amount' => $fixedAssetDebitTotal,
+                'type' => 'credit',
+            ]);
         }
 
         return $entries;

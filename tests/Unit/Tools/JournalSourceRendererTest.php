@@ -270,7 +270,7 @@ class JournalSourceRendererTest extends TestCase
                         'amount' => 20_000,
                         'type' => 'credit',
                     ],
-                ], $rolloverData['opening_entries']);
+                ], $rolloverData['general_opening_entries']);
                 $this->assertSame([
                     'account_name' => '元入金',
                     'sub_account_name' => '元入金',
@@ -294,7 +294,7 @@ class JournalSourceRendererTest extends TestCase
                 ▶ 2025-04-10 | 現金 20,000 / 借入金 20,000 | 借入
 
                 $this->assertSame(2026, $rolloverData['next_year']);
-                ✓ 現金 140,000 / 借入金  20,000 | $rolloverData['opening_entries']
+                ✓ 現金 140,000 / 借入金  20,000 | $rolloverData['general_opening_entries']
                 ✓              / 元入金 120,000 | $rolloverData['capital_entry']
             }
         }

@@ -76,7 +76,9 @@ class OpeningEntryRegistrar
     }
 
     /**
-     * 翌期繰越用に、貸借対照表科目と元入金の調整額から期首仕訳を登録する。
+     * 翌期繰越用に、固定資産以外の貸借対照表科目と元入金の調整額から
+     * general 期首仕訳を登録する。固定資産分は DepreciationService 側で
+     * fixed_asset 期首仕訳として別途登録される。
      *
      * @param  array<int, array{account_name: string, sub_account_name: string, amount: int, type: 'debit'|'credit'}>  $entries
      * @param  array{account_name: string, sub_account_name: string, amount: int, type: 'debit'|'credit'}  $capitalEntry
