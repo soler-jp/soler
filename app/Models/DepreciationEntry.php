@@ -4,11 +4,14 @@ namespace App\Models;
 
 use App\Contracts\ResolvesBusinessUnit;
 use App\Services\DepreciationService;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class DepreciationEntry extends Model implements ResolvesBusinessUnit
 {
+    use HasFactory;
+
     protected $fillable = [
         'fiscal_year_id',
         'fixed_asset_id',
@@ -53,6 +56,21 @@ class DepreciationEntry extends Model implements ResolvesBusinessUnit
     public function transaction(): BelongsTo
     {
         return $this->belongsTo(Transaction::class);
+    }
+
+    /**
+     * transaction から revision chain を辿って、現行の active な記帳仕訳を返す。
+     * 修正されていなければ transaction と同じ。すべて無効化されていれば null。
+     */
+    public function activeTransaction(): ?Transaction
+    {
+        $transaction = $this->transaction;
+
+        while ($transaction !== null && ! $transaction->is_active) {
+            $transaction = $transaction->revision;
+        }
+
+        return $transaction;
     }
 
     /**

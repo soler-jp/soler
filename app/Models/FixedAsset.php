@@ -143,6 +143,50 @@ class FixedAsset extends Model implements ResolvesBusinessUnit
     }
 
     /**
+     * この資産に、active な取得仕訳・期首振替・記帳済み減価償却仕訳のいずれも
+     * 紐付いていないか判定する。取得直後で何も記帳していない状態、または
+     * すべての関連仕訳が revise で無効化されている状態で true。
+     * revise 後の FK は元の deactivated な Transaction を指し得るため、
+     * FK の単純な null 判定ではなく revision chain を辿って判定する。
+     */
+    public function hasNoActiveTransactions(): bool
+    {
+        if ($this->activeAcquisitionTransaction() !== null) {
+            return false;
+        }
+
+        $entries = $this->depreciationEntries()->with(['transaction', 'openingTransaction'])->get();
+
+        foreach ($entries as $entry) {
+            if ($entry->activeOpeningTransaction() !== null) {
+                return false;
+            }
+
+            if ($entry->activeTransaction() !== null) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * この資産の配下 DepreciationEntry に、ユーザーが明示的に残した手動調整の意図
+     * (is_manually_adjusted=true または opening_balance_override が set) があるか判定する。
+     * 仕訳は無くても手動調整が残っている状態で取得価額を変更・削除すると、
+     * その意図が黙って壊れるため、Policy 側で hasNoActiveTransactions() と併用する想定。
+     */
+    public function hasManualAdjustments(): bool
+    {
+        return $this->depreciationEntries()
+            ->where(function ($query) {
+                $query->where('is_manually_adjusted', true)
+                    ->orWhereNotNull('opening_balance_override');
+            })
+            ->exists();
+    }
+
+    /**
      * この資産の $fiscalYear における期首振替がまだ登録されていないか判定する。
      * FK は DepreciationEntry.opening_transaction_id に持つので、そちらに委譲する。
      * 対応する年度の DepreciationEntry が無ければ、期首振替の対象外扱いで false を返す。
