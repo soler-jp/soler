@@ -34,9 +34,8 @@
     ];
 @endphp
 
-<div class="py-8">
-    <div class="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
-        <div class="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,0.78fr)_minmax(0,1fr)]">
+<x-ui.page>
+    <div class="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,0.78fr)_minmax(0,1fr)]">
             @php
                 $expenseCard = $accountTypeCards['expense'];
                 $expenseMeta = $cardMeta['expense'];
@@ -64,7 +63,6 @@
                     ])
                 @endforeach
             </div>
-        </div>
     </div>
 
     <div wire:show="showTransactionsModal" x-transition.duration.200ms
@@ -135,4 +133,4 @@
             </div>
         </div>
     </div>
-</div>
+</x-ui.page>

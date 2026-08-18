@@ -1,6 +1,6 @@
 <x-app-layout>
-    <div class="py-12">
-        <div class="mx-auto flex max-w-5xl flex-col gap-6 px-4 sm:px-6 lg:px-8">
+    <x-ui.page>
+        <div class="flex flex-col gap-6">
             <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                 <div class="border-b border-slate-200 bg-slate-50 px-6 py-5">
                     <p class="text-sm font-semibold text-slate-900">青色申告決算書PDF</p>
@@ -172,5 +172,5 @@
                 </form>
             @endif
         </div>
-    </div>
+    </x-ui.page>
 </x-app-layout>

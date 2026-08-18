@@ -1,17 +1,7 @@
-<div class="py-8">
-    <div class="mx-auto flex max-w-6xl flex-col gap-6 px-4 sm:px-6 lg:px-8">
-        <section class="overflow-hidden border border-slate-200 bg-white shadow-sm">
+<x-ui.page>
+    <section class="overflow-hidden border border-slate-200 bg-white shadow-sm">
             <div class="flex flex-col gap-3 border-b border-slate-200 bg-slate-50 px-6 py-5 sm:flex-row sm:items-end sm:justify-between">
-                <div class="space-y-2">
-                    <p class="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Fiscal Years</p>
-                    <div class="space-y-1">
-                        <h1 class="text-2xl font-semibold text-slate-900">年度管理</h1>
-                        <p class="text-sm leading-6 text-slate-600">
-                            表示年度の切り替え、年度の締め、繰越内容の確認と翌年度作成をここで行えます。
-                        </p>
-                    </div>
-                </div>
-
+                <div></div>
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div class="border border-slate-200 bg-white px-4 py-3">
                         <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">表示中</p>
@@ -141,8 +131,7 @@
                     </tbody>
                 </table>
             </div>
-        </section>
-    </div>
+    </section>
 
     <div wire:show="showCloseConfirmModal" x-transition.duration.200ms class="fixed inset-0 z-50 overflow-y-auto px-4 py-6 sm:px-0">
         <div class="fixed inset-0 bg-slate-900/50" wire:click="closeConfirmModal"></div>
@@ -368,4 +357,4 @@
             </div>
         </div>
     </div>
-</div>
+</x-ui.page>

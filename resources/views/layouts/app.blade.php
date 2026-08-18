@@ -33,14 +33,6 @@
         <div class="flex min-h-screen min-w-0 flex-1 flex-col">
             @include('layouts.partials.sandbox-banner')
 
-            @isset($header)
-                <header class="border-b border-stone-300 bg-white">
-                    <div class="mx-auto w-full max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
-                        {{ $header }}
-                    </div>
-                </header>
-            @endisset
-
             <livewire:layout.fiscal-year-switcher />
 
             <main class="flex-1">

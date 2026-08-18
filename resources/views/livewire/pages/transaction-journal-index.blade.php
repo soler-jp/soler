@@ -1,5 +1,5 @@
-<div class="py-8">
-    <div class="mx-auto space-y-3 px-4 sm:px-6 lg:px-8">
+<x-ui.page>
+    <div class="space-y-3">
         <livewire:soler-ui.transaction-entry.journal-form.standard />
 
         <section class="rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -299,4 +299,4 @@
             </div>
         </section>
     </div>
-</div>
+</x-ui.page>

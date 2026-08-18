@@ -3,9 +3,7 @@
     $editingAsset = $this->editingAsset();
 @endphp
 
-<div class="space-y-6">
-    <h1 class="text-xl font-semibold text-content">{{ __('fixed_assets.panel.title') }}</h1>
-
+<x-ui.page>
     <div class="space-y-6">
 
             @if (session()->has('fixed_asset_panel_message'))
@@ -427,4 +425,4 @@
                 <livewire:fixed-assets.registration-form :key="'new'" />
             @endif
     </div>
-</div>
+</x-ui.page>
