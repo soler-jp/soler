@@ -93,11 +93,14 @@
                         @enderror
                     </div>
 
-                    <div class="w-32">
-                        <label class="block text-sm font-semibold text-content mb-1">{{ __('fixed_assets.fields.tax_amount') }}</label>
-                        <input type="text" wire:model.defer="car_tax_amount" inputmode="numeric"
-                            class="block w-full px-3 py-2 text-sm text-right tabular-nums bg-surface text-content border border-line rounded-control focus:outline-none focus:ring-2 focus:ring-focus">
-                        @error('car_tax_amount')
+                    <div class="space-y-1">
+                        <label class="block text-sm font-semibold text-content mb-1">{{ __('fixed_assets.fields.tax_type') }}</label>
+                        <x-ui.option-group
+                            variant="segmented"
+                            :options="$this->fixedAssetTaxTypeOptions()"
+                            :selected="$car_tax_type"
+                            wire-set="car_tax_type" />
+                        @error('car_tax_type')
                             <div class="text-xs text-status-danger-fg mt-1">{{ $message }}</div>
                         @enderror
                     </div>
@@ -177,11 +180,14 @@
                         @enderror
                     </div>
 
-                    <div class="w-32">
-                        <label class="block text-sm font-semibold text-content mb-1">{{ __('fixed_assets.fields.tax_amount') }}</label>
-                        <input type="text" wire:model.defer="adv_tax_amount" inputmode="numeric"
-                            class="block w-full px-3 py-2 text-sm text-right tabular-nums bg-surface text-content border border-line rounded-control focus:outline-none focus:ring-2 focus:ring-focus">
-                        @error('adv_tax_amount')
+                    <div class="space-y-1">
+                        <label class="block text-sm font-semibold text-content mb-1">{{ __('fixed_assets.fields.tax_type') }}</label>
+                        <x-ui.option-group
+                            variant="segmented"
+                            :options="$this->fixedAssetTaxTypeOptions()"
+                            :selected="$adv_tax_type"
+                            wire-set="adv_tax_type" />
+                        @error('adv_tax_type')
                             <div class="text-xs text-status-danger-fg mt-1">{{ $message }}</div>
                         @enderror
                     </div>
@@ -306,6 +312,10 @@
                         <dd class="text-content tabular-nums">{{ number_format($carSummary['gross_amount']) }} {{ __('fixed_assets.units.yen') }}</dd>
                     </div>
                     <div class="flex gap-2">
+                        <dt class="text-content-muted w-24 shrink-0">{{ __('fixed_assets.confirm.labels.tax_type') }}</dt>
+                        <dd class="text-content">{{ $carSummary['tax_type_label'] }}</dd>
+                    </div>
+                    <div class="flex gap-2">
                         <dt class="text-content-muted w-24 shrink-0">{{ __('fixed_assets.confirm.labels.tax_amount') }}</dt>
                         <dd class="text-content tabular-nums">{{ number_format($carSummary['tax_amount']) }} {{ __('fixed_assets.units.yen') }}</dd>
                     </div>
@@ -372,6 +382,10 @@
                     <div class="flex gap-2">
                         <dt class="text-content-muted w-24 shrink-0">{{ __('fixed_assets.confirm.labels.gross_amount') }}</dt>
                         <dd class="text-content tabular-nums">{{ number_format($advSummary['gross_amount']) }} {{ __('fixed_assets.units.yen') }}</dd>
+                    </div>
+                    <div class="flex gap-2">
+                        <dt class="text-content-muted w-24 shrink-0">{{ __('fixed_assets.confirm.labels.tax_type') }}</dt>
+                        <dd class="text-content">{{ $advSummary['tax_type_label'] }}</dd>
                     </div>
                     <div class="flex gap-2">
                         <dt class="text-content-muted w-24 shrink-0">{{ __('fixed_assets.confirm.labels.tax_amount') }}</dt>

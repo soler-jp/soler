@@ -5,6 +5,7 @@ namespace Tests\Feature\Livewire\FixedAssets;
 use App\Livewire\FixedAssets\RegistrationForm;
 use App\Models\DepreciationEntry;
 use App\Models\FixedAsset;
+use App\Models\JournalEntry;
 use App\Models\User;
 use App\Services\DepreciationService;
 use App\Setup\Initializers\GeneralBusinessInitializer;
@@ -47,7 +48,7 @@ class RegistrationFormTest extends TestCase
             ->set('car_name', 'テスト用PRIUS')
             ->set('car_acquisition_date', $fiscalYear->start_date->toDateString())
             ->set('car_gross_amount', 3_300_000)
-            ->set('car_tax_amount', 300_000)
+            ->set('car_tax_type', JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10)
             ->set('car_payment_sub_account_id', $paymentSub->id)
             ->set('car_transaction_description', 'テスト用PRIUSを購入')
             ->call('confirmCarPreset')
@@ -89,6 +90,7 @@ class RegistrationFormTest extends TestCase
             ->set('car_name', '中古PRIUS')
             ->set('car_acquisition_date', $fiscalYear->start_date->toDateString())
             ->set('car_gross_amount', 500_000)
+            ->set('car_tax_type', JournalEntry::TAX_TYPE_OUT_OF_SCOPE)
             ->set('car_payment_sub_account_id', $paymentSub->id)
             ->call('confirmCarPreset')
             ->assertHasErrors(['car_first_registration_date'])
@@ -110,7 +112,7 @@ class RegistrationFormTest extends TestCase
             ->set('car_name', '一旦戻す車')
             ->set('car_acquisition_date', $fiscalYear->start_date->toDateString())
             ->set('car_gross_amount', 1_100_000)
-            ->set('car_tax_amount', 100_000)
+            ->set('car_tax_type', JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10)
             ->set('car_payment_sub_account_id', $paymentSub->id)
             ->call('confirmCarPreset')
             ->assertSet('confirming', true)
@@ -140,7 +142,7 @@ class RegistrationFormTest extends TestCase
             ->set('adv_name', 'ノートPC')
             ->set('adv_acquisition_date', $fiscalYear->start_date->toDateString())
             ->set('adv_gross_amount', 275_000)
-            ->set('adv_tax_amount', 25_000)
+            ->set('adv_tax_type', JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10)
             ->set('adv_useful_life', 48)
             ->set('adv_transaction_description', 'ノートPCを購入')
             ->call('confirmAdvanced')
@@ -182,7 +184,7 @@ class RegistrationFormTest extends TestCase
             ->set('car_name', '過年度取得の軽自動車')
             ->set('car_acquisition_date', '2023-05-10')
             ->set('car_gross_amount', 1_320_000)
-            ->set('car_tax_amount', 120_000)
+            ->set('car_tax_type', JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10)
             ->set('car_payment_sub_account_id', $paymentSub->id)
             ->call('confirmCarPreset')
             ->assertHasNoErrors()
@@ -217,7 +219,7 @@ class RegistrationFormTest extends TestCase
             ->set('car_name', '不正な支払元の車')
             ->set('car_acquisition_date', $fiscalYear->start_date->toDateString())
             ->set('car_gross_amount', 3_300_000)
-            ->set('car_tax_amount', 300_000)
+            ->set('car_tax_type', JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10)
             ->set('car_payment_sub_account_id', $illegalPaymentSub->id)
             ->call('confirmCarPreset')
             ->assertHasErrors(['car_payment_sub_account_id'])
@@ -246,7 +248,7 @@ class RegistrationFormTest extends TestCase
             ->set('adv_name', '不正な計上先')
             ->set('adv_acquisition_date', $fiscalYear->start_date->toDateString())
             ->set('adv_gross_amount', 275_000)
-            ->set('adv_tax_amount', 25_000)
+            ->set('adv_tax_type', JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10)
             ->set('adv_useful_life', 48)
             ->call('confirmAdvanced')
             ->assertHasErrors(['adv_asset_sub_account_id'])
@@ -258,25 +260,15 @@ class RegistrationFormTest extends TestCase
     }
 
     #[Test]
-    public function 消費税額が税込価格以上だとバリデーションで弾かれる(): void
+    public function 消費税区分の初期値は10パーセントである(): void
     {
         $user = User::factory()->create();
-        $unit = $this->initializeUnit($user);
-        $fiscalYear = $unit->currentFiscalYear;
-
-        $paymentSub = $unit->getAccountByName('事業主借')->subAccounts()->firstOrFail();
+        $this->initializeUnit($user);
 
         Livewire::actingAs($user)
             ->test(RegistrationForm::class)
-            ->call('setCategory', FixedAsset::ASSET_CATEGORY_NEW_STANDARD_CAR)
-            ->set('car_name', '税額が本体以上の車')
-            ->set('car_acquisition_date', $fiscalYear->start_date->toDateString())
-            ->set('car_gross_amount', 1_000_000)
-            ->set('car_tax_amount', 1_000_000)
-            ->set('car_payment_sub_account_id', $paymentSub->id)
-            ->call('confirmCarPreset')
-            ->assertHasErrors(['car_tax_amount'])
-            ->assertSet('confirming', false);
+            ->assertSet('car_tax_type', JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10)
+            ->assertSet('adv_tax_type', JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10);
     }
 
     #[Test]
@@ -294,7 +286,7 @@ class RegistrationFormTest extends TestCase
             ->set('car_name', 'confirm経由しない車')
             ->set('car_acquisition_date', $fiscalYear->start_date->toDateString())
             ->set('car_gross_amount', 1_100_000)
-            ->set('car_tax_amount', 100_000)
+            ->set('car_tax_type', JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10)
             ->set('car_payment_sub_account_id', $paymentSub->id)
             ->call('submitCarPreset')
             ->assertHasNoErrors()
@@ -320,7 +312,7 @@ class RegistrationFormTest extends TestCase
             ->set('car_name', 'カテゴリ切替される車')
             ->set('car_acquisition_date', $fiscalYear->start_date->toDateString())
             ->set('car_gross_amount', 1_100_000)
-            ->set('car_tax_amount', 100_000)
+            ->set('car_tax_type', JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10)
             ->set('car_payment_sub_account_id', $paymentSub->id)
             ->call('confirmCarPreset')
             ->assertSet('confirming', true)
@@ -343,7 +335,7 @@ class RegistrationFormTest extends TestCase
             ->set('car_name', '減価償却明細作成テスト用')
             ->set('car_acquisition_date', $fiscalYear->start_date->toDateString())
             ->set('car_gross_amount', 3_300_000)
-            ->set('car_tax_amount', 300_000)
+            ->set('car_tax_type', JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10)
             ->set('car_payment_sub_account_id', $paymentSub->id)
             ->call('confirmCarPreset')
             ->call('submitCarPreset')
@@ -378,7 +370,7 @@ class RegistrationFormTest extends TestCase
             ->set('car_acquisition_date', '2025-04-01')
             ->set('car_first_registration_date', '2015-04-01')
             ->set('car_gross_amount', 550_000)
-            ->set('car_tax_amount', 50_000)
+            ->set('car_tax_type', JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10)
             ->set('car_payment_sub_account_id', $paymentSub->id)
             ->call('confirmCarPreset')
             ->assertHasNoErrors()
@@ -408,7 +400,7 @@ class RegistrationFormTest extends TestCase
             ->set('car_name', '成功メッセージ確認用')
             ->set('car_acquisition_date', $fiscalYear->start_date->toDateString())
             ->set('car_gross_amount', 1_100_000)
-            ->set('car_tax_amount', 100_000)
+            ->set('car_tax_type', JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10)
             ->set('car_payment_sub_account_id', $paymentSub->id)
             ->call('confirmCarPreset')
             ->call('submitCarPreset')
@@ -433,7 +425,7 @@ class RegistrationFormTest extends TestCase
             ->set('car_name', '銀行支払の車')
             ->set('car_acquisition_date', $fiscalYear->start_date->toDateString())
             ->set('car_gross_amount', 2_200_000)
-            ->set('car_tax_amount', 200_000)
+            ->set('car_tax_type', JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10)
             ->set('car_payment_sub_account_id', $bankSub->id)
             ->call('confirmCarPreset')
             ->assertHasNoErrors()
@@ -460,7 +452,7 @@ class RegistrationFormTest extends TestCase
             ->set('car_name', '買掛の車')
             ->set('car_acquisition_date', $fiscalYear->start_date->toDateString())
             ->set('car_gross_amount', 2_200_000)
-            ->set('car_tax_amount', 200_000)
+            ->set('car_tax_type', JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10)
             ->set('car_payment_sub_account_id', $accountsPayableSub->id)
             ->call('confirmCarPreset')
             ->assertHasNoErrors()
@@ -496,7 +488,7 @@ class RegistrationFormTest extends TestCase
             ->assertSet('car_name', 'prefill対象PRIUS')
             ->assertSet('car_acquisition_date', '2025-04-01')
             ->assertSet('car_gross_amount', 3_300_000)
-            ->assertSet('car_tax_amount', 300_000);
+            ->assertSet('car_tax_type', JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10);
     }
 
     #[Test]
@@ -525,7 +517,7 @@ class RegistrationFormTest extends TestCase
             ->assertSet('adv_name', 'prefill対象PC')
             ->assertSet('adv_acquisition_date', '2025-04-01')
             ->assertSet('adv_gross_amount', 275_000)
-            ->assertSet('adv_tax_amount', 25_000)
+            ->assertSet('adv_tax_type', JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10)
             ->assertSet('adv_useful_life', 48);
     }
 
@@ -568,7 +560,7 @@ class RegistrationFormTest extends TestCase
         Livewire::actingAs($user)
             ->test(RegistrationForm::class, ['asset' => $asset])
             ->set('car_gross_amount', 2_200_000)
-            ->set('car_tax_amount', 200_000)
+            ->set('car_tax_type', JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10)
             ->call('confirmCarPreset')
             ->assertHasNoErrors()
             ->assertSet('confirming', true)
@@ -653,7 +645,7 @@ class RegistrationFormTest extends TestCase
         Livewire::actingAs($user)
             ->test(RegistrationForm::class, ['asset' => $asset->fresh()])
             ->set('car_gross_amount', 2_200_000)
-            ->set('car_tax_amount', 200_000)
+            ->set('car_tax_type', JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10)
             ->call('confirmCarPreset')
             ->assertHasNoErrors()
             ->call('submitCarPreset')
@@ -695,10 +687,11 @@ class RegistrationFormTest extends TestCase
         Livewire::actingAs($user)
             ->test(RegistrationForm::class, ['asset' => $asset->fresh()])
             ->assertSet('car_gross_amount', 3_300_000)
+            ->assertSet('car_tax_type', JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10)
             ->assertSet('car_payment_sub_account_id', $paymentSub->id)
             ->assertSet('car_transaction_description', '当初の摘要')
             ->set('car_gross_amount', 2_200_000)
-            ->set('car_tax_amount', 200_000)
+            ->set('car_tax_type', JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10)
             ->set('car_transaction_description', '修正後の摘要')
             ->call('confirmCarPreset')
             ->assertHasNoErrors()
@@ -744,7 +737,7 @@ class RegistrationFormTest extends TestCase
             ->set('car_acquisition_date', '2025-04-01')
             ->set('car_first_registration_date', '2025-10-01')
             ->set('car_gross_amount', 550_000)
-            ->set('car_tax_amount', 50_000)
+            ->set('car_tax_type', JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10)
             ->set('car_payment_sub_account_id', $paymentSub->id)
             ->call('confirmCarPreset')
             ->assertSet('confirming', true)

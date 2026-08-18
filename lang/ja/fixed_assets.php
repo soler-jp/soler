@@ -71,6 +71,7 @@ return [
         'acquisition_date' => '取得日',
         'first_registration_date' => '初年度登録日',
         'gross_amount' => '税込価格',
+        'tax_type' => '消費税区分',
         'tax_amount' => '消費税額',
         'taxable_amount' => '税抜価格',
         'useful_life' => '耐用月数',
@@ -81,6 +82,7 @@ return [
 
     'placeholders' => [
         'description' => '省略時は「名称 を取得」',
+        'tax_type' => '消費税区分を選択',
     ],
 
     'actions' => [
@@ -100,6 +102,7 @@ return [
             'acquisition_date' => '取得日',
             'first_registration_date' => '初年度登録日',
             'gross_amount' => '税込価格',
+            'tax_type' => '消費税区分',
             'tax_amount' => '消費税額',
             'taxable_amount' => '税抜価格',
             'payment' => '支払元',

@@ -18,6 +18,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 
 class DepreciationService
@@ -260,6 +261,7 @@ class DepreciationService
         ?User $actor,
     ): FixedAsset {
         $this->authorizeBusinessUnitAccess($asset, $actor);
+        $fixedAssetData = $this->normalizeFixedAssetData($fixedAssetData);
 
         if (! $asset->hasNoActiveDepreciationTransactions() || $asset->hasManualAdjustments()) {
             throw new InvalidArgumentException('この固定資産は期首振替・減価償却仕訳または手動調整が紐付いているため編集できません。');
@@ -363,6 +365,7 @@ class DepreciationService
         ?User $actor = null,
     ): FixedAsset {
         $this->authorizeBusinessUnitAccess($fiscalYear, $actor, 'この会計年度に固定資産を登録する権限がありません。');
+        $fixedAssetData = $this->normalizeFixedAssetData($fixedAssetData);
 
         $acquisitionDate = $fixedAssetData['acquisition_date'];
 
@@ -458,6 +461,71 @@ class DepreciationService
                 return $asset;
             });
         });
+    }
+
+    /**
+     * @param  array<string, mixed>  $fixedAssetData
+     * @return array<string, mixed>
+     */
+    private function normalizeFixedAssetData(array $fixedAssetData): array
+    {
+        if (array_key_exists('gross_amount', $fixedAssetData)) {
+            if (! array_key_exists('tax_type', $fixedAssetData) || ! is_string($fixedAssetData['tax_type']) || $fixedAssetData['tax_type'] === '') {
+                throw ValidationException::withMessages([
+                    'tax_type' => ['消費税区分を指定してください。'],
+                ]);
+            }
+
+            ['taxable_amount' => $taxableAmount, 'tax_amount' => $taxAmount] = $this->splitGrossAmount(
+                (int) $fixedAssetData['gross_amount'],
+                $fixedAssetData['tax_type'],
+            );
+
+            $fixedAssetData['taxable_amount'] = $taxableAmount;
+            $fixedAssetData['tax_amount'] = $taxAmount;
+        }
+
+        if (! array_key_exists('taxable_amount', $fixedAssetData)) {
+            throw ValidationException::withMessages([
+                'gross_amount' => ['税込価格を指定してください。'],
+            ]);
+        }
+
+        $fixedAssetData['taxable_amount'] = (int) $fixedAssetData['taxable_amount'];
+        $fixedAssetData['tax_amount'] = (int) ($fixedAssetData['tax_amount'] ?? 0);
+
+        return $fixedAssetData;
+    }
+
+    /**
+     * @return array{taxable_amount: int, tax_amount: int}
+     */
+    private function splitGrossAmount(int $grossAmount, string $taxType): array
+    {
+        $rate = match ($taxType) {
+            JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10 => 10,
+            JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8 => 8,
+            JournalEntry::TAX_TYPE_EXEMPT,
+            JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            JournalEntry::TAX_TYPE_ZERO_RATED => 0,
+            default => throw ValidationException::withMessages([
+                'tax_type' => ['固定資産登録では使用できない消費税区分です。'],
+            ]),
+        };
+
+        if ($rate === 0) {
+            return [
+                'taxable_amount' => $grossAmount,
+                'tax_amount' => 0,
+            ];
+        }
+
+        $taxableAmount = intdiv($grossAmount * 100, 100 + $rate);
+
+        return [
+            'taxable_amount' => $taxableAmount,
+            'tax_amount' => $grossAmount - $taxableAmount,
+        ];
     }
 
     /**
