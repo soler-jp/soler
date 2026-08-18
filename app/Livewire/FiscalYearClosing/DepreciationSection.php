@@ -2,6 +2,7 @@
 
 namespace App\Livewire\FiscalYearClosing;
 
+use App\Livewire\SolerUi\TransactionEntry\Concerns\FormatsJapaneseAmount;
 use App\Models\DepreciationEntry;
 use App\Models\FiscalYear;
 use App\Models\User;
@@ -15,6 +16,8 @@ use LogicException;
 
 class DepreciationSection extends Component
 {
+    use FormatsJapaneseAmount;
+
     #[Locked]
     public int $fiscalYearId;
 
@@ -26,11 +29,6 @@ class DepreciationSection extends Component
      * @var array<int, int|string>
      */
     public array $businessUsagePercents = [];
-
-    /**
-     * @var array<int, int|string>
-     */
-    public array $totalAmounts = [];
 
     /**
      * @var array<int, array{
@@ -84,54 +82,40 @@ class DepreciationSection extends Component
         $this->syncInputsFromPreview();
     }
 
-    public function adjust(int $entryId): void
-    {
-        $this->noticeMessage = null;
-        $this->errorMessage = null;
-
-        $user = $this->requireUser();
-        $entry = DepreciationEntry::query()->findOrFail($entryId);
-
-        $totalAmount = filter_var($this->totalAmounts[$entryId] ?? null, FILTER_VALIDATE_INT, [
-            'options' => ['min_range' => 0],
-        ]);
-
-        if ($totalAmount === false) {
-            $this->errorMessage = __('fiscal_year_closing.depreciation.invalid_total');
-
-            return;
-        }
-
-        $ordinaryAmount = $totalAmount - (int) $entry->special_amount;
-
-        if ($ordinaryAmount < 0) {
-            $this->errorMessage = __('fiscal_year_closing.depreciation.total_below_special');
-
-            return;
-        }
-
-        try {
-            $adjustedEntry = app(DepreciationService::class)->adjustEntry($entry, [
-                'ordinary_amount' => $ordinaryAmount,
-            ], $user);
-        } catch (AuthorizationException|InvalidArgumentException $exception) {
-            $this->errorMessage = $exception->getMessage();
-
-            return;
-        }
-
-        $this->noticeMessage = __('fiscal_year_closing.depreciation.adjust_success', [
-            'name' => $adjustedEntry->fixedAsset->name,
-        ]);
-        $this->syncInputsFromPreview();
-    }
-
     public function render(): View
     {
         return view('livewire.fiscal-year-closing.depreciation-section', [
             'fiscalYear' => $this->requireFiscalYear(),
             'items' => $this->loadPreview(),
         ]);
+    }
+
+    public function deductiblePreviewAmount(int $entryId): ?int
+    {
+        $item = collect($this->loadPreview())->firstWhere('entry_id', $entryId);
+
+        if (! is_array($item)) {
+            return null;
+        }
+
+        $rawPercent = $this->businessUsagePercents[$entryId] ?? null;
+
+        if ($rawPercent === null || $rawPercent === '' || ! is_numeric($rawPercent)) {
+            return null;
+        }
+
+        $percent = (float) $rawPercent;
+
+        if ($percent < 0 || $percent > 100) {
+            return null;
+        }
+
+        return (int) floor((int) $item['total_amount'] * ($percent / 100));
+    }
+
+    public function japaneseAmountLabel(?int $amount): string
+    {
+        return $this->formatJapaneseAmount($amount);
     }
 
     /**
@@ -178,7 +162,6 @@ class DepreciationSection extends Component
     {
         foreach ($this->loadPreview() as $item) {
             $this->businessUsagePercents[$item['entry_id']] = (int) round($item['business_usage_ratio'] * 100);
-            $this->totalAmounts[$item['entry_id']] = (int) $item['total_amount'];
         }
     }
 }

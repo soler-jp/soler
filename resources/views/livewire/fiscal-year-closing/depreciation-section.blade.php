@@ -58,7 +58,7 @@
                                                 <x-ui.input
                                                     type="text"
                                                     inputmode="numeric"
-                                                    class="w-24 text-right"
+                                                    class="!w-14 px-1.5 text-right"
                                                     wire:model.live="businessUsagePercents.{{ $item['entry_id'] }}"
                                                 />
                                                 <span class="text-sm text-content-muted">
@@ -83,7 +83,9 @@
                                             <form wire:submit="post({{ $item['entry_id'] }})">
                                                 <x-ui.button type="submit" variant="primary">
                                                     <span wire:loading.remove wire:target="post({{ $item['entry_id'] }})">
-                                                        {{ __('fiscal_year_closing.depreciation.post_button') }}
+                                                        {{ $previewAmount !== null
+                                                            ? __('fiscal_year_closing.depreciation.post_button', ['amount' => $this->japaneseAmountLabel($previewAmount)])
+                                                            : __('fiscal_year_closing.depreciation.post_button_fallback') }}
                                                     </span>
                                                     <span wire:loading wire:target="post({{ $item['entry_id'] }})">
                                                         {{ __('fiscal_year_closing.depreciation.posting') }}

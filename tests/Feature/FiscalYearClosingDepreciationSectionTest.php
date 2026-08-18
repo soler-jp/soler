@@ -66,16 +66,25 @@ class FiscalYearClosingDepreciationSectionTest extends TestCase
             ->where('fiscal_year_id', $fiscalYear->id)
             ->firstOrFail();
 
-        Livewire::actingAs($user)
+        $component = Livewire::actingAs($user)
             ->test(DepreciationSection::class, ['fiscalYearId' => $fiscalYear->id])
             ->assertSee('PRIUS')
+            ->assertSee(__('fiscal_year_closing.depreciation.columns.total_amount'))
+            ->assertSee(__('fiscal_year_closing.depreciation.columns.percent'))
+            ->assertSee(__('fiscal_year_closing.depreciation.columns.deductible_preview'))
             ->assertSee(number_format($entry->total_amount))
             ->assertSet("businessUsagePercents.{$entry->id}", 100)
-            ->assertSet("totalAmounts.{$entry->id}", (int) $entry->total_amount);
+            ->assertSee(number_format($entry->deductible_amount));
+
+        $component->assertSee(
+            __('fiscal_year_closing.depreciation.post_button', [
+                'amount' => $component->instance()->japaneseAmountLabel((int) $entry->deductible_amount),
+            ])
+        );
     }
 
     #[Test]
-    public function 金額を手動調整すると保存されバッジが表示される(): void
+    public function 割合変更に応じて経費計上額プレビューが変わる(): void
     {
         [$user, $unit, $fiscalYear] = $this->createUserWithFiscalYear();
         $this->createDepreciableCar($unit, 'PRIUS', '2025-01-15');
@@ -85,18 +94,12 @@ class FiscalYearClosingDepreciationSectionTest extends TestCase
         $entry = DepreciationEntry::query()
             ->where('fiscal_year_id', $fiscalYear->id)
             ->firstOrFail();
+        $expectedPreview = (int) floor((int) $entry->total_amount * 0.8);
 
         Livewire::actingAs($user)
             ->test(DepreciationSection::class, ['fiscalYearId' => $fiscalYear->id])
-            ->set("totalAmounts.{$entry->id}", 180_001)
-            ->call('adjust', $entry->id)
-            ->assertSet('errorMessage', null)
-            ->assertSee(__('fiscal_year_closing.depreciation.manually_adjusted_badge'));
-
-        $entry->refresh();
-
-        $this->assertSame(180_001, (int) $entry->total_amount);
-        $this->assertTrue((bool) $entry->is_manually_adjusted);
+            ->set("businessUsagePercents.{$entry->id}", 80)
+            ->assertSee(number_format($expectedPreview).' '.__('fiscal_year_closing.depreciation.yen_unit'));
     }
 
     #[Test]
@@ -182,9 +185,8 @@ class FiscalYearClosingDepreciationSectionTest extends TestCase
 
         Livewire::actingAs($user)
             ->test(DepreciationSection::class, ['fiscalYearId' => $fiscalYear->id])
-            ->assertSee(__('fiscal_year_closing.depreciation.already_posted', [
-                'amount' => number_format($entry->refresh()->deductible_amount),
-            ]))
+            ->assertSee(__('fiscal_year_closing.depreciation.already_posted_short'))
+            ->assertSee(number_format($entry->refresh()->deductible_amount))
             ->assertDontSee(__('fiscal_year_closing.depreciation.post_button'));
     }
 }
