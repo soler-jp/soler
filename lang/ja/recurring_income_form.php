@@ -6,6 +6,7 @@ return [
         'counterparty_id' => '相手先',
         'name' => '名称',
         'interval' => '売上の頻度',
+        'amount_withholding' => '金額・源泉徴収',
         'day_of_month' => '入金予定日',
         'month_of_year' => '入金予定月',
         'debit_sub_account_id' => '予定入金先',
@@ -30,6 +31,7 @@ return [
     ],
     'help' => [
         'counterparty_id' => '新しい相手先の登録は別画面で先に行ってください。',
+        'amount_withholding' => '金額と源泉徴収の額は、だいたいの予定の金額でかまいません。正しい金額が判明した後に、改めて正しい金額を登録します',
     ],
     'errors' => [
         'month_of_year_required' => '毎年を選んだ場合は入金予定月を入力してください。',

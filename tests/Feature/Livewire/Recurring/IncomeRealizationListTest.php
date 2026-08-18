@@ -47,6 +47,51 @@ class IncomeRealizationListTest extends TestCase
     }
 
     #[Test]
+    public function plan_createdイベントを受けると空状態から一覧が更新される(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '定期収入イベントテスト']);
+        $fiscalYear = $unit->createFiscalYear(2026, $user);
+
+        $this->actingAs($user);
+
+        $component = Livewire::test(IncomeRealizationList::class)
+            ->assertSee(__('recurring_income_realizations.empty_plans'));
+
+        $counterparty = Counterparty::factory()->create([
+            'business_unit_id' => $unit->id,
+            'name' => 'Aスポーツクラブ',
+        ]);
+
+        $depositSubAccount = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+        $salesSubAccount = $unit->getSubAccountByName('売上高', '売上高');
+        $withholdingSubAccount = $unit->getSubAccountByName('事業主貸', RecurringTransactionPlan::WITHHOLDING_SUB_ACCOUNT_NAME);
+
+        $plan = $unit->createRecurringTransactionPlan([
+            'name' => 'インストラクター業務委託',
+            'interval' => 'monthly',
+            'day_of_month' => 25,
+            'type' => RecurringTransactionPlan::TYPE_INCOME,
+            'counterparty_id' => $counterparty->id,
+            'is_withholding' => true,
+            'debit_sub_account_id' => $depositSubAccount->id,
+            'credit_sub_account_id' => $salesSubAccount->id,
+            'amount' => 100000,
+            'tax_amount' => 10000,
+            'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_SALES_10,
+            'withholding_tax_amount' => 10210,
+            'withholding_sub_account_id' => $withholdingSubAccount->id,
+        ], $user);
+
+        $unit->generatePlannedTransactionsForPlan($plan, $fiscalYear, $user);
+
+        $component->dispatch('plan-created')
+            ->assertDontSee(__('recurring_income_realizations.empty_plans'))
+            ->assertSee('Aスポーツクラブ')
+            ->assertSee('インストラクター業務委託');
+    }
+
+    #[Test]
     public function 売上金額を修正するとプレビュー文も即時に切り替わる(): void
     {
         Carbon::setTestNow('2026-08-08 10:00:00');

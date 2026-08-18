@@ -12,6 +12,7 @@ use App\Services\RecurringIncomeRealizationService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\On;
 use Livewire\Component;
 use LogicException;
 
@@ -70,6 +71,13 @@ class IncomeRealizationList extends Component
     public function selectPlan(int $planId): void
     {
         $this->selectedPlanId = $planId;
+        $this->noticeMessage = null;
+        $this->errorMessage = null;
+    }
+
+    #[On('plan-created')]
+    public function refreshAfterPlanCreated(): void
+    {
         $this->noticeMessage = null;
         $this->errorMessage = null;
     }
