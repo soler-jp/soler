@@ -64,11 +64,34 @@
 
             {{-- 固定資産一覧 --}}
             <section class="space-y-2">
-                <h3 class="text-sm font-semibold text-content">{{ __('fixed_assets.panel.sections.list') }}</h3>
-
                 @if ($this->fixedAssets->isEmpty())
                     <p class="text-sm text-content-muted">{{ __('fixed_assets.panel.empty') }}</p>
                 @else
+                    @php $categories = $this->assetCategories(); @endphp
+                    @if (count($categories) > 1)
+                        <div class="flex flex-wrap gap-1 border-b border-line" role="tablist">
+                            @foreach (array_merge([\App\Livewire\Pages\FixedAssetsIndex::CATEGORY_ALL], $categories) as $tab)
+                                @php
+                                    $isActive = $active_category === $tab;
+                                    $label = $tab === \App\Livewire\Pages\FixedAssetsIndex::CATEGORY_ALL
+                                        ? __('fixed_assets.panel.tabs.all')
+                                        : $tab;
+                                @endphp
+                                <button type="button"
+                                    wire:click="setActiveCategory(@js($tab))"
+                                    role="tab"
+                                    aria-selected="{{ $isActive ? 'true' : 'false' }}"
+                                    @class([
+                                        'px-3 py-1.5 text-sm rounded-t-control border border-b-0 -mb-px',
+                                        'bg-surface text-content border-line font-semibold' => $isActive,
+                                        'bg-transparent text-content-muted border-transparent hover:text-content' => ! $isActive,
+                                    ])>
+                                    {{ $label }}
+                                </button>
+                            @endforeach
+                        </div>
+                    @endif
+
                     <div class="overflow-x-auto">
                         <table class="w-full text-sm">
                             <thead class="text-left text-content-muted border-b border-line">
@@ -83,7 +106,7 @@
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-line">
-                                @foreach ($this->fixedAssets as $asset)
+                                @foreach ($this->filteredFixedAssets as $asset)
                                     @php
                                         $needsOpeningTransfer = $this->assetNeedsOpeningTransfer($asset);
                                         $isExpanded = in_array($asset->id, $expanded_asset_ids, true);
@@ -91,7 +114,9 @@
                                     <tr wire:key="fixed-asset-{{ $asset->id }}">
                                         <td class="py-2 pr-3">
                                             <div class="font-medium text-content">{{ $asset->name }}</div>
-                                            <div class="text-xs text-content-muted">{{ $asset->account?->name }}</div>
+                                            @if ($active_category === \App\Livewire\Pages\FixedAssetsIndex::CATEGORY_ALL)
+                                                <div class="text-xs text-content-muted">{{ $asset->account?->name }}</div>
+                                            @endif
                                         </td>
                                         <td class="py-2 pr-3 text-content">{{ $asset->asset_category }}</td>
                                         <td class="py-2 pr-3 tabular-nums text-content">{{ $asset->acquisition_date?->format('Y-m-d') }}</td>

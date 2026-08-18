@@ -13,6 +13,9 @@ return [
         ],
         'empty' => 'まだ固定資産は登録されていません。',
         'category_advanced' => 'その他',
+        'tabs' => [
+            'all' => '全て',
+        ],
     ],
 
     'list' => [

@@ -13,6 +13,16 @@ use Livewire\Component;
 
 class FixedAssetsIndex extends Component
 {
+    private const CATEGORY_ORDER = [
+        '建物',
+        '建物附属設備',
+        '機械装置',
+        '車両運搬具',
+        '工具器具備品',
+    ];
+
+    public const CATEGORY_ALL = 'all';
+
     public ?int $opening_transfer_asset_id = null;
 
     public ?int $editing_asset_id = null;
@@ -23,6 +33,8 @@ class FixedAssetsIndex extends Component
     public array $expanded_asset_ids = [];
 
     public ?int $editing_entry_id = null;
+
+    public string $active_category = self::CATEGORY_ALL;
 
     public $edit_opening_balance = null;
 
@@ -42,6 +54,59 @@ class FixedAssetsIndex extends Component
             ->orderByDesc('acquisition_date')
             ->orderByDesc('id')
             ->get();
+    }
+
+    /**
+     * @return list<string>
+     */
+    #[Computed]
+    public function assetCategories(): array
+    {
+        $names = $this->fixedAssets
+            ->map(fn (FixedAsset $asset): ?string => $asset->account?->name)
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        $ordered = [];
+
+        foreach (self::CATEGORY_ORDER as $name) {
+            if (in_array($name, $names, true)) {
+                $ordered[] = $name;
+            }
+        }
+
+        foreach ($names as $name) {
+            if (! in_array($name, $ordered, true)) {
+                $ordered[] = $name;
+            }
+        }
+
+        return $ordered;
+    }
+
+    #[Computed]
+    public function filteredFixedAssets(): Collection
+    {
+        if ($this->active_category === self::CATEGORY_ALL) {
+            return $this->fixedAssets;
+        }
+
+        return $this->fixedAssets
+            ->filter(fn (FixedAsset $asset): bool => $asset->account?->name === $this->active_category)
+            ->values();
+    }
+
+    public function setActiveCategory(string $category): void
+    {
+        $categories = $this->assetCategories();
+
+        if ($category !== self::CATEGORY_ALL && ! in_array($category, $categories, true)) {
+            return;
+        }
+
+        $this->active_category = $category;
     }
 
     #[On('fixed-asset-created')]
