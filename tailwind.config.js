@@ -21,6 +21,7 @@ export default {
                 canvas:            withAlpha('--color-canvas'),
                 surface:           withAlpha('--color-surface'),
                 'surface-muted':   withAlpha('--color-surface-muted'),
+                'surface-selected': withAlpha('--color-surface-selected'),
                 line:              withAlpha('--color-line'),
 
                 content:           withAlpha('--color-content'),

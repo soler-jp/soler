@@ -41,6 +41,7 @@
   --color-canvas:         var(--theme-emerald-50);
   --color-surface:        255 255 255;
   --color-surface-muted:  var(--theme-slate-100);
+  --color-surface-selected: var(--theme-emerald-100);
   --color-line:           var(--theme-slate-200);
 
   /* ── 契約: テキスト ── */

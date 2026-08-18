@@ -41,6 +41,7 @@
   --color-canvas:         var(--theme-stone-100);
   --color-surface:        var(--theme-stone-50);
   --color-surface-muted:  var(--theme-stone-200);
+  --color-surface-selected: var(--theme-amber-100);
   --color-line:           var(--theme-stone-300);
 
   /* ── 契約: テキスト ── */

@@ -21,7 +21,7 @@ class ThemeTokenTest extends TestCase
      * ui コンポーネントで色 utility として使ってはならない。
      */
     private const ALLOWED_COLOR_NAMES = [
-        'canvas', 'surface', 'surface-muted', 'line',
+        'canvas', 'surface', 'surface-muted', 'surface-selected', 'line',
         'content', 'content-muted', 'content-onbrand',
         'brand', 'link', 'focus',
         'action-primary', 'action-primary-fg', 'action-primary-hover',
@@ -68,7 +68,7 @@ class ThemeTokenTest extends TestCase
      * テーマ契約: 色トークン。
      */
     private const EXPECTED_COLOR_TOKENS = [
-        'color-canvas', 'color-surface', 'color-surface-muted', 'color-line',
+        'color-canvas', 'color-surface', 'color-surface-muted', 'color-surface-selected', 'color-line',
         'color-content', 'color-content-muted', 'color-content-onbrand',
         'color-brand', 'color-link', 'color-focus',
         'color-action-primary-bg', 'color-action-primary-fg', 'color-action-primary-hover',

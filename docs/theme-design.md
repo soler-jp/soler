@@ -79,6 +79,7 @@ tests/Unit/Architecture/
 - `--color-canvas`         … アプリ全体の背景
 - `--color-surface`        … カードやパネル等の面
 - `--color-surface-muted`  … 面の中でわずかに区切る背景
+- `--color-surface-selected` … 選択中・アクティブ項目の淡い背景
 - `--color-line`           … 罫線・区切り
 
 ### テキスト
@@ -180,6 +181,7 @@ chrome は「本文エリア (canvas/surface) とは対照的な、常時濃色�
   --color-canvas:         var(--theme-slate-50);
   --color-surface:        255 255 255;
   --color-surface-muted:  var(--theme-slate-100);
+  --color-surface-selected: var(--theme-green-50);
   --color-line:           var(--theme-slate-200);
 
   /* ── 契約: テキスト ── */
