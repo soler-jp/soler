@@ -44,6 +44,11 @@ class FixedAssetsIndex extends Component
 
     public $edit_business_usage_percent = null;
 
+    public function mount(): void
+    {
+        $this->syncActiveCategory();
+    }
+
     #[Computed]
     public function fixedAssets(): Collection
     {
@@ -86,6 +91,21 @@ class FixedAssetsIndex extends Component
         return $ordered;
     }
 
+    /**
+     * @return list<string>
+     */
+    #[Computed]
+    public function visibleCategoryTabs(): array
+    {
+        $categories = $this->assetCategories();
+
+        if (count($categories) <= 1) {
+            return $categories;
+        }
+
+        return array_merge([self::CATEGORY_ALL], $categories);
+    }
+
     #[Computed]
     public function filteredFixedAssets(): Collection
     {
@@ -102,6 +122,12 @@ class FixedAssetsIndex extends Component
     {
         $categories = $this->assetCategories();
 
+        if (count($categories) === 1) {
+            $this->active_category = $categories[0];
+
+            return;
+        }
+
         if ($category !== self::CATEGORY_ALL && ! in_array($category, $categories, true)) {
             return;
         }
@@ -113,6 +139,7 @@ class FixedAssetsIndex extends Component
     public function refreshAfterAssetCreated(): void
     {
         unset($this->fixedAssets);
+        $this->syncActiveCategory();
     }
 
     #[On('fixed-asset-updated')]
@@ -120,6 +147,28 @@ class FixedAssetsIndex extends Component
     {
         $this->editing_asset_id = null;
         unset($this->fixedAssets);
+        $this->syncActiveCategory();
+    }
+
+    protected function syncActiveCategory(): void
+    {
+        $categories = $this->assetCategories();
+
+        if ($categories === []) {
+            $this->active_category = self::CATEGORY_ALL;
+
+            return;
+        }
+
+        if (count($categories) === 1) {
+            $this->active_category = $categories[0];
+
+            return;
+        }
+
+        if ($this->active_category !== self::CATEGORY_ALL && ! in_array($this->active_category, $categories, true)) {
+            $this->active_category = self::CATEGORY_ALL;
+        }
     }
 
     public function startEditAsset(int $assetId): void

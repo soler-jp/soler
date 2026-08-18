@@ -67,49 +67,44 @@
                 @if ($this->fixedAssets->isEmpty())
                     <p class="text-sm text-content-muted">{{ __('fixed_assets.panel.empty') }}</p>
                 @else
-                    @php $categories = $this->assetCategories(); @endphp
-                    @php $hasTabs = count($categories) > 1; @endphp
-                    @if ($hasTabs)
-                        <div class="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                            <x-ui.tab-list variant="connected">
-                                @foreach (array_merge([\App\Livewire\Pages\FixedAssetsIndex::CATEGORY_ALL], $categories) as $tab)
-                                    @php
-                                        $label = $tab === \App\Livewire\Pages\FixedAssetsIndex::CATEGORY_ALL
-                                            ? __('fixed_assets.panel.tabs.all')
-                                            : $tab;
-                                    @endphp
-                                    <x-ui.tab
-                                        variant="connected"
-                                        wire:click="setActiveCategory('{{ $tab }}')"
-                                        :active="$active_category === $tab"
-                                        role="tab"
-                                        aria-selected="{{ $active_category === $tab ? 'true' : 'false' }}"
-                                    >
-                                        {{ $label }}
-                                    </x-ui.tab>
-                                @endforeach
-                            </x-ui.tab-list>
-                        </div>
-                    @endif
+                    <div class="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                        <x-ui.tab-list>
+                            @foreach ($this->visibleCategoryTabs as $tab)
+                                @php
+                                    $label = $tab === \App\Livewire\Pages\FixedAssetsIndex::CATEGORY_ALL
+                                        ? __('fixed_assets.panel.tabs.all')
+                                        : $tab;
+                                @endphp
+                                <x-ui.tab
+                                    wire:click="setActiveCategory('{{ $tab }}')"
+                                    :active="$active_category === $tab"
+                                    role="tab"
+                                    aria-selected="{{ $active_category === $tab ? 'true' : 'false' }}"
+                                >
+                                    {{ $label }}
+                                </x-ui.tab>
+                            @endforeach
+                        </x-ui.tab-list>
+                    </div>
 
-                    <x-dynamic-component :component="$hasTabs ? 'ui.tab-panel' : 'ui.card-body'" variant="connected" class="overflow-x-auto">
-                        <table class="w-full text-sm">
-                            <thead class="text-left text-content-muted border-b border-line">
-                                <tr>
-                                    <th class="py-2 pr-3 font-medium">{{ __('fixed_assets.list.columns.name') }}</th>
-                                    <th class="py-2 pr-3 font-medium">{{ __('fixed_assets.list.columns.category') }}</th>
-                                    <th class="py-2 pr-3 font-medium">{{ __('fixed_assets.list.columns.acquisition_date') }}</th>
-                                    <th class="py-2 pr-3 font-medium text-right">{{ __('fixed_assets.list.columns.acquisition_cost') }}</th>
-                                    <th class="py-2 pr-3 font-medium text-right">{{ __('fixed_assets.list.columns.useful_life') }}</th>
-                                    <th class="py-2 pr-3 font-medium">{{ __('fixed_assets.list.columns.status') }}</th>
-                                    <th class="py-2 pr-3 font-medium"></th>
-                                </tr>
-                            </thead>
-                            <tbody class="divide-y divide-line">
-                                @foreach ($this->filteredFixedAssets as $asset)
-                                    @php
-                                        $needsOpeningTransfer = $this->assetNeedsOpeningTransfer($asset);
-                                        $isExpanded = in_array($asset->id, $expanded_asset_ids, true);
+                    <x-ui.tab-panel class="overflow-x-auto">
+                            <table class="w-full text-sm">
+                                <thead class="text-left text-content-muted border-b border-line">
+                                    <tr>
+                                        <th class="py-2 pr-3 font-medium">{{ __('fixed_assets.list.columns.name') }}</th>
+                                        <th class="py-2 pr-3 font-medium">{{ __('fixed_assets.list.columns.category') }}</th>
+                                        <th class="py-2 pr-3 font-medium">{{ __('fixed_assets.list.columns.acquisition_date') }}</th>
+                                        <th class="py-2 pr-3 font-medium text-right">{{ __('fixed_assets.list.columns.acquisition_cost') }}</th>
+                                        <th class="py-2 pr-3 font-medium text-right">{{ __('fixed_assets.list.columns.useful_life') }}</th>
+                                        <th class="py-2 pr-3 font-medium">{{ __('fixed_assets.list.columns.status') }}</th>
+                                        <th class="py-2 pr-3 font-medium"></th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-line">
+                                    @foreach ($this->filteredFixedAssets as $asset)
+                                        @php
+                                            $needsOpeningTransfer = $this->assetNeedsOpeningTransfer($asset);
+                                            $isExpanded = in_array($asset->id, $expanded_asset_ids, true);
                                     @endphp
                                     <tr wire:key="fixed-asset-{{ $asset->id }}">
                                         <td class="py-2 pr-3">
@@ -291,9 +286,9 @@
                                         </tr>
                                     @endif
                                 @endforeach
-                            </tbody>
-                        </table>
-                    </x-dynamic-component>
+                                </tbody>
+                            </table>
+                    </x-ui.tab-panel>
                 @endif
             </section>
 

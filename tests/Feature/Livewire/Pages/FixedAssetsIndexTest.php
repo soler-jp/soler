@@ -102,7 +102,28 @@ class FixedAssetsIndexTest extends TestCase
             ->assertSee('工具器具備品')
             ->html();
 
-        $this->assertStringContainsString('rounded-b-card border-x border-b border-line bg-surface p-4 overflow-x-auto', $html);
+        $this->assertStringContainsString('ui-tab-panel ui-tab-panel--connected-rounded ui-tab-panel--size-default ui-tab-panel--shape-default overflow-x-auto', $html);
+    }
+
+    #[Test]
+    public function 単一カテゴリのときは全てタブを表示せずそのカテゴリを初期選択する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user);
+
+        FixedAsset::factory()->create([
+            'business_unit_id' => $unit->id,
+            'name' => '車両資産',
+            'asset_category' => FixedAsset::ASSET_CATEGORY_NEW_LIGHT_CAR,
+            'account_id' => $unit->getAccountByName('車両運搬具')->id,
+        ]);
+
+        Livewire::actingAs($user)
+            ->test(FixedAssetsIndex::class)
+            ->assertSet('active_category', '車両運搬具')
+            ->assertDontSee(__('fixed_assets.panel.tabs.all'))
+            ->assertSee('車両運搬具')
+            ->assertSee('車両資産');
     }
 
     #[Test]
