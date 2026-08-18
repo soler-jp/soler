@@ -642,6 +642,7 @@ class RegistrationFormTest extends TestCase
                 'tax_amount' => 300_000,
             ],
             ['date' => $fiscalYear->start_date->toDateString(), 'description' => '取得仕訳'],
+            actor: $user,
         );
 
         $entry = $asset->depreciationEntries()
@@ -685,6 +686,7 @@ class RegistrationFormTest extends TestCase
                 'tax_amount' => 300_000,
             ],
             ['date' => $fiscalYear->start_date->toDateString(), 'description' => '当初の摘要'],
+            actor: $user,
         );
 
         $originalAcquisitionId = $asset->activeAcquisitionTransaction()?->id;

@@ -743,6 +743,7 @@ class BlueReturnStatementCalculatorTest extends TestCase
                 'date' => '2025-10-01',
                 'description' => '減価償却明細テスト資産を購入',
             ],
+            actor: $user,
         );
 
         $entry = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->firstOrFail();
@@ -816,6 +817,7 @@ class BlueReturnStatementCalculatorTest extends TestCase
                 'date' => '2024-10-01',
                 'description' => '当年度取得の資産を購入',
             ],
+            actor: $user,
         );
 
         $pastYearAsset = app(DepreciationService::class)->registerFixedAsset(
@@ -836,6 +838,7 @@ class BlueReturnStatementCalculatorTest extends TestCase
                 'description' => '前年度取得の資産を購入',
             ],
             allowRegistration: true,
+            actor: $user,
         );
 
         $completedAsset = app(DepreciationService::class)->registerFixedAsset(
@@ -856,6 +859,7 @@ class BlueReturnStatementCalculatorTest extends TestCase
                 'description' => '償却完了の資産を登録',
             ],
             allowRegistration: true,
+            actor: $user,
         );
 
         $currentYearEntry = DepreciationEntry::where('fixed_asset_id', $currentYearAsset->id)->firstOrFail();

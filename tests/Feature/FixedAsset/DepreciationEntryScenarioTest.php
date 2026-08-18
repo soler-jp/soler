@@ -64,6 +64,7 @@ class DepreciationEntryScenarioTest extends TestCase
                 'date' => $acquisitionDate,
                 'description' => "{$scenarioLabel}の購入",
             ],
+            actor: $user,
         );
 
         $entry = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->firstOrFail();
@@ -209,6 +210,7 @@ class DepreciationEntryScenarioTest extends TestCase
                 'description' => '中間年度未作成の軽自動車を登録',
             ],
             true,
+            actor: $user,
         );
 
         $entries = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)

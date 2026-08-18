@@ -114,6 +114,7 @@ class FixedAssetsIndexTest extends TestCase
                 'tax_amount' => 300_000,
             ],
             ['date' => $fiscalYear->start_date->toDateString(), 'description' => '取得仕訳'],
+            actor: $user,
         );
 
         $entry = $asset->depreciationEntries()
@@ -165,6 +166,7 @@ class FixedAssetsIndexTest extends TestCase
                 'tax_amount' => 300_000,
             ],
             ['date' => $fiscalYear->start_date->toDateString(), 'description' => '取得仕訳'],
+            actor: $user,
         );
 
         $entry = $asset->depreciationEntries()
@@ -243,6 +245,7 @@ class FixedAssetsIndexTest extends TestCase
             ],
             ['date' => '2023-05-10', 'description' => '過年取得の軽自動車 を取得'],
             true,
+            actor: $user,
         );
 
         Livewire::actingAs($user)
@@ -271,6 +274,7 @@ class FixedAssetsIndexTest extends TestCase
                 'tax_amount' => 120_000,
             ],
             ['date' => $fiscalYear->start_date->toDateString(), 'description' => '当年取得の軽自動車 を取得'],
+            actor: $user,
         );
 
         Livewire::actingAs($user)
@@ -299,6 +303,7 @@ class FixedAssetsIndexTest extends TestCase
             ],
             ['date' => '2023-05-10', 'description' => '過年取得の軽自動車 を取得'],
             true,
+            actor: $user,
         );
 
         // 軽自動車 (48ヶ月) 2023-05 取得 → 償却率 0.250, 年額 330_000
@@ -335,6 +340,7 @@ class FixedAssetsIndexTest extends TestCase
             ],
             ['date' => '2023-05-10', 'description' => '過年取得の軽自動車 を取得'],
             true,
+            actor: $user,
         );
 
         Livewire::actingAs($user)
@@ -379,6 +385,7 @@ class FixedAssetsIndexTest extends TestCase
             ],
             ['date' => '2023-05-10', 'description' => '過年取得の軽自動車 を取得'],
             true,
+            actor: $user,
         );
 
         $service->registerInitialOpeningTransfer($pastAsset, $fiscalYear, $user);
@@ -409,6 +416,7 @@ class FixedAssetsIndexTest extends TestCase
                 'tax_amount' => 0,
             ],
             ['date' => '2025-01-01', 'description' => 'スケジュール表示テスト を取得'],
+            actor: $user,
         );
 
         $component = Livewire::actingAs($user)->test(FixedAssetsIndex::class);
@@ -444,13 +452,15 @@ class FixedAssetsIndexTest extends TestCase
             'acquisition_date' => '2025-01-01',
             'taxable_amount' => 720_000,
             'tax_amount' => 0,
-        ], ['date' => '2025-01-01', 'description' => '複数展開A を取得']);
+        ], ['date' => '2025-01-01', 'description' => '複数展開A を取得'],
+            actor: $user, );
         $assetB = $service->registerNewStandardCar($fiscalYear, $paymentSub, [
             'name' => '複数展開B',
             'acquisition_date' => '2025-02-01',
             'taxable_amount' => 480_000,
             'tax_amount' => 0,
-        ], ['date' => '2025-02-01', 'description' => '複数展開B を取得']);
+        ], ['date' => '2025-02-01', 'description' => '複数展開B を取得'],
+            actor: $user, );
 
         Livewire::actingAs($user)
             ->test(FixedAssetsIndex::class)
@@ -481,6 +491,7 @@ class FixedAssetsIndexTest extends TestCase
                 'tax_amount' => 0,
             ],
             ['date' => '2025-01-01', 'description' => '手動調整表示テスト を取得'],
+            actor: $user,
         );
 
         $entry = DepreciationEntry::query()
@@ -523,6 +534,7 @@ class FixedAssetsIndexTest extends TestCase
                 'tax_amount' => 0,
             ],
             ['date' => '2025-01-01', 'description' => 'inline編集テスト を取得'],
+            actor: $user,
         );
 
         $entry = DepreciationEntry::query()
@@ -575,6 +587,7 @@ class FixedAssetsIndexTest extends TestCase
             ],
             ['date' => '2024-01-01', 'description' => '期首上書き編集テスト を取得'],
             true,
+            actor: $user,
         );
 
         $entry = DepreciationEntry::query()
@@ -617,6 +630,7 @@ class FixedAssetsIndexTest extends TestCase
                 'tax_amount' => 0,
             ],
             ['date' => '2025-01-01', 'description' => '決算済み編集不可テスト を取得'],
+            actor: $user,
         );
 
         $entry = DepreciationEntry::query()

@@ -52,6 +52,7 @@ class DepreciationEntryPropertyMapTest extends TestCase
                 'date' => '2025-10-01',
                 'description' => 'ラベル対応テスト資産を購入',
             ],
+            actor: $user,
         );
 
         $entry = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->firstOrFail();

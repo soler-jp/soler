@@ -193,6 +193,7 @@ class BusinessFlowScenarioTest extends TestCase
                 'date' => '2025-05-01',
                 'description' => '車両購入',
             ],
+            actor: $user,
         );
 
         $this->assertDatabaseHas('fixed_assets', [

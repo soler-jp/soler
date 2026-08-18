@@ -57,13 +57,14 @@ class DepreciationService
 
     private const MINIMUM_USED_ASSET_USEFUL_LIFE_MONTHS = 24;
 
-    #[SkipActorGuard('TODO: 固定資産登録エントリは actor を受け取っていない。登録系エントリに actor を追加する対応が別途必要。')]
+    #[SkipActorGuard('registerFixedAsset へ委譲するラッパー。actor 認可はそちらで行う。')]
     public function registerNewStandardCar(
         FiscalYear $fiscalYear,
         SubAccount $paymentSubAccount,
         array $fixedAssetData,
         array $transactionData,
-        bool $allowRegistration = false
+        bool $allowRegistration = false,
+        ?User $actor = null,
     ): FixedAsset {
         $assetSubAccount = $this->resolveVehicleAssetSubAccount($fiscalYear);
 
@@ -74,16 +75,18 @@ class DepreciationService
             array_merge($fixedAssetData, self::NEW_STANDARD_CAR_PRESET),
             $transactionData,
             $allowRegistration,
+            $actor,
         );
     }
 
-    #[SkipActorGuard('TODO: 固定資産登録エントリは actor を受け取っていない。登録系エントリに actor を追加する対応が別途必要。')]
+    #[SkipActorGuard('registerFixedAsset へ委譲するラッパー。actor 認可はそちらで行う。')]
     public function registerNewLightCar(
         FiscalYear $fiscalYear,
         SubAccount $paymentSubAccount,
         array $fixedAssetData,
         array $transactionData,
-        bool $allowRegistration = false
+        bool $allowRegistration = false,
+        ?User $actor = null,
     ): FixedAsset {
         $assetSubAccount = $this->resolveVehicleAssetSubAccount($fiscalYear);
 
@@ -94,16 +97,18 @@ class DepreciationService
             array_merge($fixedAssetData, self::NEW_LIGHT_CAR_PRESET),
             $transactionData,
             $allowRegistration,
+            $actor,
         );
     }
 
-    #[SkipActorGuard('TODO: 固定資産登録エントリは actor を受け取っていない。登録系エントリに actor を追加する対応が別途必要。')]
+    #[SkipActorGuard('registerFixedAsset へ委譲するラッパー。actor 認可はそちらで行う。')]
     public function registerUsedStandardCar(
         FiscalYear $fiscalYear,
         SubAccount $paymentSubAccount,
         array $fixedAssetData,
         array $transactionData,
-        bool $allowRegistration = false
+        bool $allowRegistration = false,
+        ?User $actor = null,
     ): FixedAsset {
         $assetSubAccount = $this->resolveVehicleAssetSubAccount($fiscalYear);
 
@@ -123,16 +128,18 @@ class DepreciationService
             ),
             $transactionData,
             $allowRegistration,
+            $actor,
         );
     }
 
-    #[SkipActorGuard('TODO: 固定資産登録エントリは actor を受け取っていない。登録系エントリに actor を追加する対応が別途必要。')]
+    #[SkipActorGuard('registerFixedAsset へ委譲するラッパー。actor 認可はそちらで行う。')]
     public function registerUsedLightCar(
         FiscalYear $fiscalYear,
         SubAccount $paymentSubAccount,
         array $fixedAssetData,
         array $transactionData,
-        bool $allowRegistration = false
+        bool $allowRegistration = false,
+        ?User $actor = null,
     ): FixedAsset {
         $assetSubAccount = $this->resolveVehicleAssetSubAccount($fiscalYear);
 
@@ -152,6 +159,7 @@ class DepreciationService
             ),
             $transactionData,
             $allowRegistration,
+            $actor,
         );
     }
 
@@ -345,15 +353,17 @@ class DepreciationService
         );
     }
 
-    #[SkipActorGuard('TODO: 固定資産登録エントリは actor を受け取っていない。登録系エントリに actor を追加する対応が別途必要。')]
     public function registerFixedAsset(
         FiscalYear $fiscalYear,
         SubAccount $assetSubAccount,
         SubAccount $paymentSubAccount,
         array $fixedAssetData,
         array $transactionData,
-        bool $allowRegistration = false
+        bool $allowRegistration = false,
+        ?User $actor = null,
     ): FixedAsset {
+        $this->authorizeBusinessUnitAccess($fiscalYear, $actor, 'この会計年度に固定資産を登録する権限がありません。');
+
         $acquisitionDate = $fixedAssetData['acquisition_date'];
 
         if (
@@ -368,14 +378,16 @@ class DepreciationService
             $assetSubAccount,
             $paymentSubAccount,
             $fixedAssetData,
-            $transactionData
+            $transactionData,
+            $actor,
         ) {
             return AuditContext::within(AuditEvent::FixedAssetCreated, function () use (
                 $fiscalYear,
                 $assetSubAccount,
                 $paymentSubAccount,
                 $fixedAssetData,
-                $transactionData
+                $transactionData,
+                $actor,
             ) {
                 $acquisitionDate = $fixedAssetData['acquisition_date'];
                 $businessUnit = $fiscalYear->businessUnit;
@@ -436,12 +448,10 @@ class DepreciationService
                     $targets[] = new AuditTarget(AuditTargetRole::Affected, $acquisitionTransaction);
                 }
 
-                // 現状 register 系は actor を受け取らない (#[SkipActorGuard] 参照)。
-                // actor 受け渡し対応は別作業で入れる。
                 app(AuditLogger::class)->record(
                     event: AuditEvent::FixedAssetCreated,
                     targets: $targets,
-                    actor: null,
+                    actor: $actor,
                     changes: AuditChanges::forFixedAssetCreated($asset),
                 );
 

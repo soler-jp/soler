@@ -53,6 +53,7 @@ class StandardCarScenarioTest extends TestCase
                 'date' => '2025-10-03',
                 'description' => 'PRIUSを購入',
             ],
+            actor: $user,
         );
 
         $this->assertModelExists($fixedAsset);

@@ -742,6 +742,7 @@ class TransactionRevisorTest extends TestCase
                 'useful_life' => 60,
             ],
             ['date' => '2025-01-01', 'description' => 'ロックテスト資産の取得'],
+            actor: $user,
         );
 
         $acquisitionTx = $asset->fresh()->acquisitionTransaction;
@@ -782,6 +783,7 @@ class TransactionRevisorTest extends TestCase
             ],
             ['date' => '2024-01-01', 'description' => 'ロックテスト取得'],
             true,
+            actor: $user,
         );
 
         $openingTx = $service->registerInitialOpeningTransfer($asset, $fiscalYear2025, $user);
@@ -827,6 +829,7 @@ class TransactionRevisorTest extends TestCase
                 'useful_life' => 60,
             ],
             ['date' => '2025-01-01', 'description' => '期末仕訳ロックテストの取得'],
+            actor: $user,
         );
 
         $entry = $asset->depreciationEntries()->firstOrFail();
@@ -871,6 +874,7 @@ class TransactionRevisorTest extends TestCase
             ],
             ['date' => '2024-01-01', 'description' => 'bypass テスト'],
             true,
+            actor: $user,
         );
 
         $openingTx = $service->registerInitialOpeningTransfer($asset, $fiscalYear2025, $user);

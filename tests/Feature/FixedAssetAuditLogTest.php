@@ -40,6 +40,7 @@ class FixedAssetAuditLogTest extends TestCase
                 'date' => '2025-04-01',
                 'description' => '監査ログ検証用PRIUSを購入',
             ],
+            actor: $user,
         );
 
         $this->assertSame(
@@ -53,7 +54,7 @@ class FixedAssetAuditLogTest extends TestCase
             ->latest('id')
             ->firstOrFail();
 
-        $this->assertNull($auditLog->actor_id);
+        $this->assertSame($user->id, $auditLog->actor_id);
         $this->assertSame($unit->id, $auditLog->business_unit_id);
         $this->assertSame([null, '監査ログ検証用PRIUS'], $auditLog->changes['subject']['name'] ?? null);
         $this->assertSame([null, FixedAsset::ASSET_CATEGORY_NEW_STANDARD_CAR], $auditLog->changes['subject']['asset_category'] ?? null);
@@ -102,6 +103,7 @@ class FixedAssetAuditLogTest extends TestCase
                 'description' => '過年度取得のN-BOXを登録',
             ],
             true,
+            $user,
         );
 
         $this->assertNull($asset->activeAcquisitionTransaction());

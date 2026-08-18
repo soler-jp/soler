@@ -381,10 +381,10 @@ class RegistrationForm extends Component
 
         try {
             match ($this->selected_category) {
-                FixedAsset::ASSET_CATEGORY_NEW_STANDARD_CAR => $service->registerNewStandardCar($fiscalYear, $paymentSubAccount, $fixedAssetData, $transactionData, $allowPast),
-                FixedAsset::ASSET_CATEGORY_NEW_LIGHT_CAR => $service->registerNewLightCar($fiscalYear, $paymentSubAccount, $fixedAssetData, $transactionData, $allowPast),
-                FixedAsset::ASSET_CATEGORY_USED_STANDARD_CAR => $service->registerUsedStandardCar($fiscalYear, $paymentSubAccount, $fixedAssetData, $transactionData, $allowPast),
-                FixedAsset::ASSET_CATEGORY_USED_LIGHT_CAR => $service->registerUsedLightCar($fiscalYear, $paymentSubAccount, $fixedAssetData, $transactionData, $allowPast),
+                FixedAsset::ASSET_CATEGORY_NEW_STANDARD_CAR => $service->registerNewStandardCar($fiscalYear, $paymentSubAccount, $fixedAssetData, $transactionData, $allowPast, $user),
+                FixedAsset::ASSET_CATEGORY_NEW_LIGHT_CAR => $service->registerNewLightCar($fiscalYear, $paymentSubAccount, $fixedAssetData, $transactionData, $allowPast, $user),
+                FixedAsset::ASSET_CATEGORY_USED_STANDARD_CAR => $service->registerUsedStandardCar($fiscalYear, $paymentSubAccount, $fixedAssetData, $transactionData, $allowPast, $user),
+                FixedAsset::ASSET_CATEGORY_USED_LIGHT_CAR => $service->registerUsedLightCar($fiscalYear, $paymentSubAccount, $fixedAssetData, $transactionData, $allowPast, $user),
             };
         } catch (\Throwable $e) {
             session()->flash('fixed_asset_registration_error', __('fixed_assets.messages.registration_failed').': '.$e->getMessage());
@@ -482,6 +482,7 @@ class RegistrationForm extends Component
                 $fixedAssetData,
                 $transactionData,
                 $allowPast,
+                $user,
             );
         } catch (\Throwable $e) {
             session()->flash('fixed_asset_registration_error', __('fixed_assets.messages.registration_failed').': '.$e->getMessage());

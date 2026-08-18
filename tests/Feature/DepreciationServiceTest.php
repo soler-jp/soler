@@ -52,6 +52,7 @@ class DepreciationServiceTest extends TestCase
                     'date' => '2024-10-03',
                     'description' => '去年取得のPRIUSを購入',
                 ],
+                actor: $user,
             );
 
             $this->fail('Expected InvalidArgumentException was not thrown.');
@@ -108,6 +109,7 @@ class DepreciationServiceTest extends TestCase
                 'description' => '去年取得のN-BOXを購入',
             ],
             true,
+            actor: $user,
         );
 
         $this->assertModelExists($fixedAsset);
@@ -147,6 +149,7 @@ class DepreciationServiceTest extends TestCase
                 'description' => '過年度取得の軽自動車を登録',
             ],
             true,
+            actor: $user,
         );
 
         $entry = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->firstOrFail();
@@ -189,6 +192,7 @@ class DepreciationServiceTest extends TestCase
                 'description' => '過年度取得の軽自動車を登録',
             ],
             true,
+            actor: $user,
         );
 
         $entries = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)
@@ -239,6 +243,7 @@ class DepreciationServiceTest extends TestCase
                 'date' => '2025-10-01',
                 'description' => '後から年度が増える軽自動車を登録',
             ],
+            actor: $user,
         );
 
         $this->assertSame(1, DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->count());
@@ -298,6 +303,7 @@ class DepreciationServiceTest extends TestCase
                 'description' => '年の途中取得の軽自動車を登録',
             ],
             true,
+            actor: $user,
         );
 
         $entries = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)
@@ -369,6 +375,7 @@ class DepreciationServiceTest extends TestCase
             $paymentSubAccount,
             $fixedAssetData,
             $transactionData,
+            actor: $user,
         );
 
         $this->assertDatabaseHas('fixed_assets', [
@@ -446,6 +453,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2024-01-01', 'description' => '過年度取得の軽自動車 (取得仕訳は作成しない)'],
             true,
+            actor: $user,
         );
 
         $this->assertNull($asset->fresh()->acquisition_transaction_id);
@@ -475,6 +483,7 @@ class DepreciationServiceTest extends TestCase
                 'useful_life' => 60,
             ],
             ['date' => '2025-01-01', 'description' => 'active取得仕訳テスト資産の取得'],
+            actor: $user,
         );
 
         $originalTransaction = $asset->fresh()->acquisitionTransaction;
@@ -540,6 +549,7 @@ class DepreciationServiceTest extends TestCase
                 'date' => '2025-10-03',
                 'description' => 'PRIUSを購入',
             ],
+            actor: $user,
         );
 
         $this->assertDatabaseHas('fixed_assets', [
@@ -720,6 +730,7 @@ class DepreciationServiceTest extends TestCase
                 'date' => '2025-10-03',
                 'description' => 'N-BOXを購入',
             ],
+            actor: $user,
         );
 
         $this->assertDatabaseHas('fixed_assets', [
@@ -764,6 +775,7 @@ class DepreciationServiceTest extends TestCase
                 'date' => '2025-10-03',
                 'description' => '中古車を購入',
             ],
+            actor: $user,
         );
 
         $this->assertDatabaseHas('fixed_assets', [
@@ -807,6 +819,7 @@ class DepreciationServiceTest extends TestCase
                 'date' => '2025-10-03',
                 'description' => '未来登録の中古車を購入',
             ],
+            actor: $user,
         );
     }
 
@@ -841,6 +854,7 @@ class DepreciationServiceTest extends TestCase
                 'date' => '2025-10-03',
                 'description' => '初度登録日なしの中古車を購入',
             ],
+            actor: $user,
         );
     }
 
@@ -873,6 +887,7 @@ class DepreciationServiceTest extends TestCase
                 'date' => '2025-10-03',
                 'description' => '10年落ちの軽自動車を購入',
             ],
+            actor: $user,
         );
 
         $entry = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->firstOrFail();
@@ -972,6 +987,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2025-06-15', 'description' => '中古の営業車を購入（過去年度）'],
             true,
+            actor: $user,
         );
 
         // 簡便法: 経過36ヶ月 → (72 - 36 + 36 * 0.2) / 12 = 3.6 → 3年 = 36ヶ月
@@ -1027,6 +1043,7 @@ class DepreciationServiceTest extends TestCase
                 'useful_life' => 36,
             ],
             ['date' => '2023-04-01', 'description' => 'ノートPC購入'],
+            actor: $user,
         );
 
         $this->assertSame(1, DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->count());
@@ -1072,6 +1089,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2025-01-01', 'description' => 'サーバー機器購入（過去年度）'],
             true,
+            actor: $user,
         );
 
         $this->assertSame(3, DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->count());
@@ -1139,6 +1157,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2025-01-01', 'description' => 'コピー機購入（過去年度）'],
             true,
+            actor: $user,
         );
 
         // 2024年度が存在しないので2件だけ
@@ -1187,6 +1206,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2025-01-01', 'description' => '自家用兼事業用PC購入'],
             true,
+            actor: $user,
         );
 
         // 2024年: 12ヶ月 × 25_000 = 300_000 → 80% = 240_000
@@ -1239,6 +1259,7 @@ class DepreciationServiceTest extends TestCase
                 'useful_life' => 60,
             ],
             ['date' => '2025-12-15', 'description' => '年末購入機器'],
+            actor: $user,
         );
 
         $this->assertDatabaseHas('depreciation_entries', [
@@ -1276,6 +1297,7 @@ class DepreciationServiceTest extends TestCase
                 'useful_life' => 60,
             ],
             ['date' => '2025-01-01', 'description' => '年初購入機器'],
+            actor: $user,
         );
 
         $this->assertDatabaseHas('depreciation_entries', [
@@ -1340,6 +1362,7 @@ class DepreciationServiceTest extends TestCase
                 'useful_life' => 48,
             ],
             ['date' => '2025-01-01', 'description' => 'ignore_factualテスト資産の取得'],
+            actor: $user,
         );
 
         $service = app(DepreciationService::class);
@@ -1394,6 +1417,7 @@ class DepreciationServiceTest extends TestCase
                 'useful_life' => 48,
             ],
             ['date' => '2025-01-01', 'description' => '手動調整テスト資産の取得'],
+            actor: $user,
         );
 
         $service = app(DepreciationService::class);
@@ -1443,6 +1467,7 @@ class DepreciationServiceTest extends TestCase
                 'useful_life' => 48,
             ],
             ['date' => '2025-01-01', 'description' => '上書き防止テスト資産の取得'],
+            actor: $user,
         );
 
         $service = app(DepreciationService::class);
@@ -1490,6 +1515,7 @@ class DepreciationServiceTest extends TestCase
                 'useful_life' => 60,
             ],
             ['date' => '2025-01-01', 'description' => '記帳済み再記帳テスト資産の取得'],
+            actor: $user,
         );
 
         $entry = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->firstOrFail();
@@ -1561,6 +1587,7 @@ class DepreciationServiceTest extends TestCase
                 'useful_life' => 60,
             ],
             ['date' => '2025-01-01', 'description' => 'ratio0再記帳テスト資産の取得'],
+            actor: $user,
         );
 
         $entry = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->firstOrFail();
@@ -1627,6 +1654,7 @@ class DepreciationServiceTest extends TestCase
                 'useful_life' => 60,
             ],
             ['date' => '2025-01-01', 'description' => '決算済み調整拒否テスト資産の取得'],
+            actor: $user,
         );
 
         $entry = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->firstOrFail();
@@ -1666,6 +1694,7 @@ class DepreciationServiceTest extends TestCase
                 'useful_life' => 60,
             ],
             ['date' => '2025-01-01', 'description' => 'モデルAPIテスト資産の取得'],
+            actor: $user,
         );
 
         $entry = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->firstOrFail();
@@ -1706,6 +1735,7 @@ class DepreciationServiceTest extends TestCase
                 'useful_life' => 60,
             ],
             ['date' => '2025-01-01', 'description' => '認可テスト資産の取得'],
+            actor: $owner,
         );
 
         $attacker = User::factory()->create();
@@ -1749,6 +1779,7 @@ class DepreciationServiceTest extends TestCase
                 'useful_life' => 48,
             ],
             ['date' => '2025-10-01', 'description' => '月数保護テスト資産の取得'],
+            actor: $user,
         );
 
         $entry2025 = DepreciationEntry::query()
@@ -1800,6 +1831,7 @@ class DepreciationServiceTest extends TestCase
                 'useful_life' => 60,
             ],
             ['date' => '2025-01-01', 'description' => '割増償却テスト資産の取得'],
+            actor: $user,
         );
 
         $entry = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->firstOrFail();
@@ -1847,6 +1879,7 @@ class DepreciationServiceTest extends TestCase
                 'useful_life' => 48,
             ],
             ['date' => '2025-01-01', 'description' => '割増償却の連鎖テスト資産の取得'],
+            actor: $user,
         );
 
         $service = app(DepreciationService::class);
@@ -1909,6 +1942,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2024-01-01', 'description' => '期首上書きテスト資産の取得'],
             true,
+            actor: $user,
         );
 
         $service = app(DepreciationService::class);
@@ -1967,6 +2001,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2024-01-01', 'description' => 'override クリアテスト資産の取得'],
             true,
+            actor: $user,
         );
 
         $service = app(DepreciationService::class);
@@ -2018,6 +2053,7 @@ class DepreciationServiceTest extends TestCase
                 'useful_life' => 48,
             ],
             ['date' => '2025-01-01', 'description' => '当年度取得資産'],
+            actor: $user,
         );
 
         $entry = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->firstOrFail();
@@ -2054,6 +2090,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2024-01-01', 'description' => 'S1テスト軽自動車'],
             true,
+            actor: $user,
         );
 
         $entry2025 = DepreciationEntry::query()
@@ -2102,6 +2139,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2024-01-01', 'description' => 'S2テスト軽自動車'],
             true,
+            actor: $user,
         );
 
         // 期首振替を登録 → opening tx がアクティブに存在
@@ -2169,6 +2207,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2024-01-01', 'description' => 'S3-A取得'],
             true,
+            actor: $user,
         );
         $t1 = $service->registerInitialOpeningTransfer($assetA, $fiscalYear2025, $user);
 
@@ -2185,6 +2224,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2024-01-01', 'description' => 'S3-B取得'],
             true,
+            actor: $user,
         );
         $t2 = $service->registerInitialOpeningTransfer($assetB, $fiscalYear2025, $user);
 
@@ -2249,6 +2289,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2024-01-01', 'description' => 'S4テスト取得'],
             true,
+            actor: $user,
         );
 
         $t1 = $service->registerInitialOpeningTransfer($asset, $fiscalYear2025, $user);
@@ -2309,6 +2350,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2024-01-01', 'description' => 'A1テスト取得'],
             true,
+            actor: $user,
         );
 
         $initialTx = $service->registerInitialOpeningTransfer($asset, $fiscalYear2025, $user);
@@ -2372,6 +2414,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2024-01-01', 'description' => 'X 取得'],
             true,
+            actor: $user,
         );
 
         // 一般 opening を作成 (現金 500_000 / 元入金 500_000)
@@ -2403,6 +2446,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2024-01-01', 'description' => 'Y 取得'],
             true,
+            actor: $user,
         );
         $fixedAssetOpening = $service->registerInitialOpeningTransfer($assetY, $fiscalYear2025, $user);
 
@@ -2463,6 +2507,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2024-01-01', 'description' => '全額償却テスト取得'],
             true,
+            actor: $user,
         );
 
         $initialTx = $service->registerInitialOpeningTransfer($asset, $fiscalYear2025, $user);
@@ -2528,6 +2573,7 @@ class DepreciationServiceTest extends TestCase
                 'useful_life' => 60,
             ],
             ['date' => '2025-01-01', 'description' => '決算済み年度テスト資産の取得'],
+            actor: $user,
         );
 
         $entry = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->firstOrFail();
@@ -2569,6 +2615,7 @@ class DepreciationServiceTest extends TestCase
                 'useful_life' => 48,
             ],
             ['date' => '2025-01-01', 'description' => '再生成保護テスト資産の取得'],
+            actor: $user,
         );
 
         app(DepreciationService::class)->prepareEntriesFor($fiscalYear2026, $user);
@@ -2662,6 +2709,7 @@ class DepreciationServiceTest extends TestCase
                 'useful_life' => 60,
             ],
             ['date' => '2025-01-01', 'description' => '工作機械購入'],
+            actor: $user,
         );
 
         $entry = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->firstOrFail();
@@ -2736,6 +2784,7 @@ class DepreciationServiceTest extends TestCase
                 'useful_life' => 48,
             ],
             ['date' => '2025-01-01', 'description' => '家事按分対象機購入'],
+            actor: $user,
         );
 
         $entry = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->firstOrFail();
@@ -2803,6 +2852,7 @@ class DepreciationServiceTest extends TestCase
                 'useful_life' => 60,
             ],
             ['date' => '2025-01-01', 'description' => '認可テスト資産購入'],
+            actor: $user,
         );
 
         $entry = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->firstOrFail();
@@ -2842,6 +2892,7 @@ class DepreciationServiceTest extends TestCase
                 'useful_life' => 60,
             ],
             ['date' => '2025-01-01', 'description' => '検査装置購入'],
+            actor: $user,
         );
 
         $entry = DepreciationEntry::where('fixed_asset_id', $fixedAsset->id)->firstOrFail();
@@ -2876,6 +2927,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2022-11-20', 'description' => 'Tesla取得'],
             true,
+            actor: $user,
         );
 
         // schedule: 2022 は 2ヶ月, ordinary = 6313499 * 0.167 * 2/12 = 175726 (round half up)
@@ -2935,6 +2987,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2024-01-01', 'description' => 'override反映テスト軽自動車の取得'],
             true,
+            actor: $user,
         );
 
         $service = app(DepreciationService::class);
@@ -2988,6 +3041,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2020-04-15', 'description' => '2020取得N-BOX取得'],
             true,
+            actor: $user,
         );
 
         // 軽自動車: 耐用年数 48ヶ月, 償却率 = ceil(12/48*1000)/1000 = 0.250
@@ -3037,6 +3091,7 @@ class DepreciationServiceTest extends TestCase
                 'tax_amount' => 300_000,
             ],
             ['date' => '2023-05-01', 'description' => '当年取得車購入'],
+            actor: $user,
         );
 
         $this->expectException(\InvalidArgumentException::class);
@@ -3071,6 +3126,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2022-11-20', 'description' => 'Tesla取得'],
             true,
+            actor: $user,
         );
 
         $service = app(DepreciationService::class);
@@ -3104,6 +3160,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2022-11-20', 'description' => 'Tesla取得'],
             true,
+            actor: $user,
         );
 
         $otherUser = User::factory()->create();
@@ -3139,6 +3196,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2022-11-20', 'description' => 'Tesla取得'],
             true,
+            actor: $user,
         );
 
         $this->expectException(AuthorizationException::class);
@@ -3174,6 +3232,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2018-01-01', 'description' => '古い軽取得'],
             true,
+            actor: $user,
         );
 
         $this->assertSame(
@@ -3216,6 +3275,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2022-11-20', 'description' => 'Tesla取得'],
             true,
+            actor: $user,
         );
 
         $t1 = $service->registerInitialOpeningTransfer($assetA, $fiscalYear2023, $user);
@@ -3232,6 +3292,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2022-01-01', 'description' => 'N-BOX取得'],
             true,
+            actor: $user,
         );
 
         $t2 = $service->registerInitialOpeningTransfer($assetB, $fiscalYear2023, $user);
@@ -3285,6 +3346,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2022-11-20', 'description' => 'Tesla取得'],
             true,
+            actor: $user,
         );
 
         $transaction = app(DepreciationService::class)->registerInitialOpeningTransfer(
@@ -3340,6 +3402,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2022-11-20', 'description' => 'Tesla取得'],
             true,
+            actor: $user,
         );
 
         $transaction = app(DepreciationService::class)->registerInitialOpeningTransfer(
@@ -3397,6 +3460,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2022-11-20', 'description' => 'Tesla取得'],
             true,
+            actor: $user,
         );
 
         $expectedOpeningBalance = 6_137_773;
@@ -3465,6 +3529,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2022-11-20', 'description' => 'Tesla取得'],
             true,
+            actor: $user,
         );
         $service->registerInitialOpeningTransfer($assetA, $fiscalYear2023, $user);
 
@@ -3479,6 +3544,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2022-01-01', 'description' => 'N-BOX取得'],
             true,
+            actor: $user,
         );
         $service->registerInitialOpeningTransfer($assetB, $fiscalYear2023, $user);
 
@@ -3538,6 +3604,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2022-11-20', 'description' => 'Tesla取得'],
             true,
+            actor: $user,
         );
         $service->registerInitialOpeningTransfer($car, $fiscalYear2023, $user);
 
@@ -3556,6 +3623,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2022-01-01', 'description' => '旋盤取得'],
             true,
+            actor: $user,
         );
         $service->registerInitialOpeningTransfer($machine, $fiscalYear2023, $user);
 
@@ -3593,6 +3661,7 @@ class DepreciationServiceTest extends TestCase
                 'tax_amount' => 300_000,
             ],
             ['date' => '2023-05-01', 'description' => '当年取得車購入'],
+            actor: $user,
         );
 
         $pastAsset = app(DepreciationService::class)->registerNewStandardCar(
@@ -3606,6 +3675,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2022-05-01', 'description' => '過年取得車取得'],
             true,
+            actor: $user,
         );
 
         $this->assertFalse($currentYearAsset->needsInitialOpeningTransfer($fiscalYear2023));
@@ -3646,6 +3716,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2025-06-01', 'description' => '来年納車軽自動車'],
             true,
+            actor: $user,
         );
 
         // 2024 の帳簿は空 (取得仕訳は取得年度でないと入らないため)。close して rollover。
@@ -3698,6 +3769,7 @@ class DepreciationServiceTest extends TestCase
             ],
             ['date' => '2024-01-10', 'description' => '軽自動車取得'],
             true,
+            actor: $user,
         );
 
         // 2024 年の減価償却を確定させて close する。

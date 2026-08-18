@@ -55,6 +55,7 @@ class TransactionJournalIndexTest extends TestCase
                 'useful_life' => 60,
             ],
             ['date' => '2025-01-01', 'description' => '一覧表示ロックテスト資産の取得'],
+            actor: $user,
         );
 
         Livewire::actingAs($user)
