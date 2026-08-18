@@ -155,6 +155,16 @@ class FixedAsset extends Model implements ResolvesBusinessUnit
             return false;
         }
 
+        return $this->hasNoActiveDepreciationTransactions();
+    }
+
+    /**
+     * 取得仕訳を除外して、active な期首振替・記帳済み減価償却仕訳のいずれも
+     * 紐付いていないか判定する。取得仕訳は FixedAsset の更新経由で revise 可能な
+     * ため、編集可否の判定では取得仕訳の有無を問わず、下流の仕訳だけを見る。
+     */
+    public function hasNoActiveDepreciationTransactions(): bool
+    {
         $entries = $this->depreciationEntries()->with(['transaction', 'openingTransaction'])->get();
 
         foreach ($entries as $entry) {
