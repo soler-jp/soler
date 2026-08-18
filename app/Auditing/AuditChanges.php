@@ -2,6 +2,7 @@
 
 namespace App\Auditing;
 
+use App\Models\FixedAsset;
 use App\Models\JournalEntry;
 use App\Models\Transaction;
 
@@ -82,6 +83,40 @@ final class AuditChanges
                 ],
             ],
         );
+    }
+
+    /**
+     * fixed_asset.created 用の shape を構築する。
+     *
+     * 作成イベントなので、subject の各フィールドは [null, 新値] のペアで表す。
+     */
+    public static function forFixedAssetCreated(FixedAsset $asset): self
+    {
+        return new self(
+            subject: [
+                'name' => [null, $asset->name],
+                'asset_category' => [null, $asset->asset_category],
+                'acquisition_date' => [null, self::formatDate($asset->acquisition_date)],
+                'first_registration_date' => [null, self::formatDate($asset->first_registration_date)],
+                'taxable_amount' => [null, $asset->taxable_amount],
+                'tax_amount' => [null, $asset->tax_amount],
+                'useful_life' => [null, $asset->useful_life],
+                'depreciation_method' => [null, $asset->depreciation_method],
+            ],
+        );
+    }
+
+    private static function formatDate(mixed $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        if ($value instanceof \DateTimeInterface) {
+            return $value->format('Y-m-d');
+        }
+
+        return (string) $value;
     }
 
     private static function formatTimestamp(mixed $value): ?string

@@ -2,6 +2,11 @@
 
 namespace App\Services;
 
+use App\Auditing\AuditChanges;
+use App\Auditing\AuditContext;
+use App\Auditing\AuditEvent;
+use App\Auditing\AuditTarget;
+use App\Auditing\AuditTargetRole;
 use App\Concerns\AuthorizesBusinessUnitAccess;
 use App\Concerns\SkipActorGuard;
 use App\Models\DepreciationEntry;
@@ -365,59 +370,83 @@ class DepreciationService
             $fixedAssetData,
             $transactionData
         ) {
-            $acquisitionDate = $fixedAssetData['acquisition_date'];
-            $businessUnit = $fiscalYear->businessUnit;
-
-            // 2. 金額計算
-            $taxableAmount = $fixedAssetData['taxable_amount'];
-            $taxAmount = $fixedAssetData['tax_amount'] ?? 0;
-
-            // 3. 固定資産登録
-            $asset = FixedAsset::create([
-                'business_unit_id' => $businessUnit->id,
-                'account_id' => $assetSubAccount->account_id,
-                'name' => $fixedAssetData['name'],
-                'asset_category' => $fixedAssetData['asset_category'],
-                'acquisition_date' => $acquisitionDate,
-                'first_registration_date' => $fixedAssetData['first_registration_date'] ?? null,
-                'taxable_amount' => $taxableAmount,
-                'tax_amount' => $taxAmount,
-                'useful_life' => $fixedAssetData['useful_life'],
-                'depreciation_method' => $fixedAssetData['depreciation_method'],
-            ]);
-
-            // 4. 取得仕訳の登録（取得日が今年度内の場合のみ）
-            if (
-                Carbon::parse($acquisitionDate)->betweenIncluded(
-                    $fiscalYear->start_date,
-                    $fiscalYear->end_date
-                )
+            return AuditContext::within(AuditEvent::FixedAssetCreated, function () use (
+                $fiscalYear,
+                $assetSubAccount,
+                $paymentSubAccount,
+                $fixedAssetData,
+                $transactionData
             ) {
-                $transaction = Transaction::create([
-                    'fiscal_year_id' => $fiscalYear->id,
-                    'date' => $transactionData['date'],
-                    'description' => $transactionData['description'],
+                $acquisitionDate = $fixedAssetData['acquisition_date'];
+                $businessUnit = $fiscalYear->businessUnit;
+
+                // 2. 金額計算
+                $taxableAmount = $fixedAssetData['taxable_amount'];
+                $taxAmount = $fixedAssetData['tax_amount'] ?? 0;
+
+                // 3. 固定資産登録
+                $asset = FixedAsset::create([
+                    'business_unit_id' => $businessUnit->id,
+                    'account_id' => $assetSubAccount->account_id,
+                    'name' => $fixedAssetData['name'],
+                    'asset_category' => $fixedAssetData['asset_category'],
+                    'acquisition_date' => $acquisitionDate,
+                    'first_registration_date' => $fixedAssetData['first_registration_date'] ?? null,
+                    'taxable_amount' => $taxableAmount,
+                    'tax_amount' => $taxAmount,
+                    'useful_life' => $fixedAssetData['useful_life'],
+                    'depreciation_method' => $fixedAssetData['depreciation_method'],
                 ]);
 
-                $transaction->journalEntries()->createMany([
-                    [
-                        'sub_account_id' => $assetSubAccount->id,
-                        'type' => 'debit',
-                        'net_amount' => $asset->acquisition_cost,
-                    ],
-                    [
-                        'sub_account_id' => $paymentSubAccount->id,
-                        'type' => 'credit',
-                        'net_amount' => $asset->acquisition_cost,
-                    ],
-                ]);
+                $acquisitionTransaction = null;
 
-                $asset->forceFill(['acquisition_transaction_id' => $transaction->id])->save();
-            }
+                // 4. 取得仕訳の登録（取得日が今年度内の場合のみ）
+                if (
+                    Carbon::parse($acquisitionDate)->betweenIncluded(
+                        $fiscalYear->start_date,
+                        $fiscalYear->end_date
+                    )
+                ) {
+                    $acquisitionTransaction = Transaction::create([
+                        'fiscal_year_id' => $fiscalYear->id,
+                        'date' => $transactionData['date'],
+                        'description' => $transactionData['description'],
+                    ]);
 
-            $this->createDepreciationEntriesUpTo($fiscalYear, $asset, $acquisitionDate, $fixedAssetData);
+                    $acquisitionTransaction->journalEntries()->createMany([
+                        [
+                            'sub_account_id' => $assetSubAccount->id,
+                            'type' => 'debit',
+                            'net_amount' => $asset->acquisition_cost,
+                        ],
+                        [
+                            'sub_account_id' => $paymentSubAccount->id,
+                            'type' => 'credit',
+                            'net_amount' => $asset->acquisition_cost,
+                        ],
+                    ]);
 
-            return $asset;
+                    $asset->forceFill(['acquisition_transaction_id' => $acquisitionTransaction->id])->save();
+                }
+
+                $this->createDepreciationEntriesUpTo($fiscalYear, $asset, $acquisitionDate, $fixedAssetData);
+
+                $targets = [new AuditTarget(AuditTargetRole::Subject, $asset)];
+                if ($acquisitionTransaction !== null) {
+                    $targets[] = new AuditTarget(AuditTargetRole::Affected, $acquisitionTransaction);
+                }
+
+                // 現状 register 系は actor を受け取らない (#[SkipActorGuard] 参照)。
+                // actor 受け渡し対応は別作業で入れる。
+                app(AuditLogger::class)->record(
+                    event: AuditEvent::FixedAssetCreated,
+                    targets: $targets,
+                    actor: null,
+                    changes: AuditChanges::forFixedAssetCreated($asset),
+                );
+
+                return $asset;
+            });
         });
     }
 
