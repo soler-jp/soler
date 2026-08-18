@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Livewire\FiscalYearClosing\InventoryClosingSection;
-use App\Livewire\Pages\FiscalYearClosing;
+use App\Livewire\Pages\FiscalYearIndex;
 use App\Models\BusinessUnit;
 use App\Models\FiscalYear;
 use App\Models\JournalEntry;
@@ -50,15 +50,13 @@ class FiscalYearClosingPageTest extends TestCase
     #[Test]
     public function 期末処理ページに棚卸セクションが埋め込まれる(): void
     {
-        [$user] = $this->createUserWithFiscalYear();
+        [$user, , $fiscalYear] = $this->createUserWithFiscalYear();
 
-        $this->actingAs($user)
-            ->get(route('fiscal-year-closing'))
-            ->assertOk()
-            ->assertSeeLivewire(FiscalYearClosing::class)
-            ->assertSeeLivewire(InventoryClosingSection::class)
-            ->assertSee('2025年度 期末処理')
-            ->assertSee('棚卸');
+        Livewire::actingAs($user)
+            ->test(FiscalYearIndex::class)
+            ->call('openClosingWorkspace', $fiscalYear->id)
+            ->assertSee(__('fiscal_years.summary.heading', ['year' => $fiscalYear->year]))
+            ->assertSee(__('fiscal_year_closing.inventory.section_title'));
     }
 
     #[Test]

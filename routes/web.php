@@ -73,8 +73,6 @@ Route::middleware(['auth', 'sandbox.active'])->group(function () {
     Route::get('/audit-logs', [PortalController::class, 'auditLogs'])
         ->name('audit-logs.index');
 
-    Route::get('/fiscal-year-closing', [PortalController::class, 'fiscalYearClosing'])
-        ->name('fiscal-year-closing');
 });
 
 Route::middleware(['auth', 'admin'])

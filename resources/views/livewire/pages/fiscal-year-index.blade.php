@@ -1,338 +1,281 @@
 <x-ui.page>
-    <section class="overflow-hidden border border-slate-200 bg-white shadow-sm">
-            <div class="flex flex-col gap-3 border-b border-slate-200 bg-slate-50 px-6 py-5 sm:flex-row sm:items-end sm:justify-between">
-                <div></div>
-                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div class="border border-slate-200 bg-white px-4 py-3">
-                        <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">表示中</p>
-                        <p class="mt-1 text-lg font-semibold text-slate-900">{{ $currentFiscalYearLabel }}</p>
+    <div class="space-y-6">
+        @if ($closingWorkspaceFiscalYear)
+            <x-ui.card>
+                <x-ui.card-header>
+                    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div class="space-y-1">
+                            <p class="text-base font-bold text-content">
+                                {{ __('fiscal_years.summary.heading', ['year' => $closingWorkspaceFiscalYear->year]) }}
+                            </p>
+                            <p class="text-sm font-normal text-content-muted">
+                                {{ __('fiscal_years.summary.description') }}
+                            </p>
+                        </div>
+                        <x-ui.button type="button" variant="secondary" wire:click="closeClosingWorkspace">
+                            {{ __('fiscal_years.summary.hide_button') }}
+                        </x-ui.button>
                     </div>
-                    <div class="border border-slate-200 bg-white px-4 py-3">
-                        <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">繰越作成</p>
-                        <p class="mt-1 text-sm leading-6 text-slate-700">
-                            繰越仕訳を確認し、翌年度の税設定を決めてから作成します。
-                        </p>
-                    </div>
-                </div>
-            </div>
+                </x-ui.card-header>
 
-            @if ($noticeMessage)
-                <div class="border-b border-emerald-200 bg-emerald-50 px-6 py-4 text-sm text-emerald-800">
-                    {{ $noticeMessage }}
-                </div>
-            @endif
+                <x-ui.card-body class="space-y-4">
+                    <livewire:fiscal-year-closing.planned-transactions-section :fiscal-year-id="$closingWorkspaceFiscalYear->id" />
+                    <livewire:fiscal-year-closing.inventory-closing-section :fiscal-year-id="$closingWorkspaceFiscalYear->id" />
+                    <livewire:fiscal-year-closing.depreciation-section :fiscal-year-id="$closingWorkspaceFiscalYear->id" />
+                </x-ui.card-body>
+            </x-ui.card>
+        @endif
 
-            @if ($errorMessage)
-                <div class="border-b border-rose-200 bg-rose-50 px-6 py-4 text-sm text-rose-800">
-                    {{ $errorMessage }}
-                </div>
-            @endif
+        <x-ui.card>
+            <x-ui.card-body class="space-y-4">
+                @if ($noticeMessage)
+                    <x-ui.alert variant="success">{{ $noticeMessage }}</x-ui.alert>
+                @endif
 
-            <div class="overflow-x-auto">
-                <table class="min-w-full table-fixed">
-                    <thead class="border-b border-slate-200 bg-white text-left">
-                        <tr class="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
-                            <th class="px-6 py-4">年度</th>
-                            <th class="px-4 py-4">状態</th>
-                            <th class="px-4 py-4">税設定</th>
-                            <th class="px-6 py-4 text-right">操作</th>
+                @if ($errorMessage)
+                    <x-ui.alert variant="danger">{{ $errorMessage }}</x-ui.alert>
+                @endif
+
+                <x-ui.table>
+                    <thead class="bg-surface-muted">
+                        <tr>
+                            <x-ui.table.th class="w-14"></x-ui.table.th>
+                            <x-ui.table.th>{{ __('fiscal_years.table.year') }}</x-ui.table.th>
+                            <x-ui.table.th>{{ __('fiscal_years.table.tax_setting') }}</x-ui.table.th>
+                            <x-ui.table.th class="w-[24rem]"></x-ui.table.th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-slate-200 bg-white">
+                    <tbody>
                         @forelse ($fiscalYears as $fiscalYear)
-                            <tr wire:key="fiscal-year-{{ $fiscalYear['id'] }}" class="align-middle">
-                                <td class="px-6 py-4">
-                                    <div class="flex flex-wrap items-center gap-2">
-                                        <span class="text-lg font-semibold text-slate-900">{{ $fiscalYear['year'] }}年度</span>
-
-                                        @if ($currentFiscalYearId === $fiscalYear['id'])
-                                            <span class="inline-flex items-center border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
-                                                表示中
-                                            </span>
-                                        @endif
-                                    </div>
-                                </td>
-                                <td class="px-4 py-4">
-                                    <span @class([
-                                        'inline-flex items-center border px-2.5 py-1 text-xs font-semibold',
-                                        'border-slate-300 bg-slate-100 text-slate-700' => $fiscalYear['is_closed'],
-                                        'border-sky-200 bg-sky-50 text-sky-700' => ! $fiscalYear['is_closed'],
-                                    ])>
-                                        {{ $fiscalYear['is_closed'] ? '締め済み' : '進行中' }}
-                                    </span>
-                                </td>
-                                <td class="px-4 py-4">
-                                    <div class="flex flex-wrap gap-2">
-                                        <span @class([
-                                            'inline-flex items-center border px-2.5 py-1 text-xs font-semibold',
-                                            'border-amber-200 bg-amber-50 text-amber-700' => $fiscalYear['is_taxable'],
-                                            'border-slate-200 bg-white text-slate-600' => ! $fiscalYear['is_taxable'],
-                                        ])>
-                                            {{ $fiscalYear['is_taxable'] ? '課税' : '免税' }}
-                                        </span>
-
-                                        <span class="inline-flex items-center border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600">
-                                            {{ $fiscalYear['is_tax_exclusive'] ? '税抜経理' : '税込経理' }}
-                                        </span>
-                                    </div>
-                                </td>
-                                <td class="px-6 py-4">
-                                    @php
-                                        $isCurrent = $currentFiscalYearId === $fiscalYear['id'];
-                                    @endphp
+                            @php
+                                $isCurrent = $currentFiscalYearId === $fiscalYear['id'];
+                            @endphp
+                            <tr
+                                wire:key="fiscal-year-{{ $fiscalYear['id'] }}"
+                                @class([
+                                    'bg-surface' => ! $isCurrent,
+                                    'bg-surface-selected' => $isCurrent,
+                                ])
+                            >
+                                <x-ui.table.td align="center" class="w-14">
+                                    @if ($fiscalYear['is_closed'])
+                                        <x-ui.icon name="lock-closed" class="mx-auto h-4 w-4 text-content-muted" />
+                                    @endif
+                                </x-ui.table.td>
+                                <x-ui.table.td>
+                                    <span class="text-base font-semibold">{{ $fiscalYear['year'] }}年度</span>
+                                </x-ui.table.td>
+                                <x-ui.table.td>
+                                    {{ $fiscalYear['is_taxable'] ? __('fiscal_years.table.taxable') : __('fiscal_years.table.tax_exempt') }}
+                                </x-ui.table.td>
+                                <x-ui.table.td align="right">
                                     <div class="flex flex-wrap justify-end gap-2">
-                                        <button
-                                            type="button"
-                                            wire:click="switchFiscalYear({{ $fiscalYear['id'] }})"
-                                            @disabled($isCurrent)
-                                            class="inline-flex items-center justify-center border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400"
-                                        >
-                                            {{ $isCurrent ? '表示中です' : 'この年度を見る' }}
-                                        </button>
+                                        @if (! $isCurrent)
+                                            <x-ui.button type="button" wire:click="switchFiscalYear({{ $fiscalYear['id'] }})">
+                                                {{ __('fiscal_years.actions.view') }}
+                                            </x-ui.button>
+                                        @endif
 
                                         @if ($isCurrent && $fiscalYear['can_close'])
-                                            <a
-                                                href="{{ route('fiscal-year-closing') }}"
-                                                wire:navigate
-                                                class="inline-flex items-center justify-center border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-800 transition hover:bg-amber-100"
-                                            >
-                                                1年のまとめをする
-                                            </a>
-                                            <button
-                                                type="button"
-                                                wire:click="openCloseConfirm({{ $fiscalYear['id'] }})"
-                                                class="inline-flex items-center justify-center border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-800 transition hover:bg-amber-100"
-                                            >
-                                                この年度を締める
-                                            </button>
+                                            <x-ui.button type="button" wire:click="openClosingWorkspace({{ $fiscalYear['id'] }})">
+                                                {{ __('fiscal_years.actions.open_closing') }}
+                                            </x-ui.button>
+                                            <x-ui.button type="button" wire:click="openCloseConfirm({{ $fiscalYear['id'] }})">
+                                                {{ __('fiscal_years.actions.close_year', ['year' => $fiscalYear['year']]) }}
+                                            </x-ui.button>
                                         @elseif ($fiscalYear['can_create_rollover'])
-                                            <button
-                                                type="button"
-                                                wire:click="openRolloverConfirm({{ $fiscalYear['id'] }})"
-                                                class="inline-flex items-center justify-center border border-emerald-300 bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700"
-                                            >
-                                                {{ $fiscalYear['next_year'] }}年度の繰越内容を確認
-                                            </button>
-                                        @elseif ($fiscalYear['is_closed'])
-                                            <span class="inline-flex items-center border border-slate-200 bg-slate-50 px-4 py-2 text-sm text-slate-500">
-                                                翌年度は作成済み
-                                            </span>
+                                            <x-ui.button type="button" wire:click="openRolloverConfirm({{ $fiscalYear['id'] }})">
+                                                {{ __('fiscal_years.actions.preview_rollover', ['year' => $fiscalYear['next_year']]) }}
+                                            </x-ui.button>
                                         @endif
                                     </div>
-                                </td>
+                                </x-ui.table.td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="4" class="px-6 py-12 text-center text-sm text-slate-500">
-                                    会計年度がまだありません。初期設定から年度を作成してください。
-                                </td>
+                                <x-ui.table.td colspan="4" class="py-12 text-center text-content-muted">
+                                    {{ __('fiscal_years.table.empty') }}
+                                </x-ui.table.td>
                             </tr>
                         @endforelse
                     </tbody>
-                </table>
-            </div>
-    </section>
+                </x-ui.table>
+            </x-ui.card-body>
+        </x-ui.card>
+    </div>
 
-    <div wire:show="showCloseConfirmModal" x-transition.duration.200ms class="fixed inset-0 z-50 overflow-y-auto px-4 py-6 sm:px-0">
-        <div class="fixed inset-0 bg-slate-900/50" wire:click="closeConfirmModal"></div>
+    <x-ui.dialog :show="$showCloseConfirmModal" close-action="closeConfirmModal">
+        <x-ui.dialog.header>
+            <h2 class="text-lg font-semibold text-content">{{ __('fiscal_years.close_dialog.title') }}</h2>
+            <p class="mt-1 text-sm text-content-muted">{{ __('fiscal_years.close_dialog.description') }}</p>
+        </x-ui.dialog.header>
 
-        <div class="relative mx-auto mb-6 w-full max-w-2xl overflow-hidden border border-slate-200 bg-white shadow-xl">
-            <div class="border-b border-slate-200 px-6 py-4">
-                <h2 class="text-lg font-semibold text-slate-900">年度を締める前の確認</h2>
-                <p class="mt-1 text-sm text-slate-600">締め前チェックの結果を確認してから実行します。</p>
-            </div>
-
-            <div class="space-y-5 px-6 py-5">
-                <div>
-                    <p class="text-sm font-semibold text-slate-900">チェック結果</p>
-                    @if ($closeValidation['closable'])
-                        <p class="mt-2 border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-                            この年度は締められます。
-                        </p>
-                    @else
-                        <div class="mt-2 space-y-2">
-                            @foreach ($closeErrorMessages as $message)
-                                <p class="border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{{ $message }}</p>
-                            @endforeach
-                        </div>
-                    @endif
-                </div>
-
-                @if ($closeWarningMessages !== [])
-                    <div>
-                        <p class="text-sm font-semibold text-slate-900">注意</p>
-                        <div class="mt-2 space-y-2">
-                            @foreach ($closeWarningMessages as $message)
-                                <p class="border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">{{ $message }}</p>
-                            @endforeach
-                        </div>
+        <x-ui.dialog.body class="space-y-5">
+            <div>
+                <p class="text-sm font-semibold text-content">{{ __('fiscal_years.close_dialog.result_heading') }}</p>
+                @if ($closeValidation['closable'])
+                    <x-ui.alert variant="success" class="mt-2">
+                        {{ __('fiscal_years.close_dialog.success') }}
+                    </x-ui.alert>
+                @else
+                    <div class="mt-2 space-y-2">
+                        @foreach ($closeErrorMessages as $message)
+                            <x-ui.alert variant="danger">{{ $message }}</x-ui.alert>
+                        @endforeach
                     </div>
                 @endif
             </div>
 
-            <div class="flex flex-col-reverse gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4 sm:flex-row sm:justify-end">
-                <button type="button" wire:click="closeConfirmModal" class="inline-flex items-center justify-center border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
-                    キャンセル
-                </button>
-                <button
-                    type="button"
-                    wire:click="confirmCloseFiscalYear"
-                    @disabled(! $closeValidation['closable'])
-                    class="inline-flex items-center justify-center border border-amber-300 bg-amber-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-300"
-                >
-                    <span wire:loading.remove wire:target="confirmCloseFiscalYear">この内容で締める</span>
-                    <span wire:loading wire:target="confirmCloseFiscalYear">締めています...</span>
-                </button>
-            </div>
-        </div>
-    </div>
+            @if ($closeWarningMessages !== [])
+                <div>
+                    <p class="text-sm font-semibold text-content">{{ __('fiscal_years.close_dialog.warning_heading') }}</p>
+                    <div class="mt-2 space-y-2">
+                        @foreach ($closeWarningMessages as $message)
+                            <x-ui.alert variant="warning">{{ $message }}</x-ui.alert>
+                        @endforeach
+                    </div>
+                </div>
+            @endif
+        </x-ui.dialog.body>
 
-    <div wire:show="showRolloverConfirmModal" x-transition.duration.200ms class="fixed inset-0 z-50 overflow-y-auto px-4 py-6 sm:px-0">
-        <div class="fixed inset-0 bg-slate-900/50" wire:click="closeRolloverConfirmModal"></div>
+        <x-ui.dialog.footer>
+            <x-ui.button type="button" variant="secondary" wire:click="closeConfirmModal">
+                {{ __('fiscal_years.actions.cancel') }}
+            </x-ui.button>
+            <x-ui.button type="button" wire:click="confirmCloseFiscalYear" :disabled="! $closeValidation['closable']">
+                <span wire:loading.remove wire:target="confirmCloseFiscalYear">
+                    {{ __('fiscal_years.actions.confirm_close') }}
+                </span>
+                <span wire:loading wire:target="confirmCloseFiscalYear">
+                    {{ __('fiscal_years.actions.closing') }}
+                </span>
+            </x-ui.button>
+        </x-ui.dialog.footer>
+    </x-ui.dialog>
 
-        <div class="relative mx-auto mb-6 w-full max-w-4xl overflow-hidden border border-slate-200 bg-white shadow-xl">
-            <div class="border-b border-slate-200 px-6 py-4">
-                <h2 class="text-lg font-semibold text-slate-900">繰越データの確認</h2>
-                <p class="mt-1 text-sm text-slate-600">翌年度へ作る期首仕訳と、翌年度の税設定を確認してから実行します。</p>
-            </div>
+    <x-ui.dialog :show="$showRolloverConfirmModal" close-action="closeRolloverConfirmModal" max-width="4xl">
+        <x-ui.dialog.header>
+            <h2 class="text-lg font-semibold text-content">{{ __('fiscal_years.rollover_dialog.title') }}</h2>
+            <p class="mt-1 text-sm text-content-muted">{{ __('fiscal_years.rollover_dialog.description') }}</p>
+        </x-ui.dialog.header>
 
-            <div class="grid gap-6 px-6 py-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(20rem,0.8fr)]">
+        <x-ui.dialog.body class="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(20rem,0.8fr)]">
                 <div class="space-y-5">
                     <div class="grid gap-3 sm:grid-cols-3">
-                        <div class="border border-slate-200 bg-slate-50 px-4 py-3">
-                            <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">作成年度</p>
-                            <p class="mt-1 text-lg font-semibold text-slate-900">{{ $rolloverPreview['next_year'] ? $rolloverPreview['next_year'].'年度' : '-' }}</p>
+                        <div class="rounded-card border border-line bg-surface-muted px-4 py-3">
+                            <p class="text-xs font-semibold tracking-[0.14em] text-content-muted">{{ __('fiscal_years.rollover_dialog.next_year') }}</p>
+                            <p class="mt-1 text-lg font-semibold text-content">{{ $rolloverPreview['next_year'] ? $rolloverPreview['next_year'].'年度' : '-' }}</p>
                         </div>
-                        <div class="border border-slate-200 bg-slate-50 px-4 py-3">
-                            <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">当期利益</p>
-                            <p class="mt-1 text-lg font-semibold text-slate-900">{{ number_format($rolloverPreview['current_profit']) }}円</p>
+                        <div class="rounded-card border border-line bg-surface-muted px-4 py-3">
+                            <p class="text-xs font-semibold tracking-[0.14em] text-content-muted">{{ __('fiscal_years.rollover_dialog.profit') }}</p>
+                            <p class="mt-1 text-lg font-semibold text-content">{{ number_format($rolloverPreview['current_profit']) }}円</p>
                         </div>
-                        <div class="border border-slate-200 bg-slate-50 px-4 py-3">
-                            <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">期首仕訳件数</p>
-                            <p class="mt-1 text-lg font-semibold text-slate-900">{{ count($rolloverPreview['general_opening_entries']) + count($rolloverPreview['fixed_asset_opening_entries']) + ($rolloverPreview['capital_entry'] ? 1 : 0) }}件</p>
+                        <div class="rounded-card border border-line bg-surface-muted px-4 py-3">
+                            <p class="text-xs font-semibold tracking-[0.14em] text-content-muted">{{ __('fiscal_years.rollover_dialog.entry_count') }}</p>
+                            <p class="mt-1 text-lg font-semibold text-content">{{ count($rolloverPreview['general_opening_entries']) + count($rolloverPreview['fixed_asset_opening_entries']) + ($rolloverPreview['capital_entry'] ? 1 : 0) }}件</p>
                         </div>
                     </div>
 
-                    <div class="overflow-hidden border border-slate-200">
-                        <div class="border-b border-slate-200 bg-slate-50 px-4 py-3">
-                            <h3 class="text-sm font-semibold text-slate-900">翌年度の期首仕訳プレビュー</h3>
+                    <div class="overflow-hidden rounded-card border border-line">
+                        <div class="border-b border-line bg-surface-muted px-4 py-3">
+                            <h3 class="text-sm font-semibold text-content">{{ __('fiscal_years.rollover_dialog.preview_heading') }}</h3>
                         </div>
 
-                        <div class="overflow-x-auto">
-                            <table class="min-w-full table-auto text-sm">
-                                <thead class="bg-white text-slate-500">
+                        <x-ui.table>
+                            <thead>
                                     <tr>
-                                        <th class="px-4 py-3 text-left font-semibold">区分</th>
-                                        <th class="px-4 py-3 text-left font-semibold">勘定科目</th>
-                                        <th class="px-4 py-3 text-left font-semibold">補助科目</th>
-                                        <th class="px-4 py-3 text-right font-semibold">金額</th>
+                                        <x-ui.table.th>{{ __('fiscal_years.rollover_dialog.type') }}</x-ui.table.th>
+                                        <x-ui.table.th>{{ __('fiscal_years.rollover_dialog.account') }}</x-ui.table.th>
+                                        <x-ui.table.th>{{ __('fiscal_years.rollover_dialog.sub_account') }}</x-ui.table.th>
+                                        <x-ui.table.th align="right">{{ __('fiscal_years.rollover_dialog.amount') }}</x-ui.table.th>
                                     </tr>
-                                </thead>
-                                <tbody class="divide-y divide-slate-200">
+                            </thead>
+                            <tbody>
                                     @foreach ($rolloverPreview['general_opening_entries'] as $entry)
                                         <tr>
-                                            <td class="px-4 py-3">
-                                                <span @class([
-                                                    'inline-flex items-center border px-2 py-1 text-xs font-semibold',
-                                                    'border-sky-200 bg-sky-50 text-sky-700' => $entry['type'] === 'debit',
-                                                    'border-amber-200 bg-amber-50 text-amber-700' => $entry['type'] === 'credit',
-                                                ])>
-                                                    {{ $entry['type'] === 'debit' ? '借方' : '貸方' }}
-                                                </span>
-                                            </td>
-                                            <td class="px-4 py-3 text-slate-900">{{ $entry['account_name'] }}</td>
-                                            <td class="px-4 py-3 text-slate-600">{{ $entry['sub_account_name'] }}</td>
-                                            <td class="px-4 py-3 text-right font-semibold text-slate-900">{{ number_format($entry['amount']) }}円</td>
+                                            <x-ui.table.td>{{ $entry['type'] === 'debit' ? __('fiscal_years.rollover_dialog.debit') : __('fiscal_years.rollover_dialog.credit') }}</x-ui.table.td>
+                                            <x-ui.table.td>{{ $entry['account_name'] }}</x-ui.table.td>
+                                            <x-ui.table.td class="text-content-muted">{{ $entry['sub_account_name'] }}</x-ui.table.td>
+                                            <x-ui.table.td align="right" class="font-semibold">{{ number_format($entry['amount']) }}円</x-ui.table.td>
                                         </tr>
                                     @endforeach
 
                                     @foreach ($rolloverPreview['fixed_asset_opening_entries'] as $entry)
                                         <tr>
-                                            <td class="px-4 py-3">
-                                                <span class="inline-flex items-center border border-sky-200 bg-sky-50 px-2 py-1 text-xs font-semibold text-sky-700">借方</span>
-                                            </td>
-                                            <td class="px-4 py-3 text-slate-900">{{ $entry['account_name'] }}</td>
-                                            <td class="px-4 py-3 text-slate-600">{{ $entry['sub_account_name'] }}</td>
-                                            <td class="px-4 py-3 text-right font-semibold text-slate-900">{{ number_format($entry['amount']) }}円</td>
+                                            <x-ui.table.td>{{ __('fiscal_years.rollover_dialog.debit') }}</x-ui.table.td>
+                                            <x-ui.table.td>{{ $entry['account_name'] }}</x-ui.table.td>
+                                            <x-ui.table.td class="text-content-muted">{{ $entry['sub_account_name'] }}</x-ui.table.td>
+                                            <x-ui.table.td align="right" class="font-semibold">{{ number_format($entry['amount']) }}円</x-ui.table.td>
                                         </tr>
                                     @endforeach
 
                                     @if ($rolloverPreview['capital_entry'])
-                                        <tr class="bg-slate-50/70">
-                                            <td class="px-4 py-3">
-                                                <span @class([
-                                                    'inline-flex items-center border px-2 py-1 text-xs font-semibold',
-                                                    'border-sky-200 bg-sky-50 text-sky-700' => $rolloverPreview['capital_entry']['type'] === 'debit',
-                                                    'border-amber-200 bg-amber-50 text-amber-700' => $rolloverPreview['capital_entry']['type'] === 'credit',
-                                                ])>
-                                                    {{ $rolloverPreview['capital_entry']['type'] === 'debit' ? '借方' : '貸方' }}
-                                                </span>
-                                            </td>
-                                            <td class="px-4 py-3 font-semibold text-slate-900">{{ $rolloverPreview['capital_entry']['account_name'] }}</td>
-                                            <td class="px-4 py-3 text-slate-600">{{ $rolloverPreview['capital_entry']['sub_account_name'] }}</td>
-                                            <td class="px-4 py-3 text-right font-semibold text-slate-900">{{ number_format($rolloverPreview['capital_entry']['amount']) }}円</td>
+                                        <tr class="bg-surface-muted">
+                                            <x-ui.table.td>{{ $rolloverPreview['capital_entry']['type'] === 'debit' ? __('fiscal_years.rollover_dialog.debit') : __('fiscal_years.rollover_dialog.credit') }}</x-ui.table.td>
+                                            <x-ui.table.td class="font-semibold">{{ $rolloverPreview['capital_entry']['account_name'] }}</x-ui.table.td>
+                                            <x-ui.table.td class="text-content-muted">{{ $rolloverPreview['capital_entry']['sub_account_name'] }}</x-ui.table.td>
+                                            <x-ui.table.td align="right" class="font-semibold">{{ number_format($rolloverPreview['capital_entry']['amount']) }}円</x-ui.table.td>
                                         </tr>
                                     @endif
-                                </tbody>
-                                <tfoot class="border-t border-slate-200 bg-slate-50 text-sm">
+                            </tbody>
+                            <tfoot class="bg-surface-muted text-sm">
                                     <tr>
-                                        <td colspan="3" class="px-4 py-3 text-right font-semibold text-slate-600">借方合計</td>
-                                        <td class="px-4 py-3 text-right font-semibold text-slate-900">{{ number_format($rolloverDebitTotal) }}円</td>
+                                        <td colspan="3" class="border-b border-line px-4 py-3 text-right font-semibold text-content-muted">{{ __('fiscal_years.rollover_dialog.debit_total') }}</td>
+                                        <td class="border-b border-line px-4 py-3 text-right font-semibold text-content">{{ number_format($rolloverDebitTotal) }}円</td>
                                     </tr>
                                     <tr>
-                                        <td colspan="3" class="px-4 py-3 text-right font-semibold text-slate-600">貸方合計</td>
-                                        <td class="px-4 py-3 text-right font-semibold text-slate-900">{{ number_format($rolloverCreditTotal) }}円</td>
+                                        <td colspan="3" class="px-4 py-3 text-right font-semibold text-content-muted">{{ __('fiscal_years.rollover_dialog.credit_total') }}</td>
+                                        <td class="px-4 py-3 text-right font-semibold text-content">{{ number_format($rolloverCreditTotal) }}円</td>
                                     </tr>
-                                </tfoot>
-                            </table>
-                        </div>
+                            </tfoot>
+                        </x-ui.table>
                     </div>
                 </div>
 
                 <div class="space-y-5">
-                    <section class="border border-slate-200 bg-slate-50 px-5 py-4">
-                        <h3 class="text-sm font-semibold text-slate-900">翌年度の設定</h3>
+                    <section class="rounded-card border border-line bg-surface-muted px-5 py-4">
+                        <h3 class="text-sm font-semibold text-content">{{ __('fiscal_years.rollover_dialog.settings_heading') }}</h3>
 
                         <div class="mt-4">
                             <div>
-                                <p class="text-sm font-medium text-slate-700">課税区分</p>
+                                <p class="text-sm font-medium text-content">{{ __('fiscal_years.rollover_dialog.taxable_heading') }}</p>
                                 <div class="mt-2 grid gap-2">
                                     <label @class([
-                                        'flex cursor-pointer items-start gap-3 border px-3 py-3 transition',
-                                        'border-slate-200 bg-white hover:border-slate-300' => $nextYearIsTaxable !== false,
-                                        'border-blue-600 bg-blue-600 text-white' => $nextYearIsTaxable === false,
+                                        'flex cursor-pointer items-start gap-3 rounded-card border px-3 py-3 transition',
+                                        'border-line bg-surface hover:bg-surface-muted' => $nextYearIsTaxable !== false,
+                                        'border-action-primary bg-action-primary text-action-primary-fg' => $nextYearIsTaxable === false,
                                     ])>
                                         <input type="radio" wire:model.live="nextYearIsTaxable" value="0" class="sr-only">
                                         <span>
                                             <span @class([
                                                 'block text-sm font-semibold',
-                                                'text-slate-900' => $nextYearIsTaxable !== false,
-                                                'text-white' => $nextYearIsTaxable === false,
-                                            ])>免税業者</span>
+                                                'text-content' => $nextYearIsTaxable !== false,
+                                                'text-action-primary-fg' => $nextYearIsTaxable === false,
+                                            ])>{{ __('fiscal_years.rollover_dialog.tax_exempt') }}</span>
                                             <span @class([
                                                 'block text-xs',
-                                                'text-slate-500' => $nextYearIsTaxable !== false,
-                                                'text-slate-200' => $nextYearIsTaxable === false,
-                                            ])>翌年度を免税業者として作成します。</span>
+                                                'text-content-muted' => $nextYearIsTaxable !== false,
+                                                'text-action-primary-fg' => $nextYearIsTaxable === false,
+                                            ])>{{ __('fiscal_years.rollover_dialog.tax_exempt_description') }}</span>
                                         </span>
                                     </label>
                                     <label @class([
-                                        'flex cursor-pointer items-start gap-3 border px-3 py-3 transition',
-                                        'border-slate-200 bg-white hover:border-slate-300' => $nextYearIsTaxable !== true,
-                                        'border-blue-600 bg-blue-600 text-white' => $nextYearIsTaxable === true,
+                                        'flex cursor-pointer items-start gap-3 rounded-card border px-3 py-3 transition',
+                                        'border-line bg-surface hover:bg-surface-muted' => $nextYearIsTaxable !== true,
+                                        'border-action-primary bg-action-primary text-action-primary-fg' => $nextYearIsTaxable === true,
                                     ])>
                                         <input type="radio" wire:model.live="nextYearIsTaxable" value="1" class="sr-only">
                                         <span>
                                             <span @class([
                                                 'block text-sm font-semibold',
-                                                'text-slate-900' => $nextYearIsTaxable !== true,
-                                                'text-white' => $nextYearIsTaxable === true,
-                                            ])>課税業者</span>
+                                                'text-content' => $nextYearIsTaxable !== true,
+                                                'text-action-primary-fg' => $nextYearIsTaxable === true,
+                                            ])>{{ __('fiscal_years.rollover_dialog.taxable') }}</span>
                                             <span @class([
                                                 'block text-xs',
-                                                'text-slate-500' => $nextYearIsTaxable !== true,
-                                                'text-slate-200' => $nextYearIsTaxable === true,
-                                            ])>翌年度を課税業者として作成します。</span>
+                                                'text-content-muted' => $nextYearIsTaxable !== true,
+                                                'text-action-primary-fg' => $nextYearIsTaxable === true,
+                                            ])>{{ __('fiscal_years.rollover_dialog.taxable_description') }}</span>
                                         </span>
                                     </label>
                                 </div>
@@ -340,21 +283,16 @@
                         </div>
                     </section>
                 </div>
-            </div>
+        </x-ui.dialog.body>
 
-            <div class="flex flex-col-reverse gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4 sm:flex-row sm:justify-end">
-                <button type="button" wire:click="closeRolloverConfirmModal" class="inline-flex items-center justify-center border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
-                    キャンセル
-                </button>
-                <button
-                    type="button"
-                    wire:click="confirmCreateNextFiscalYearFromRollover"
-                    class="inline-flex items-center justify-center border border-emerald-300 bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700"
-                >
-                    <span wire:loading.remove wire:target="confirmCreateNextFiscalYearFromRollover">この内容で翌年度を作成</span>
-                    <span wire:loading wire:target="confirmCreateNextFiscalYearFromRollover">作成しています...</span>
-                </button>
-            </div>
-        </div>
-    </div>
+        <x-ui.dialog.footer>
+            <x-ui.button type="button" variant="secondary" wire:click="closeRolloverConfirmModal">
+                {{ __('fiscal_years.actions.cancel') }}
+            </x-ui.button>
+            <x-ui.button type="button" wire:click="confirmCreateNextFiscalYearFromRollover">
+                <span wire:loading.remove wire:target="confirmCreateNextFiscalYearFromRollover">{{ __('fiscal_years.actions.create_next_year') }}</span>
+                <span wire:loading wire:target="confirmCreateNextFiscalYearFromRollover">{{ __('fiscal_years.actions.creating_next_year') }}</span>
+            </x-ui.button>
+        </x-ui.dialog.footer>
+    </x-ui.dialog>
 </x-ui.page>

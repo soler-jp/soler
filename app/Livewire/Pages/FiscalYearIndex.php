@@ -19,6 +19,10 @@ class FiscalYearIndex extends Component
 
     public ?string $errorMessage = null;
 
+    public bool $showClosingWorkspace = false;
+
+    public ?int $closingWorkspaceFiscalYearId = null;
+
     public bool $showCloseConfirmModal = false;
 
     public ?int $closeFiscalYearId = null;
@@ -64,6 +68,7 @@ class FiscalYearIndex extends Component
     public function switchFiscalYear(int $fiscalYearId): void
     {
         $this->resetMessages();
+        $this->closeClosingWorkspace();
 
         $businessUnit = $this->selectedBusinessUnit();
 
@@ -99,6 +104,36 @@ class FiscalYearIndex extends Component
         $this->showCloseConfirmModal = true;
     }
 
+    public function openClosingWorkspace(int $fiscalYearId): void
+    {
+        $this->resetMessages();
+
+        $businessUnit = $this->selectedBusinessUnit();
+
+        if ($businessUnit === null) {
+            $this->errorMessage = '事業体が選択されていません。';
+
+            return;
+        }
+
+        $fiscalYear = $businessUnit->fiscalYears()->findOrFail($fiscalYearId);
+
+        if (! $fiscalYear->is_active || $fiscalYear->is_closed) {
+            $this->errorMessage = __('fiscal_years.errors.open_current_only');
+
+            return;
+        }
+
+        $this->closingWorkspaceFiscalYearId = $fiscalYear->id;
+        $this->showClosingWorkspace = true;
+    }
+
+    public function closeClosingWorkspace(): void
+    {
+        $this->showClosingWorkspace = false;
+        $this->closingWorkspaceFiscalYearId = null;
+    }
+
     public function closeConfirmModal(): void
     {
         $this->showCloseConfirmModal = false;
@@ -128,6 +163,7 @@ class FiscalYearIndex extends Component
             app(FiscalYearCloser::class)->close($fiscalYear, auth()->user());
 
             $this->noticeMessage = sprintf('%d年度を締めました。', $fiscalYear->year);
+            $this->closeClosingWorkspace();
             $this->closeConfirmModal();
         } catch (ValidationException $exception) {
             $this->closeValidation = app(FiscalYearCloser::class)->validate($fiscalYear->fresh());
@@ -220,6 +256,7 @@ class FiscalYearIndex extends Component
             'currentFiscalYearLabel' => $this->selectedBusinessUnit()?->currentFiscalYear?->year
                 ? $this->selectedBusinessUnit()->currentFiscalYear->year.'年度'
                 : '未選択',
+            'closingWorkspaceFiscalYear' => $this->closingWorkspaceFiscalYear(),
             'fiscalYears' => $this->fiscalYears(),
             'closeErrorMessages' => $this->closeErrorMessages(),
             'closeWarningMessages' => $this->closeWarningMessages(),
@@ -281,6 +318,15 @@ class FiscalYearIndex extends Component
     private function selectedBusinessUnit(): ?BusinessUnit
     {
         return auth()->user()?->selectedBusinessUnit;
+    }
+
+    private function closingWorkspaceFiscalYear(): ?FiscalYear
+    {
+        if (! $this->showClosingWorkspace || $this->closingWorkspaceFiscalYearId === null) {
+            return null;
+        }
+
+        return $this->selectedBusinessUnit()?->fiscalYears()->find($this->closingWorkspaceFiscalYearId);
     }
 
     private function resetMessages(): void

@@ -46,12 +46,30 @@ class FiscalYearIndexTest extends TestCase
             ->test(FiscalYearIndex::class)
             ->call('openCloseConfirm', $fiscalYear->id)
             ->assertSet('showCloseConfirmModal', true)
-            ->assertSee('この年度は締められます。')
+            ->assertSee(__('fiscal_years.close_dialog.success'))
             ->call('confirmCloseFiscalYear')
             ->assertSee('2025年度を締めました。');
 
         $this->assertTrue((bool) $fiscalYear->fresh()->is_closed);
         $this->assertFalse((bool) $fiscalYear->fresh()->is_active);
+    }
+
+    #[Test]
+    public function 決算処理ボタンで同じページ上に決算カードを表示できる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '決算カード表示テスト事業']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+
+        Livewire::actingAs($user)
+            ->test(FiscalYearIndex::class)
+            ->assertDontSee(__('fiscal_years.summary.heading', ['year' => $fiscalYear->year]))
+            ->call('openClosingWorkspace', $fiscalYear->id)
+            ->assertSet('showClosingWorkspace', true)
+            ->assertSee(__('fiscal_years.summary.heading', ['year' => $fiscalYear->year]))
+            ->assertSee(__('fiscal_year_closing.inventory.section_title'))
+            ->assertSee(__('fiscal_year_closing.planned.section_title'))
+            ->assertSee(__('fiscal_year_closing.depreciation.section_title'));
     }
 
     #[Test]
