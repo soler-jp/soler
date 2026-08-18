@@ -23,11 +23,10 @@
 
                 <div class="space-y-0">
                     <div class="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                        <x-ui.tab-list variant="connected" class="px-0 pt-0">
+                        <x-ui.tab-list class="px-0 pt-0">
                             @foreach ($statementTabs as $tab)
                                 @if ($tab['is_available'] && $tab['id'] !== null)
                                     <x-ui.tab
-                                        variant="connected"
                                         :active="$activeStatementId === $tab['id']"
                                         wire:click="selectStatement({{ $tab['id'] }})"
                                     >
@@ -35,7 +34,6 @@
                                     </x-ui.tab>
                                 @else
                                     <x-ui.tab
-                                        variant="connected"
                                         :active="$activeStatementId === $tab['id']"
                                         :disabled="! $tab['is_available']"
                                     >
@@ -46,7 +44,7 @@
                         </x-ui.tab-list>
                     </div>
 
-                    <x-ui.tab-panel variant="connected">
+                    <x-ui.tab-panel>
                         <div class="overflow-x-auto">
                             <table class="min-w-full table-auto text-sm">
                                     <thead class="border-b border-line bg-surface-muted text-content">

@@ -1,6 +1,7 @@
 @import './design-system/themes/default.css';
 @import './design-system/themes/crimson.css';
 @import './design-system/themes/stone.css';
+@import './design-system/components/tabs.css';
 
 @tailwind base;
 @tailwind components;

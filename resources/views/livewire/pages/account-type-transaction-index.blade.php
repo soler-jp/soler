@@ -81,10 +81,9 @@
             @else
                 <div class="space-y-0">
                     <div class="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                        <x-ui.tab-list variant="connected">
+                        <x-ui.tab-list>
                             @foreach ($this->monthTabs() as $month)
                                 <x-ui.tab
-                                    variant="connected"
                                     wire:click="selectPeriod('{{ $month['year_month'] }}')"
                                     :active="$selectedPeriod === $month['year_month']"
                                     :count="$month['transaction_count']"
@@ -96,7 +95,6 @@
                             @endforeach
 
                             <x-ui.tab
-                                variant="connected"
                                 wire:click="selectPeriod('{{ \App\Livewire\Pages\AccountTypeTransactionIndex::YEARLY_PERIOD }}')"
                                 :active="$selectedPeriod === \App\Livewire\Pages\AccountTypeTransactionIndex::YEARLY_PERIOD"
                                 :count="count($transactions)"
@@ -108,7 +106,7 @@
                         </x-ui.tab-list>
                     </div>
 
-                    <x-ui.tab-panel variant="connected">
+                    <x-ui.tab-panel>
                         <x-transactions.table
                             :transactions="$this->visibleTransactions()"
                             :account-type="$accountType"

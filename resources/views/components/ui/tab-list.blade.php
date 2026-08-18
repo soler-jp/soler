@@ -1,14 +1,23 @@
 @props([
-    'variant' => 'pill',
+    'variant' => 'connected-rounded',
+    'size' => 'default',
+    'shape' => 'default',
 ])
 
 @php
-    $baseClass = match ($variant) {
-        'connected' => 'inline-flex min-w-max items-end gap-0 border-b border-line px-2 pt-2',
-        default => 'inline-flex min-w-max items-stretch gap-1 rounded-card border border-line bg-surface-muted p-1',
-    };
+    $resolvedVariant = $variant === 'pill' ? 'pill' : 'connected-rounded';
+    $resolvedSize = $size === 'compact' ? 'compact' : 'default';
+    $resolvedShape = $shape === 'square' ? 'square' : 'default';
+    $variantClass = $resolvedVariant === 'pill' ? 'ui-tab-list--pill' : 'ui-tab-list--connected-rounded';
+    $sizeClass = $resolvedSize === 'compact' ? 'ui-tab-list--size-compact' : 'ui-tab-list--size-default';
+    $shapeClass = $resolvedShape === 'square' ? 'ui-tab-list--shape-square' : 'ui-tab-list--shape-default';
 @endphp
 
-<div {{ $attributes->merge(['class' => $baseClass]) }}>
+<div {{ $attributes->class([
+    'ui-tab-list',
+    $variantClass,
+    $sizeClass,
+    $shapeClass,
+]) }}>
     {{ $slot }}
 </div>

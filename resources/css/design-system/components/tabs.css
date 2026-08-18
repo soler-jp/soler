@@ -1,0 +1,137 @@
+@layer components {
+  .ui-tab-list {
+    @apply inline-flex min-w-max;
+  }
+
+  .ui-tab-list--pill {
+    @apply items-stretch gap-1 border border-line bg-surface-muted;
+  }
+
+  .ui-tab-list--connected-rounded {
+    @apply items-end gap-0 border-b border-line;
+  }
+
+  .ui-tab-list--size-default {
+    @apply p-1;
+  }
+
+  .ui-tab-list--size-default.ui-tab-list--connected-rounded {
+    @apply px-2 pt-2 pb-0;
+  }
+
+  .ui-tab-list--shape-default {
+    @apply rounded-card;
+  }
+
+  .ui-tab-list--shape-default.ui-tab-list--connected-rounded {
+    @apply rounded-none;
+  }
+
+  .ui-tab-list--shape-square {
+    @apply rounded-none;
+  }
+
+  .ui-tab {
+    @apply inline-flex items-center gap-2 border px-3 py-2 text-sm font-semibold transition;
+  }
+
+  .ui-tab--pill {
+    @apply rounded-control;
+  }
+
+  .ui-tab--size-default {
+    @apply px-3 py-2 text-sm;
+  }
+
+  .ui-tab--size-compact {
+    @apply px-2.5 py-1.5 text-xs;
+  }
+
+  .ui-tab--shape-default.ui-tab--pill {
+    @apply rounded-control;
+  }
+
+  .ui-tab--shape-default.ui-tab--connected-rounded {
+    @apply rounded-t-card;
+  }
+
+  .ui-tab--shape-square {
+    @apply rounded-none;
+  }
+
+  .ui-tab--pill.ui-tab--active {
+    @apply border-transparent bg-surface text-content shadow-card;
+  }
+
+  .ui-tab--pill.ui-tab--inactive {
+    @apply border-transparent bg-transparent text-content-muted hover:bg-surface hover:text-content;
+  }
+
+  .ui-tab--pill.ui-tab--disabled {
+    @apply cursor-not-allowed border-transparent bg-transparent text-content-muted/50 hover:bg-transparent hover:text-content-muted/50;
+  }
+
+  .ui-tab--connected-rounded.ui-tab--active {
+    @apply relative z-10 -mb-px border-line border-b-surface bg-surface text-content shadow-card;
+  }
+
+  .ui-tab--connected-rounded.ui-tab--inactive {
+    @apply border-l border-y border-r-0 border-line bg-surface-muted text-content-muted hover:bg-surface hover:text-content last:border-r last:border-line;
+  }
+
+  .ui-tab--connected-rounded.ui-tab--disabled {
+    @apply cursor-not-allowed border-l border-y border-r-0 border-line bg-surface-muted text-content-muted/50 hover:bg-surface-muted hover:text-content-muted/50 last:border-r last:border-line;
+  }
+
+  .ui-tab__count {
+    @apply rounded-badge px-2 py-0.5 text-xs font-semibold;
+  }
+
+  .ui-tab__count--pill.ui-tab__count--active {
+    @apply bg-action-primary text-action-primary-fg;
+  }
+
+  .ui-tab__count--pill.ui-tab__count--inactive {
+    @apply bg-surface text-content-muted;
+  }
+
+  .ui-tab__count--connected-rounded.ui-tab__count--active {
+    @apply bg-surface-muted text-content;
+  }
+
+  .ui-tab__count--connected-rounded.ui-tab__count--inactive {
+    @apply bg-surface text-content-muted;
+  }
+
+  .ui-tab-panel {
+    @apply bg-surface p-4;
+  }
+
+  .ui-tab-panel--pill {
+    @apply mt-2 border border-line;
+  }
+
+  .ui-tab-panel--connected-rounded {
+    @apply border-x border-b border-line;
+  }
+
+  .ui-tab-panel--size-default {
+    @apply p-4;
+  }
+
+  .ui-tab-panel--size-compact {
+    @apply p-3;
+  }
+
+  .ui-tab-panel--shape-default.ui-tab-panel--pill {
+    @apply rounded-card;
+  }
+
+  .ui-tab-panel--shape-default.ui-tab-panel--connected-rounded {
+    @apply rounded-b-card;
+  }
+
+  .ui-tab-panel--shape-square {
+    @apply rounded-none;
+  }
+}

@@ -42,10 +42,9 @@
                     {{ __('recurring_income_realizations.empty_plans') }}
                 </p>
             @else
-                <x-ui.tab-list variant="connected" class="w-full">
+                <x-ui.tab-list class="w-full">
                     @foreach ($plans as $plan)
                         <x-ui.tab
-                            variant="connected"
                             :active="$selectedPlan && $selectedPlan->id === $plan->id"
                             wire:click="selectPlan({{ $plan->id }})"
                         >
