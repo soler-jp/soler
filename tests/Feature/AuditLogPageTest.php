@@ -7,10 +7,12 @@ use App\Auditing\AuditTargetRole;
 use App\Models\AuditLog;
 use App\Models\AuditLogTarget;
 use App\Models\BusinessUnit;
+use App\Models\DepreciationEntry;
 use App\Models\FiscalYear;
 use App\Models\JournalEntry;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\DepreciationService;
 use App\Services\TransactionRegistrar;
 use App\Services\TransactionRevisor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -137,6 +139,47 @@ class AuditLogPageTest extends TestCase
         $response->assertDontSee('借方変更: 消耗品費 1,100円 -> 消耗品費 2,200円');
         $response->assertDontSee('貸方変更: 現金 1,100円 -> 現金 2,200円');
         $response->assertDontSee('取引を改訂');
+    }
+
+    #[Test]
+    public function 減価償却明細修正イベントは事業使用割合と経費算入額のdiffを表示する(): void
+    {
+        [$user, $unit, $fiscalYear] = $this->createInitializedUser();
+        $paymentSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($q) => $q->where('name', 'その他の預金'))
+            ->firstOrFail();
+
+        $service = app(DepreciationService::class);
+        $asset = $service->registerNewStandardCar(
+            $fiscalYear,
+            $paymentSubAccount,
+            [
+                'name' => '監査ログ割合表示テスト',
+                'acquisition_date' => '2025-01-01',
+                'taxable_amount' => 720_000,
+                'tax_amount' => 0,
+            ],
+            [
+                'date' => '2025-01-01',
+                'description' => '監査ログ割合表示テストを取得',
+            ],
+            actor: $user,
+        );
+
+        $entry = DepreciationEntry::query()
+            ->where('fixed_asset_id', $asset->id)
+            ->where('fiscal_year_id', $fiscalYear->id)
+            ->firstOrFail();
+
+        $service->postWithRatio($entry, 1.0, $user);
+        $service->updateBusinessUsageRatio($entry->fresh(), 0.8, $user);
+
+        $response = $this->actingAs($user)->get(route('audit-logs.index'));
+
+        $response->assertOk();
+        $response->assertSee('事業使用割合: 100% -> 80%');
+        $response->assertSee('経費算入額: 120,240円 -> 96,192円');
+        $response->assertDontSee('減価償却明細を修正');
     }
 
     /**

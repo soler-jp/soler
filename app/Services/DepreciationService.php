@@ -1339,6 +1339,63 @@ class DepreciationService
         });
     }
 
+    public function updateBusinessUsageRatio(
+        DepreciationEntry $entry,
+        float $businessUsageRatio,
+        ?User $actor,
+    ): DepreciationEntry {
+        $this->authorizeBusinessUnitAccess($entry, $actor, 'この減価償却明細の事業使用割合を修正する権限がありません。');
+        assert($actor instanceof User);
+
+        return DB::transaction(function () use ($entry, $businessUsageRatio, $actor): DepreciationEntry {
+            return AuditContext::within(AuditEvent::DepreciationEntryUpdated, function () use ($entry, $businessUsageRatio, $actor): DepreciationEntry {
+                $lockedEntry = DepreciationEntry::query()
+                    ->with(['fiscalYear', 'fixedAsset', 'transaction'])
+                    ->lockForUpdate()
+                    ->findOrFail($entry->getKey());
+
+                if ($lockedEntry->fiscalYear !== null && $lockedEntry->fiscalYear->is_closed) {
+                    throw new InvalidArgumentException('決算済みの年度の減価償却明細は調整できません。');
+                }
+
+                $normalizedRatio = $this->normalizeBusinessUsageRatio($businessUsageRatio);
+                $deductibleAmount = (int) floor((int) $lockedEntry->total_amount * $normalizedRatio);
+
+                $before = clone $lockedEntry;
+
+                $lockedEntry->forceFill([
+                    'business_usage_ratio' => $normalizedRatio,
+                    'deductible_amount' => $deductibleAmount,
+                    'is_manually_adjusted' => true,
+                ])->save();
+
+                if ($lockedEntry->transaction_id !== null) {
+                    $this->syncPostedDepreciationTransactionFor($lockedEntry->refresh(), $actor);
+                }
+
+                $updatedEntry = $lockedEntry->refresh();
+                $updatedEntry->loadMissing('transaction');
+
+                $targets = [
+                    new AuditTarget(AuditTargetRole::Subject, $updatedEntry),
+                ];
+
+                if ($updatedEntry->transaction !== null) {
+                    $targets[] = new AuditTarget(AuditTargetRole::Affected, $updatedEntry->transaction);
+                }
+
+                app(AuditLogger::class)->record(
+                    event: AuditEvent::DepreciationEntryUpdated,
+                    targets: $targets,
+                    actor: $actor,
+                    changes: AuditChanges::forDepreciationEntryUpdated($before, $updatedEntry),
+                );
+
+                return $updatedEntry;
+            });
+        });
+    }
+
     /**
      * 固定資産専用の期首仕訳を、その年度の全参加固定資産の期首金額に基づき再構築する。
      *

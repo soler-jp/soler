@@ -98,6 +98,12 @@ class AuditLogIndex extends Component
      */
     public function detailLines(AuditLog $log): array
     {
+        if ($log->event_type === AuditEvent::DepreciationEntryUpdated) {
+            $lines = $this->depreciationEntryUpdatedLines($log);
+
+            return $lines !== [] ? $lines : [$this->eventLabel($log)];
+        }
+
         if ($log->event_type !== AuditEvent::TransactionRevised) {
             return [$this->eventLabel($log)];
         }
@@ -137,5 +143,53 @@ class AuditLogIndex extends Component
         return $subjectTarget?->auditable instanceof Transaction
             ? $subjectTarget->auditable
             : null;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function depreciationEntryUpdatedLines(AuditLog $log): array
+    {
+        $subjectChanges = $log->changes['subject'] ?? null;
+
+        if (! is_array($subjectChanges)) {
+            return [];
+        }
+
+        $lines = [];
+
+        if (isset($subjectChanges['business_usage_ratio']) && is_array($subjectChanges['business_usage_ratio'])) {
+            $lines[] = __('audit_logs.diff.depreciation_entry.business_usage_ratio', [
+                'old' => $this->formatPercent($subjectChanges['business_usage_ratio'][0] ?? null),
+                'new' => $this->formatPercent($subjectChanges['business_usage_ratio'][1] ?? null),
+            ]);
+        }
+
+        if (isset($subjectChanges['deductible_amount']) && is_array($subjectChanges['deductible_amount'])) {
+            $lines[] = __('audit_logs.diff.depreciation_entry.deductible_amount', [
+                'old' => $this->formatAmount($subjectChanges['deductible_amount'][0] ?? null),
+                'new' => $this->formatAmount($subjectChanges['deductible_amount'][1] ?? null),
+            ]);
+        }
+
+        return $lines;
+    }
+
+    private function formatPercent(mixed $value): string
+    {
+        if (! is_numeric($value)) {
+            return '-';
+        }
+
+        return number_format((float) $value * 100, 0).'%';
+    }
+
+    private function formatAmount(mixed $value): string
+    {
+        if (! is_numeric($value)) {
+            return '-';
+        }
+
+        return number_format((int) $value).'円';
     }
 }

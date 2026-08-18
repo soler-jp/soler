@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Auditing\AuditEvent;
 use App\Auditing\AuditTargetRole;
 use App\Models\AuditLog;
+use App\Models\DepreciationEntry;
 use App\Models\FixedAsset;
 use App\Models\User;
 use App\Services\DepreciationService;
@@ -273,5 +274,70 @@ class FixedAssetAuditLogTest extends TestCase
         $subjectTarget = $auditLog->targets->firstWhere('role', AuditTargetRole::Subject);
         $this->assertNotNull($subjectTarget);
         $this->assertSame($asset->getMorphClass(), $subjectTarget?->auditable_type);
+    }
+
+    #[Test]
+    public function update_business_usage_ratioはdepreciation_entry_updated監査ログを保存する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '減価償却監査テスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+
+        $paymentSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($q) => $q->where('name', 'その他の預金'))
+            ->firstOrFail();
+
+        $service = app(DepreciationService::class);
+        $asset = $service->registerNewStandardCar(
+            $fiscalYear,
+            $paymentSubAccount,
+            [
+                'name' => '監査ログ割合修正用PRIUS',
+                'acquisition_date' => '2025-04-01',
+                'taxable_amount' => 3_000_000,
+                'tax_amount' => 300_000,
+            ],
+            [
+                'date' => '2025-04-01',
+                'description' => '監査ログ割合修正用PRIUSを購入',
+            ],
+            actor: $user,
+        );
+
+        $entry = DepreciationEntry::query()
+            ->where('fixed_asset_id', $asset->id)
+            ->where('fiscal_year_id', $fiscalYear->id)
+            ->firstOrFail();
+
+        $service->postWithRatio($entry, 1.0, $user);
+        $entry->refresh();
+        $originalTransactionId = (int) $entry->transaction_id;
+
+        $service->updateBusinessUsageRatio($entry, 0.8, $user);
+
+        $auditLog = AuditLog::query()
+            ->with('targets')
+            ->where('event_type', AuditEvent::DepreciationEntryUpdated->value)
+            ->latest('id')
+            ->firstOrFail();
+
+        $this->assertSame($user->id, $auditLog->actor_id);
+        $this->assertSame($unit->id, $auditLog->business_unit_id);
+        $this->assertSame(['1.00', '0.80'], $auditLog->changes['subject']['business_usage_ratio'] ?? null);
+        $this->assertSame([413325, 330660], $auditLog->changes['subject']['deductible_amount'] ?? null);
+
+        $entry->refresh();
+        $this->assertNotSame($originalTransactionId, (int) $entry->transaction_id);
+
+        $subjectTarget = $auditLog->targets->firstWhere('role', AuditTargetRole::Subject);
+        $affectedTarget = $auditLog->targets->firstWhere('role', AuditTargetRole::Affected);
+
+        $this->assertNotNull($subjectTarget);
+        $this->assertSame($entry->getMorphClass(), $subjectTarget?->auditable_type);
+        $this->assertSame((string) $entry->getKey(), $subjectTarget?->auditable_id);
+
+        $this->assertNotNull($affectedTarget);
+        $this->assertSame($entry->transaction?->getMorphClass(), $affectedTarget?->auditable_type);
+        $this->assertSame((string) $entry->transaction?->getKey(), $affectedTarget?->auditable_id);
     }
 }

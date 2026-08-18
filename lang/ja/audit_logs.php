@@ -33,6 +33,7 @@ return [
         'fiscal_year.rolled_over' => '翌年度へ繰り越す',
         'fixed_asset.created' => '固定資産を登録',
         'fixed_asset.updated' => '固定資産を修正',
+        'depreciation_entry.updated' => '減価償却明細を修正',
     ],
     'diff' => [
         'currency_suffix' => '円',
@@ -49,6 +50,10 @@ return [
         ],
         'derived' => [
             'total_amount' => '金額: :old -> :new',
+        ],
+        'depreciation_entry' => [
+            'business_usage_ratio' => '事業使用割合: :old -> :new',
+            'deductible_amount' => '経費算入額: :old -> :new',
         ],
         'entries' => [
             'updated' => ':side変更: :old_account :old_amount -> :new_account :new_amount',

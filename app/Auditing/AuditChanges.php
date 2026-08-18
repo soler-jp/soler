@@ -2,6 +2,7 @@
 
 namespace App\Auditing;
 
+use App\Models\DepreciationEntry;
 use App\Models\FixedAsset;
 use App\Models\JournalEntry;
 use App\Models\Transaction;
@@ -136,6 +137,35 @@ final class AuditChanges
         return new self(subject: $subject);
     }
 
+    public static function forDepreciationEntryUpdated(DepreciationEntry $before, DepreciationEntry $after): self
+    {
+        $extractors = [
+            'ordinary_amount' => fn (DepreciationEntry $entry): mixed => (int) $entry->ordinary_amount,
+            'special_amount' => fn (DepreciationEntry $entry): mixed => (int) $entry->special_amount,
+            'total_amount' => fn (DepreciationEntry $entry): mixed => (int) $entry->total_amount,
+            'business_usage_ratio' => fn (DepreciationEntry $entry): mixed => self::formatDecimal($entry->business_usage_ratio, 2),
+            'deductible_amount' => fn (DepreciationEntry $entry): mixed => (int) $entry->deductible_amount,
+            'is_manually_adjusted' => fn (DepreciationEntry $entry): mixed => (bool) $entry->is_manually_adjusted,
+            'opening_balance_override' => fn (DepreciationEntry $entry): mixed => $entry->opening_balance_override !== null
+                ? (int) $entry->opening_balance_override
+                : null,
+            'transaction_id' => fn (DepreciationEntry $entry): mixed => $entry->transaction_id !== null
+                ? (int) $entry->transaction_id
+                : null,
+        ];
+
+        $subject = [];
+        foreach ($extractors as $field => $extractor) {
+            $old = $extractor($before);
+            $new = $extractor($after);
+            if ($old !== $new) {
+                $subject[$field] = [$old, $new];
+            }
+        }
+
+        return new self(subject: $subject);
+    }
+
     private static function formatDate(mixed $value): ?string
     {
         if ($value === null) {
@@ -160,5 +190,14 @@ final class AuditChanges
         }
 
         return (string) $value;
+    }
+
+    private static function formatDecimal(mixed $value, int $scale): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        return number_format((float) $value, $scale, '.', '');
     }
 }
