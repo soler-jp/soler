@@ -65,6 +65,46 @@ class IncomeFormTest extends TestCase
     }
 
     #[Test]
+    public function 金額はカンマ付き入力でも登録できる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '金額カンマ入力フォーム']);
+        $unit->createFiscalYear(2026, $user);
+
+        $counterparty = Counterparty::factory()->create([
+            'business_unit_id' => $unit->id,
+            'name' => 'Aスポーツクラブ',
+        ]);
+
+        $depositSubAccount = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+
+        $this->actingAs($user);
+
+        Livewire::test(IncomeForm::class)
+            ->set('form.counterparty_id', $counterparty->id)
+            ->set('form.name', 'インストラクター業務委託')
+            ->set('form.interval', 'monthly')
+            ->set('form.debit_sub_account_id', $depositSubAccount->id)
+            ->set('form.gross_amount', '110,000')
+            ->set('form.tax_option', '10')
+            ->set('form.is_withholding', true)
+            ->set('form.withholding_tax_amount', '10,210')
+            ->call('submit')
+            ->assertHasNoErrors()
+            ->assertSet('confirming', true)
+            ->assertSee('110,000円')
+            ->assertSee('10,210円')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $plan = RecurringTransactionPlan::query()->firstOrFail();
+
+        $this->assertSame(100000, $plan->amount);
+        $this->assertSame(10000, $plan->tax_amount);
+        $this->assertSame(10210, $plan->withholding_tax_amount);
+    }
+
+    #[Test]
     public function 毎年を選んだ場合は予定月日を登録できる(): void
     {
         $user = User::factory()->create();
@@ -185,7 +225,8 @@ class IncomeFormTest extends TestCase
             ->assertSee(__('recurring_income_form.fields.is_withholding'))
             ->assertSee(__('recurring_income_form.fields.withholding_tax_amount'))
             ->assertSeeHtml('class="inline-flex items-center gap-2"')
-            ->assertSeeHtml('wire:model.live="form.withholding_tax_amount"');
+            ->assertSeeHtml('wire:model.live="form.withholding_tax_amount"')
+            ->assertSeeHtml('x-on:blur="format()"');
     }
 
     #[Test]

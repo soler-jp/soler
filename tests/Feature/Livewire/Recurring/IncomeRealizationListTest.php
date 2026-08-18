@@ -47,6 +47,19 @@ class IncomeRealizationListTest extends TestCase
     }
 
     #[Test]
+    public function 実現フォームの金額欄はamount_inputを使う(): void
+    {
+        [$user, $plannedTransaction] = $this->createMonthlyIncomePlannedTransaction('2026-07-25');
+
+        $this->actingAs($user);
+
+        Livewire::test(IncomeRealizationList::class)
+            ->assertSeeHtml("wire:model.live=\"inputs.{$plannedTransaction->id}.amount\"")
+            ->assertSeeHtml("wire:model.live=\"inputs.{$plannedTransaction->id}.withholding_tax_amount\"")
+            ->assertSeeHtml('x-on:blur="format()"');
+    }
+
+    #[Test]
     public function plan_createdイベントを受けると空状態から一覧が更新される(): void
     {
         $user = User::factory()->create();

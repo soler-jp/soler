@@ -123,7 +123,7 @@
                             <div class="space-y-2">
                                 <div class="flex flex-wrap items-start gap-3">
                                 <div class="w-full max-w-[12rem]">
-                                    <x-ui.input type="text" inputmode="numeric" pattern="\d*" wire:model.live="form.gross_amount" />
+                                    <x-ui.amount-input wire:model.live="form.gross_amount" />
                                     @error('form.gross_amount')
                                         <p class="mt-1 text-xs text-status-danger-fg">{{ $message }}</p>
                                     @enderror
@@ -154,7 +154,7 @@
                                                 {{ __('recurring_income_form.fields.withholding_tax_amount') }}
                                             </label>
                                             <div class="w-[12rem]">
-                                                <x-ui.input type="text" inputmode="numeric" pattern="\d*" wire:model.live="form.withholding_tax_amount" />
+                                                <x-ui.amount-input wire:model.live="form.withholding_tax_amount" />
                                                 @error('form.withholding_tax_amount')
                                                     <p class="mt-1 text-xs text-status-danger-fg">{{ $message }}</p>
                                                 @enderror

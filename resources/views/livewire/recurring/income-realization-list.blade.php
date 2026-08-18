@@ -92,10 +92,7 @@
                                                         <label class="mb-1 block text-sm font-semibold text-content">
                                                             {{ __('recurring_income_realizations.fields.amount') }}
                                                         </label>
-                                                        <x-ui.input
-                                                            type="text"
-                                                            inputmode="numeric"
-                                                            pattern="\d*"
+                                                        <x-ui.amount-input
                                                             wire:model.live="inputs.{{ $transaction->id }}.amount"
                                                         />
                                                         @error("inputs.{$transaction->id}.amount")
@@ -107,10 +104,7 @@
                                                         <label class="mb-1 block text-sm font-semibold text-content">
                                                             {{ __('recurring_income_realizations.fields.net_amount') }}
                                                         </label>
-                                                        <x-ui.input
-                                                            type="text"
-                                                            inputmode="numeric"
-                                                            pattern="\d*"
+                                                        <x-ui.amount-input
                                                             wire:model.live="inputs.{{ $transaction->id }}.net_amount"
                                                         />
                                                         @error("inputs.{$transaction->id}.net_amount")
@@ -122,10 +116,7 @@
                                                         <label class="mb-1 block text-sm font-semibold text-content">
                                                             {{ __('recurring_income_realizations.fields.tax_amount') }}
                                                         </label>
-                                                        <x-ui.input
-                                                            type="text"
-                                                            inputmode="numeric"
-                                                            pattern="\d*"
+                                                        <x-ui.amount-input
                                                             wire:model.live="inputs.{{ $transaction->id }}.tax_amount"
                                                         />
                                                         @error("inputs.{$transaction->id}.tax_amount")
@@ -160,10 +151,7 @@
                                                     <label class="mb-1 block text-sm font-semibold text-content">
                                                         {{ __('recurring_income_realizations.fields.withholding_tax_amount') }}
                                                     </label>
-                                                    <x-ui.input
-                                                        type="text"
-                                                        inputmode="numeric"
-                                                        pattern="\d*"
+                                                    <x-ui.amount-input
                                                         wire:model.live="inputs.{{ $transaction->id }}.withholding_tax_amount"
                                                     />
                                                     @error("inputs.{$transaction->id}.withholding_tax_amount")
