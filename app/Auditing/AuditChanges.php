@@ -106,6 +106,36 @@ final class AuditChanges
         );
     }
 
+    /**
+     * fixed_asset.updated 用の shape を構築する。
+     * 変更されたフィールドのみ [旧値, 新値] のペアで載せる。何も変わっていなければ
+     * subject は空になり、AuditChanges::isEmpty() が true を返す。
+     */
+    public static function forFixedAssetUpdated(FixedAsset $before, FixedAsset $after): self
+    {
+        $extractors = [
+            'name' => fn (FixedAsset $a): mixed => $a->name,
+            'asset_category' => fn (FixedAsset $a): mixed => $a->asset_category,
+            'acquisition_date' => fn (FixedAsset $a): mixed => self::formatDate($a->acquisition_date),
+            'first_registration_date' => fn (FixedAsset $a): mixed => self::formatDate($a->first_registration_date),
+            'taxable_amount' => fn (FixedAsset $a): mixed => $a->taxable_amount,
+            'tax_amount' => fn (FixedAsset $a): mixed => $a->tax_amount,
+            'useful_life' => fn (FixedAsset $a): mixed => $a->useful_life,
+            'depreciation_method' => fn (FixedAsset $a): mixed => $a->depreciation_method,
+        ];
+
+        $subject = [];
+        foreach ($extractors as $field => $extractor) {
+            $old = $extractor($before);
+            $new = $extractor($after);
+            if ($old !== $new) {
+                $subject[$field] = [$old, $new];
+            }
+        }
+
+        return new self(subject: $subject);
+    }
+
     private static function formatDate(mixed $value): ?string
     {
         if ($value === null) {

@@ -31,6 +31,8 @@ return [
         'transaction.revised' => '取引を改訂',
         'fiscal_year.closed' => '年度を締める',
         'fiscal_year.rolled_over' => '翌年度へ繰り越す',
+        'fixed_asset.created' => '固定資産を登録',
+        'fixed_asset.updated' => '固定資産を修正',
     ],
     'diff' => [
         'currency_suffix' => '円',

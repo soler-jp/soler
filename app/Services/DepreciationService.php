@@ -268,48 +268,77 @@ class DepreciationService
         }
 
         return DB::transaction(function () use ($asset, $fixedAssetData, $paymentSubAccount, $transactionData, $actor) {
-            $activeAcquisition = $asset->activeAcquisitionTransaction();
+            return AuditContext::within(AuditEvent::FixedAssetUpdated, function () use ($asset, $fixedAssetData, $paymentSubAccount, $transactionData, $actor) {
+                // update() で attributes が上書きされる前にスナップショットを取る。
+                // clone は attributes を配列コピーするため、以降 $asset を書き換えても
+                // $before は pre-update の値を保持する。
+                $before = clone $asset;
 
-            $asset->depreciationEntries()->delete();
+                $activeAcquisition = $asset->activeAcquisitionTransaction();
 
-            $asset->update([
-                'name' => $fixedAssetData['name'],
-                'asset_category' => $fixedAssetData['asset_category'] ?? $asset->asset_category,
-                'acquisition_date' => $fixedAssetData['acquisition_date'],
-                'first_registration_date' => $fixedAssetData['first_registration_date'] ?? null,
-                'taxable_amount' => $fixedAssetData['taxable_amount'],
-                'tax_amount' => $fixedAssetData['tax_amount'] ?? 0,
-                'useful_life' => $fixedAssetData['useful_life'],
-                'depreciation_method' => $fixedAssetData['depreciation_method'] ?? $asset->depreciation_method,
-            ]);
+                $asset->depreciationEntries()->delete();
 
-            $asset->refresh();
+                $asset->update([
+                    'name' => $fixedAssetData['name'],
+                    'asset_category' => $fixedAssetData['asset_category'] ?? $asset->asset_category,
+                    'acquisition_date' => $fixedAssetData['acquisition_date'],
+                    'first_registration_date' => $fixedAssetData['first_registration_date'] ?? null,
+                    'taxable_amount' => $fixedAssetData['taxable_amount'],
+                    'tax_amount' => $fixedAssetData['tax_amount'] ?? 0,
+                    'useful_life' => $fixedAssetData['useful_life'],
+                    'depreciation_method' => $fixedAssetData['depreciation_method'] ?? $asset->depreciation_method,
+                ]);
 
-            if ($activeAcquisition !== null) {
-                if ($paymentSubAccount === null) {
-                    throw new InvalidArgumentException('取得仕訳の相手勘定 (支払元) が指定されていません。');
+                $asset->refresh();
+
+                if ($activeAcquisition !== null) {
+                    if ($paymentSubAccount === null) {
+                        throw new InvalidArgumentException('取得仕訳の相手勘定 (支払元) が指定されていません。');
+                    }
+
+                    $this->reviseAcquisitionTransaction(
+                        $asset,
+                        $activeAcquisition,
+                        $paymentSubAccount,
+                        $transactionData ?? [],
+                        $actor,
+                    );
                 }
 
-                $this->reviseAcquisitionTransaction(
-                    $asset,
-                    $activeAcquisition,
-                    $paymentSubAccount,
-                    $transactionData ?? [],
-                    $actor,
-                );
-            }
+                $upToFiscalYear = $asset->businessUnit->currentFiscalYear;
+                if ($upToFiscalYear !== null) {
+                    $this->createDepreciationEntriesUpTo(
+                        $upToFiscalYear,
+                        $asset,
+                        $asset->acquisition_date->toDateString(),
+                        $fixedAssetData,
+                    );
+                }
 
-            $upToFiscalYear = $asset->businessUnit->currentFiscalYear;
-            if ($upToFiscalYear !== null) {
-                $this->createDepreciationEntriesUpTo(
-                    $upToFiscalYear,
-                    $asset,
-                    $asset->acquisition_date->toDateString(),
-                    $fixedAssetData,
-                );
-            }
+                $targets = [new AuditTarget(AuditTargetRole::Subject, $asset)];
+                // 取得仕訳が revise された場合は新しい active な仕訳を Affected に載せる。
+                // reviseAcquisitionTransaction 側でも TransactionRevised が別途記録されるが、
+                // FixedAsset 起点でも辿れるようにここでも付与する。
+                // 直前の revise で $asset->acquisitionTransaction のキャッシュが
+                // 古い is_active=true を持ったままなので、リレーションを reload してから
+                // revision chain を辿らないと deactivated な旧 tx が返ってしまう。
+                if ($activeAcquisition !== null) {
+                    $asset->unsetRelation('acquisitionTransaction');
+                    $newAcquisition = $asset->activeAcquisitionTransaction();
+                    if ($newAcquisition !== null) {
+                        $targets[] = new AuditTarget(AuditTargetRole::Affected, $newAcquisition);
+                    }
+                }
 
-            return $asset;
+                app(AuditLogger::class)->record(
+                    event: AuditEvent::FixedAssetUpdated,
+                    targets: $targets,
+                    actor: $actor,
+                    changes: AuditChanges::forFixedAssetUpdated($before, $asset),
+                );
+
+                return $asset;
+            });
         });
     }
 

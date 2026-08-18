@@ -120,4 +120,158 @@ class FixedAssetAuditLogTest extends TestCase
         $this->assertSame($asset->getMorphClass(), $subjectTarget?->auditable_type);
         $this->assertSame((string) $asset->getKey(), $subjectTarget?->auditable_id);
     }
+
+    #[Test]
+    public function update_fixed_assetは変更フィールドのみをfixed_asset_updated監査ログに載せる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '固定資産修正監査テスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+
+        $paymentSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($q) => $q->where('name', 'その他の預金'))
+            ->firstOrFail();
+
+        $asset = app(DepreciationService::class)->registerNewStandardCar(
+            $fiscalYear,
+            $paymentSubAccount,
+            [
+                'name' => '修正前PRIUS',
+                'acquisition_date' => '2025-04-01',
+                'taxable_amount' => 3_000_000,
+                'tax_amount' => 300_000,
+            ],
+            [
+                'date' => '2025-04-01',
+                'description' => '修正前PRIUSを購入',
+            ],
+            actor: $user,
+        );
+
+        $originalActiveAcquisitionId = $asset->activeAcquisitionTransaction()?->getKey();
+        $this->assertNotNull($originalActiveAcquisitionId);
+
+        $createdCountBefore = AuditLog::query()
+            ->where('event_type', AuditEvent::FixedAssetUpdated->value)
+            ->count();
+        $this->assertSame(0, $createdCountBefore);
+
+        app(DepreciationService::class)->updateNewStandardCar(
+            $asset,
+            [
+                'name' => '修正後PRIUS',
+                'acquisition_date' => '2025-04-01',
+                'first_registration_date' => null,
+                'taxable_amount' => 3_200_000,
+                'tax_amount' => 320_000,
+            ],
+            $paymentSubAccount,
+            [
+                'date' => '2025-04-01',
+                'description' => '修正前PRIUSを購入',
+            ],
+            $user,
+        );
+
+        $this->assertSame(
+            1,
+            AuditLog::query()->where('event_type', AuditEvent::FixedAssetUpdated->value)->count(),
+        );
+
+        $auditLog = AuditLog::query()
+            ->with('targets')
+            ->where('event_type', AuditEvent::FixedAssetUpdated->value)
+            ->latest('id')
+            ->firstOrFail();
+
+        $this->assertSame($user->id, $auditLog->actor_id);
+        $this->assertSame($unit->id, $auditLog->business_unit_id);
+
+        $subjectChanges = $auditLog->changes['subject'] ?? [];
+        $this->assertSame(['修正前PRIUS', '修正後PRIUS'], $subjectChanges['name'] ?? null);
+        $this->assertSame([3_000_000, 3_200_000], $subjectChanges['taxable_amount'] ?? null);
+        $this->assertSame([300_000, 320_000], $subjectChanges['tax_amount'] ?? null);
+        // 変更していないフィールドは含まれない
+        $this->assertArrayNotHasKey('asset_category', $subjectChanges);
+        $this->assertArrayNotHasKey('acquisition_date', $subjectChanges);
+        $this->assertArrayNotHasKey('useful_life', $subjectChanges);
+        $this->assertArrayNotHasKey('depreciation_method', $subjectChanges);
+
+        $subjectTarget = $auditLog->targets->firstWhere('role', AuditTargetRole::Subject);
+        $affectedTarget = $auditLog->targets->firstWhere('role', AuditTargetRole::Affected);
+
+        $this->assertNotNull($subjectTarget);
+        $this->assertSame($asset->getMorphClass(), $subjectTarget?->auditable_type);
+        $this->assertSame((string) $asset->getKey(), $subjectTarget?->auditable_id);
+
+        // 取得仕訳は revise されているので Affected として新しい active な仕訳が付与される
+        $this->assertNotNull($affectedTarget);
+        $asset->refresh();
+        $newAcquisition = $asset->activeAcquisitionTransaction();
+        $this->assertNotNull($newAcquisition);
+        $this->assertNotSame($originalActiveAcquisitionId, $newAcquisition->getKey());
+        $this->assertSame($newAcquisition->getMorphClass(), $affectedTarget?->auditable_type);
+        $this->assertSame((string) $newAcquisition->getKey(), $affectedTarget?->auditable_id);
+    }
+
+    #[Test]
+    public function 過年度取得の修正では取得仕訳なしのfixed_asset_updated監査ログを保存する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '過年度取得修正監査テスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+
+        $paymentSubAccount = $unit->subAccounts()
+            ->whereHas('account', fn ($q) => $q->where('name', 'その他の預金'))
+            ->firstOrFail();
+
+        $asset = app(DepreciationService::class)->registerNewLightCar(
+            $fiscalYear,
+            $paymentSubAccount,
+            [
+                'name' => '過年度N-BOX',
+                'acquisition_date' => '2024-10-03',
+                'taxable_amount' => 2_000_000,
+                'tax_amount' => 200_000,
+            ],
+            [
+                'date' => '2024-10-03',
+                'description' => '過年度N-BOX登録',
+            ],
+            true,
+            $user,
+        );
+
+        $this->assertNull($asset->activeAcquisitionTransaction());
+
+        app(DepreciationService::class)->updateNewLightCar(
+            $asset,
+            [
+                'name' => '過年度N-BOX（改名）',
+                'acquisition_date' => '2024-10-03',
+                'first_registration_date' => null,
+                'taxable_amount' => 2_000_000,
+                'tax_amount' => 200_000,
+            ],
+            null,
+            null,
+            $user,
+        );
+
+        $auditLog = AuditLog::query()
+            ->with('targets')
+            ->where('event_type', AuditEvent::FixedAssetUpdated->value)
+            ->latest('id')
+            ->firstOrFail();
+
+        $subjectChanges = $auditLog->changes['subject'] ?? [];
+        $this->assertSame(['過年度N-BOX', '過年度N-BOX（改名）'], $subjectChanges['name'] ?? null);
+        $this->assertArrayNotHasKey('taxable_amount', $subjectChanges);
+
+        // 取得仕訳が無い場合は Affected が付かない
+        $this->assertSame(1, $auditLog->targets->count());
+        $subjectTarget = $auditLog->targets->firstWhere('role', AuditTargetRole::Subject);
+        $this->assertNotNull($subjectTarget);
+        $this->assertSame($asset->getMorphClass(), $subjectTarget?->auditable_type);
+    }
 }

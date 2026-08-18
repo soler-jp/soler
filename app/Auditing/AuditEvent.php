@@ -10,4 +10,5 @@ enum AuditEvent: string
     case FiscalYearClosed = 'fiscal_year.closed';
     case FiscalYearRolledOver = 'fiscal_year.rolled_over';
     case FixedAssetCreated = 'fixed_asset.created';
+    case FixedAssetUpdated = 'fixed_asset.updated';
 }
