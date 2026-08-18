@@ -3,6 +3,8 @@
 
     $carSummary = $this->carPresetSummary();
     $advSummary = $this->advancedSummary();
+    $isEditMode = $this->isEditMode();
+    $paymentRequired = $this->paymentRequired();
 @endphp
 
 <div class="space-y-3">
@@ -20,30 +22,34 @@
 
     <section class="rounded-card border border-line bg-surface-muted p-4 space-y-3">
         <div class="flex items-center justify-between gap-3 flex-wrap">
-            <h3 class="text-sm font-semibold text-content">{{ __('fixed_assets.panel.sections.new') }}</h3>
+            <h3 class="text-sm font-semibold text-content">
+                {{ $isEditMode ? __('fixed_assets.panel.sections.edit') : __('fixed_assets.panel.sections.new') }}
+            </h3>
             <p class="text-xs text-content-muted">{{ __('fixed_assets.panel.notes.straight_line_only') }}</p>
         </div>
 
-        <div class="flex flex-wrap gap-2">
-            @foreach ($this->selectableCategories() as $category)
-                <button type="button" wire:click="setCategory('{{ $category }}')"
+        @unless ($isEditMode)
+            <div class="flex flex-wrap gap-2">
+                @foreach ($this->selectableCategories() as $category)
+                    <button type="button" wire:click="setCategory('{{ $category }}')"
+                        @class([
+                            'px-3 py-1.5 text-sm font-medium rounded-control border transition',
+                            'bg-action-primary text-action-primary-fg border-transparent font-semibold' => $selected_category === $category,
+                            'bg-surface text-content border-line hover:bg-surface-muted' => $selected_category !== $category,
+                        ])>
+                        {{ $category }}
+                    </button>
+                @endforeach
+                <button type="button" wire:click="setCategory('{{ RegistrationForm::CATEGORY_ADVANCED }}')"
                     @class([
                         'px-3 py-1.5 text-sm font-medium rounded-control border transition',
-                        'bg-action-primary text-action-primary-fg border-transparent font-semibold' => $selected_category === $category,
-                        'bg-surface text-content border-line hover:bg-surface-muted' => $selected_category !== $category,
+                        'bg-action-primary text-action-primary-fg border-transparent font-semibold' => $this->isAdvancedSelected(),
+                        'bg-surface text-content border-line hover:bg-surface-muted' => ! $this->isAdvancedSelected(),
                     ])>
-                    {{ $category }}
+                    {{ __('fixed_assets.panel.category_advanced') }}
                 </button>
-            @endforeach
-            <button type="button" wire:click="setCategory('{{ RegistrationForm::CATEGORY_ADVANCED }}')"
-                @class([
-                    'px-3 py-1.5 text-sm font-medium rounded-control border transition',
-                    'bg-action-primary text-action-primary-fg border-transparent font-semibold' => $this->isAdvancedSelected(),
-                    'bg-surface text-content border-line hover:bg-surface-muted' => ! $this->isAdvancedSelected(),
-                ])>
-                {{ __('fixed_assets.panel.category_advanced') }}
-            </button>
-        </div>
+            </div>
+        @endunless
 
         {{-- 車両プリセット: 入力フェーズ --}}
         @if ($this->isCarPresetSelected() && ! $confirming)
@@ -96,37 +102,41 @@
                         @enderror
                     </div>
 
-                    <div class="w-64 grow">
-                        <label class="block text-sm font-semibold text-content mb-1">{{ __('fixed_assets.fields.description') }}</label>
-                        <input type="text" wire:model.defer="car_transaction_description"
-                            placeholder="{{ __('fixed_assets.placeholders.description') }}"
-                            class="block w-full px-3 py-2 text-sm bg-surface text-content border border-line rounded-control focus:outline-none focus:ring-2 focus:ring-focus">
-                    </div>
+                    @if ($paymentRequired)
+                        <div class="w-64 grow">
+                            <label class="block text-sm font-semibold text-content mb-1">{{ __('fixed_assets.fields.description') }}</label>
+                            <input type="text" wire:model.defer="car_transaction_description"
+                                placeholder="{{ __('fixed_assets.placeholders.description') }}"
+                                class="block w-full px-3 py-2 text-sm bg-surface text-content border border-line rounded-control focus:outline-none focus:ring-2 focus:ring-focus">
+                        </div>
+                    @endif
                 </div>
 
-                <div class="space-y-2">
-                    <label class="block text-sm font-semibold text-content">{{ __('fixed_assets.fields.payment_account') }}</label>
-                    <div class="flex flex-wrap gap-2">
-                        @foreach ($this->paymentAccounts as $account)
-                            @foreach ($account->subAccounts as $subAccount)
-                                <button type="button"
-                                    wire:click="$set('car_payment_sub_account_id', {{ $subAccount->id }})"
-                                    @class([
-                                        'px-3 py-1.5 text-sm font-medium rounded-control border transition',
-                                        'bg-action-primary text-action-primary-fg border-transparent font-semibold' =>
-                                            $car_payment_sub_account_id === $subAccount->id,
-                                        'bg-surface text-content border-line hover:bg-surface-muted' =>
-                                            $car_payment_sub_account_id !== $subAccount->id,
-                                    ])>
-                                    {{ $subAccount->displayName() }}
-                                </button>
+                @if ($paymentRequired)
+                    <div class="space-y-2">
+                        <label class="block text-sm font-semibold text-content">{{ __('fixed_assets.fields.payment_account') }}</label>
+                        <div class="flex flex-wrap gap-2">
+                            @foreach ($this->paymentAccounts as $account)
+                                @foreach ($account->subAccounts as $subAccount)
+                                    <button type="button"
+                                        wire:click="$set('car_payment_sub_account_id', {{ $subAccount->id }})"
+                                        @class([
+                                            'px-3 py-1.5 text-sm font-medium rounded-control border transition',
+                                            'bg-action-primary text-action-primary-fg border-transparent font-semibold' =>
+                                                $car_payment_sub_account_id === $subAccount->id,
+                                            'bg-surface text-content border-line hover:bg-surface-muted' =>
+                                                $car_payment_sub_account_id !== $subAccount->id,
+                                        ])>
+                                        {{ $subAccount->displayName() }}
+                                    </button>
+                                @endforeach
                             @endforeach
-                        @endforeach
+                        </div>
+                        @error('car_payment_sub_account_id')
+                            <div class="text-xs text-status-danger-fg">{{ $message }}</div>
+                        @enderror
                     </div>
-                    @error('car_payment_sub_account_id')
-                        <div class="text-xs text-status-danger-fg">{{ $message }}</div>
-                    @enderror
-                </div>
+                @endif
 
                 <div class="flex justify-end pt-1">
                     <x-ui.button variant="primary" type="button" wire:click="confirmCarPreset" class="min-w-[10rem]">
@@ -185,64 +195,70 @@
                         @enderror
                     </div>
 
-                    <div class="w-64 grow">
-                        <label class="block text-sm font-semibold text-content mb-1">{{ __('fixed_assets.fields.description') }}</label>
-                        <input type="text" wire:model.defer="adv_transaction_description"
-                            placeholder="{{ __('fixed_assets.placeholders.description') }}"
-                            class="block w-full px-3 py-2 text-sm bg-surface text-content border border-line rounded-control focus:outline-none focus:ring-2 focus:ring-focus">
-                        @error('adv_transaction_description')
-                            <div class="text-xs text-status-danger-fg mt-1">{{ $message }}</div>
+                    @if ($paymentRequired)
+                        <div class="w-64 grow">
+                            <label class="block text-sm font-semibold text-content mb-1">{{ __('fixed_assets.fields.description') }}</label>
+                            <input type="text" wire:model.defer="adv_transaction_description"
+                                placeholder="{{ __('fixed_assets.placeholders.description') }}"
+                                class="block w-full px-3 py-2 text-sm bg-surface text-content border border-line rounded-control focus:outline-none focus:ring-2 focus:ring-focus">
+                            @error('adv_transaction_description')
+                                <div class="text-xs text-status-danger-fg mt-1">{{ $message }}</div>
+                            @enderror
+                        </div>
+                    @endif
+                </div>
+
+                @unless ($isEditMode)
+                    <div class="space-y-2">
+                        <label class="block text-sm font-semibold text-content">{{ __('fixed_assets.fields.asset_account') }}</label>
+                        <div class="flex flex-wrap gap-2">
+                            @foreach ($this->assetAccounts as $account)
+                                @foreach ($account->subAccounts as $subAccount)
+                                    <button type="button"
+                                        wire:click="$set('adv_asset_sub_account_id', {{ $subAccount->id }})"
+                                        @class([
+                                            'px-3 py-1.5 text-sm font-medium rounded-control border transition',
+                                            'bg-action-primary text-action-primary-fg border-transparent font-semibold' =>
+                                                $adv_asset_sub_account_id === $subAccount->id,
+                                            'bg-surface text-content border-line hover:bg-surface-muted' =>
+                                                $adv_asset_sub_account_id !== $subAccount->id,
+                                        ])>
+                                        {{ $account->name }}@if ($subAccount->name !== $account->name) / {{ $subAccount->name }}@endif
+                                    </button>
+                                @endforeach
+                            @endforeach
+                        </div>
+                        @error('adv_asset_sub_account_id')
+                            <div class="text-xs text-status-danger-fg">{{ $message }}</div>
                         @enderror
                     </div>
-                </div>
+                @endunless
 
-                <div class="space-y-2">
-                    <label class="block text-sm font-semibold text-content">{{ __('fixed_assets.fields.asset_account') }}</label>
-                    <div class="flex flex-wrap gap-2">
-                        @foreach ($this->assetAccounts as $account)
-                            @foreach ($account->subAccounts as $subAccount)
-                                <button type="button"
-                                    wire:click="$set('adv_asset_sub_account_id', {{ $subAccount->id }})"
-                                    @class([
-                                        'px-3 py-1.5 text-sm font-medium rounded-control border transition',
-                                        'bg-action-primary text-action-primary-fg border-transparent font-semibold' =>
-                                            $adv_asset_sub_account_id === $subAccount->id,
-                                        'bg-surface text-content border-line hover:bg-surface-muted' =>
-                                            $adv_asset_sub_account_id !== $subAccount->id,
-                                    ])>
-                                    {{ $account->name }}@if ($subAccount->name !== $account->name) / {{ $subAccount->name }}@endif
-                                </button>
+                @if ($paymentRequired)
+                    <div class="space-y-2">
+                        <label class="block text-sm font-semibold text-content">{{ __('fixed_assets.fields.payment_account') }}</label>
+                        <div class="flex flex-wrap gap-2">
+                            @foreach ($this->paymentAccounts as $account)
+                                @foreach ($account->subAccounts as $subAccount)
+                                    <button type="button"
+                                        wire:click="$set('adv_payment_sub_account_id', {{ $subAccount->id }})"
+                                        @class([
+                                            'px-3 py-1.5 text-sm font-medium rounded-control border transition',
+                                            'bg-action-primary text-action-primary-fg border-transparent font-semibold' =>
+                                                $adv_payment_sub_account_id === $subAccount->id,
+                                            'bg-surface text-content border-line hover:bg-surface-muted' =>
+                                                $adv_payment_sub_account_id !== $subAccount->id,
+                                        ])>
+                                        {{ $subAccount->displayName() }}
+                                    </button>
+                                @endforeach
                             @endforeach
-                        @endforeach
+                        </div>
+                        @error('adv_payment_sub_account_id')
+                            <div class="text-xs text-status-danger-fg">{{ $message }}</div>
+                        @enderror
                     </div>
-                    @error('adv_asset_sub_account_id')
-                        <div class="text-xs text-status-danger-fg">{{ $message }}</div>
-                    @enderror
-                </div>
-
-                <div class="space-y-2">
-                    <label class="block text-sm font-semibold text-content">{{ __('fixed_assets.fields.payment_account') }}</label>
-                    <div class="flex flex-wrap gap-2">
-                        @foreach ($this->paymentAccounts as $account)
-                            @foreach ($account->subAccounts as $subAccount)
-                                <button type="button"
-                                    wire:click="$set('adv_payment_sub_account_id', {{ $subAccount->id }})"
-                                    @class([
-                                        'px-3 py-1.5 text-sm font-medium rounded-control border transition',
-                                        'bg-action-primary text-action-primary-fg border-transparent font-semibold' =>
-                                            $adv_payment_sub_account_id === $subAccount->id,
-                                        'bg-surface text-content border-line hover:bg-surface-muted' =>
-                                            $adv_payment_sub_account_id !== $subAccount->id,
-                                    ])>
-                                    {{ $subAccount->displayName() }}
-                                </button>
-                            @endforeach
-                        @endforeach
-                    </div>
-                    @error('adv_payment_sub_account_id')
-                        <div class="text-xs text-status-danger-fg">{{ $message }}</div>
-                    @enderror
-                </div>
+                @endif
 
                 <div class="flex justify-end pt-1">
                     <x-ui.button variant="primary" type="button" wire:click="confirmAdvanced" class="min-w-[10rem]">
@@ -256,7 +272,9 @@
         @if ($this->isCarPresetSelected() && $confirming && $carSummary !== null)
             <div wire:key="car-preset-confirm" class="rounded-card border border-line bg-surface p-4 space-y-3">
                 <div class="flex items-center justify-between flex-wrap gap-2">
-                    <h4 class="text-sm font-semibold text-content">{{ __('fixed_assets.confirm.heading') }}</h4>
+                    <h4 class="text-sm font-semibold text-content">
+                        {{ $isEditMode ? __('fixed_assets.confirm.heading_edit') : __('fixed_assets.confirm.heading') }}
+                    </h4>
                     @if ($carSummary['is_past_acquisition'])
                         <span class="text-xs px-2 py-0.5 rounded-control bg-status-warning text-status-warning-fg border border-status-warning-border">
                             {{ __('fixed_assets.confirm.past_acquisition_badge') }}
@@ -295,14 +313,16 @@
                         <dt class="text-content-muted w-24 shrink-0">{{ __('fixed_assets.confirm.labels.taxable_amount') }}</dt>
                         <dd class="text-content tabular-nums">{{ number_format($carSummary['taxable_amount']) }} {{ __('fixed_assets.units.yen') }}</dd>
                     </div>
-                    <div class="flex gap-2">
-                        <dt class="text-content-muted w-24 shrink-0">{{ __('fixed_assets.confirm.labels.payment') }}</dt>
-                        <dd class="text-content">{{ $carSummary['payment_label'] }}</dd>
-                    </div>
-                    <div class="flex gap-2 sm:col-span-2">
-                        <dt class="text-content-muted w-24 shrink-0">{{ __('fixed_assets.confirm.labels.description') }}</dt>
-                        <dd class="text-content">{{ $carSummary['description'] }}</dd>
-                    </div>
+                    @if ($paymentRequired)
+                        <div class="flex gap-2">
+                            <dt class="text-content-muted w-24 shrink-0">{{ __('fixed_assets.confirm.labels.payment') }}</dt>
+                            <dd class="text-content">{{ $carSummary['payment_label'] }}</dd>
+                        </div>
+                        <div class="flex gap-2 sm:col-span-2">
+                            <dt class="text-content-muted w-24 shrink-0">{{ __('fixed_assets.confirm.labels.description') }}</dt>
+                            <dd class="text-content">{{ $carSummary['description'] }}</dd>
+                        </div>
+                    @endif
                 </dl>
 
                 <div class="flex justify-end gap-2 pt-2">
@@ -310,7 +330,7 @@
                         {{ __('fixed_assets.actions.back') }}
                     </x-ui.button>
                     <x-ui.button variant="confirm" type="button" wire:click="submitCarPreset" class="min-w-[10rem]">
-                        {{ __('fixed_assets.actions.submit') }}
+                        {{ $isEditMode ? __('fixed_assets.actions.submit_edit') : __('fixed_assets.actions.submit') }}
                     </x-ui.button>
                 </div>
             </div>
@@ -320,7 +340,9 @@
         @if ($this->isAdvancedSelected() && $confirming && $advSummary !== null)
             <div wire:key="advanced-confirm" class="rounded-card border border-line bg-surface p-4 space-y-3">
                 <div class="flex items-center justify-between flex-wrap gap-2">
-                    <h4 class="text-sm font-semibold text-content">{{ __('fixed_assets.confirm.heading') }}</h4>
+                    <h4 class="text-sm font-semibold text-content">
+                        {{ $isEditMode ? __('fixed_assets.confirm.heading_edit') : __('fixed_assets.confirm.heading') }}
+                    </h4>
                     @if ($advSummary['is_past_acquisition'])
                         <span class="text-xs px-2 py-0.5 rounded-control bg-status-warning text-status-warning-fg border border-status-warning-border">
                             {{ __('fixed_assets.confirm.past_acquisition_badge') }}
@@ -337,10 +359,12 @@
                         <dt class="text-content-muted w-24 shrink-0">{{ __('fixed_assets.confirm.labels.asset_account') }}</dt>
                         <dd class="text-content">{{ $advSummary['asset_account_label'] }}</dd>
                     </div>
-                    <div class="flex gap-2">
-                        <dt class="text-content-muted w-24 shrink-0">{{ __('fixed_assets.confirm.labels.payment') }}</dt>
-                        <dd class="text-content">{{ $advSummary['payment_label'] }}</dd>
-                    </div>
+                    @if ($paymentRequired)
+                        <div class="flex gap-2">
+                            <dt class="text-content-muted w-24 shrink-0">{{ __('fixed_assets.confirm.labels.payment') }}</dt>
+                            <dd class="text-content">{{ $advSummary['payment_label'] }}</dd>
+                        </div>
+                    @endif
                     <div class="flex gap-2">
                         <dt class="text-content-muted w-24 shrink-0">{{ __('fixed_assets.confirm.labels.acquisition_date') }}</dt>
                         <dd class="text-content tabular-nums">{{ $advSummary['acquisition_date'] }}</dd>
@@ -361,10 +385,12 @@
                         <dt class="text-content-muted w-24 shrink-0">{{ __('fixed_assets.confirm.labels.useful_life') }}</dt>
                         <dd class="text-content tabular-nums">{{ $advSummary['useful_life'] }} {{ __('fixed_assets.units.months') }}</dd>
                     </div>
-                    <div class="flex gap-2 sm:col-span-2">
-                        <dt class="text-content-muted w-24 shrink-0">{{ __('fixed_assets.confirm.labels.description') }}</dt>
-                        <dd class="text-content">{{ $advSummary['description'] }}</dd>
-                    </div>
+                    @if ($paymentRequired)
+                        <div class="flex gap-2 sm:col-span-2">
+                            <dt class="text-content-muted w-24 shrink-0">{{ __('fixed_assets.confirm.labels.description') }}</dt>
+                            <dd class="text-content">{{ $advSummary['description'] }}</dd>
+                        </div>
+                    @endif
                 </dl>
 
                 <div class="flex justify-end gap-2 pt-2">
@@ -372,7 +398,7 @@
                         {{ __('fixed_assets.actions.back') }}
                     </x-ui.button>
                     <x-ui.button variant="confirm" type="button" wire:click="submitAdvanced" class="min-w-[10rem]">
-                        {{ __('fixed_assets.actions.submit') }}
+                        {{ $isEditMode ? __('fixed_assets.actions.submit_edit') : __('fixed_assets.actions.submit') }}
                     </x-ui.button>
                 </div>
             </div>

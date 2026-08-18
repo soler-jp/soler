@@ -6,6 +6,7 @@ return [
         'sections' => [
             'list' => '固定資産一覧',
             'new' => '新規登録',
+            'edit' => '編集',
         ],
         'notes' => [
             'straight_line_only' => '※ 定額法しかサポートしていません',
@@ -26,6 +27,10 @@ return [
         'status' => [
             'disposed' => '除却済',
             'in_use' => '使用中',
+        ],
+        'actions' => [
+            'edit' => '編集',
+            'cancel_edit' => 'キャンセル',
         ],
         'schedule' => [
             'toggle_show' => '償却スケジュール',
@@ -81,11 +86,13 @@ return [
     'actions' => [
         'confirm' => '入力内容を確認',
         'submit' => 'この内容で登録する',
+        'submit_edit' => 'この内容で更新する',
         'back' => '戻って修正',
     ],
 
     'confirm' => [
         'heading' => 'この内容で登録します',
+        'heading_edit' => 'この内容で更新します',
         'past_acquisition_badge' => '取得日が期首より前 (過年度取得として登録)',
         'labels' => [
             'category' => 'カテゴリ',
@@ -105,6 +112,10 @@ return [
     'messages' => [
         'registered' => '固定資産を登録しました。',
         'registration_failed' => '固定資産の登録に失敗しました',
+        'updated' => '固定資産を更新しました。',
+        'update_failed' => '固定資産の更新に失敗しました',
+        'not_editable' => 'この固定資産は仕訳や手動調整が紐付いているため編集できません。',
+        'acquisition_revised_reason' => '固定資産の編集による取得仕訳の再作成',
         'opening_transfer_registered' => '期首残高として計上しました。',
         'opening_transfer_failed' => '期首残高の計上に失敗しました',
         'adjusted' => '減価償却明細を更新しました。',

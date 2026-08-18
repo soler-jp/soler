@@ -150,6 +150,196 @@ class DepreciationService
         );
     }
 
+    public function updateNewStandardCar(
+        FixedAsset $asset,
+        array $fixedAssetData,
+        ?SubAccount $paymentSubAccount,
+        ?array $transactionData,
+        ?User $actor,
+    ): FixedAsset {
+        return $this->updateFixedAsset(
+            $asset,
+            array_merge($fixedAssetData, self::NEW_STANDARD_CAR_PRESET),
+            $paymentSubAccount,
+            $transactionData,
+            $actor,
+        );
+    }
+
+    public function updateNewLightCar(
+        FixedAsset $asset,
+        array $fixedAssetData,
+        ?SubAccount $paymentSubAccount,
+        ?array $transactionData,
+        ?User $actor,
+    ): FixedAsset {
+        return $this->updateFixedAsset(
+            $asset,
+            array_merge($fixedAssetData, self::NEW_LIGHT_CAR_PRESET),
+            $paymentSubAccount,
+            $transactionData,
+            $actor,
+        );
+    }
+
+    public function updateUsedStandardCar(
+        FixedAsset $asset,
+        array $fixedAssetData,
+        ?SubAccount $paymentSubAccount,
+        ?array $transactionData,
+        ?User $actor,
+    ): FixedAsset {
+        return $this->updateFixedAsset(
+            $asset,
+            array_merge(
+                $fixedAssetData,
+                self::USED_STANDARD_CAR_PRESET,
+                [
+                    'useful_life' => $this->calculateUsedVehicleUsefulLife(
+                        $fixedAssetData,
+                        self::STANDARD_CAR_STATUTORY_USEFUL_LIFE_MONTHS,
+                    ),
+                ],
+            ),
+            $paymentSubAccount,
+            $transactionData,
+            $actor,
+        );
+    }
+
+    public function updateUsedLightCar(
+        FixedAsset $asset,
+        array $fixedAssetData,
+        ?SubAccount $paymentSubAccount,
+        ?array $transactionData,
+        ?User $actor,
+    ): FixedAsset {
+        return $this->updateFixedAsset(
+            $asset,
+            array_merge(
+                $fixedAssetData,
+                self::USED_LIGHT_CAR_PRESET,
+                [
+                    'useful_life' => $this->calculateUsedVehicleUsefulLife(
+                        $fixedAssetData,
+                        self::LIGHT_CAR_STATUTORY_USEFUL_LIFE_MONTHS,
+                    ),
+                ],
+            ),
+            $paymentSubAccount,
+            $transactionData,
+            $actor,
+        );
+    }
+
+    /**
+     * 固定資産のフィールドを編集し、
+     * - active な取得仕訳があれば TransactionRevisor で revise
+     * - DepreciationEntry を再生成
+     * を行う。編集ガードは hasNoActiveDepreciationTransactions() && !hasManualAdjustments()。
+     * 期首振替・記帳済み減価償却仕訳・手動調整のいずれかがあれば例外。
+     */
+    public function updateFixedAsset(
+        FixedAsset $asset,
+        array $fixedAssetData,
+        ?SubAccount $paymentSubAccount,
+        ?array $transactionData,
+        ?User $actor,
+    ): FixedAsset {
+        $this->authorizeBusinessUnitAccess($asset, $actor);
+
+        if (! $asset->hasNoActiveDepreciationTransactions() || $asset->hasManualAdjustments()) {
+            throw new InvalidArgumentException('この固定資産は期首振替・減価償却仕訳または手動調整が紐付いているため編集できません。');
+        }
+
+        return DB::transaction(function () use ($asset, $fixedAssetData, $paymentSubAccount, $transactionData, $actor) {
+            $activeAcquisition = $asset->activeAcquisitionTransaction();
+
+            $asset->depreciationEntries()->delete();
+
+            $asset->update([
+                'name' => $fixedAssetData['name'],
+                'asset_category' => $fixedAssetData['asset_category'] ?? $asset->asset_category,
+                'acquisition_date' => $fixedAssetData['acquisition_date'],
+                'first_registration_date' => $fixedAssetData['first_registration_date'] ?? null,
+                'taxable_amount' => $fixedAssetData['taxable_amount'],
+                'tax_amount' => $fixedAssetData['tax_amount'] ?? 0,
+                'useful_life' => $fixedAssetData['useful_life'],
+                'depreciation_method' => $fixedAssetData['depreciation_method'] ?? $asset->depreciation_method,
+            ]);
+
+            $asset->refresh();
+
+            if ($activeAcquisition !== null) {
+                if ($paymentSubAccount === null) {
+                    throw new InvalidArgumentException('取得仕訳の相手勘定 (支払元) が指定されていません。');
+                }
+
+                $this->reviseAcquisitionTransaction(
+                    $asset,
+                    $activeAcquisition,
+                    $paymentSubAccount,
+                    $transactionData ?? [],
+                    $actor,
+                );
+            }
+
+            $upToFiscalYear = $asset->businessUnit->currentFiscalYear;
+            if ($upToFiscalYear !== null) {
+                $this->createDepreciationEntriesUpTo(
+                    $upToFiscalYear,
+                    $asset,
+                    $asset->acquisition_date->toDateString(),
+                    $fixedAssetData,
+                );
+            }
+
+            return $asset;
+        });
+    }
+
+    private function reviseAcquisitionTransaction(
+        FixedAsset $asset,
+        Transaction $activeAcquisition,
+        SubAccount $paymentSubAccount,
+        array $transactionData,
+        ?User $actor,
+    ): void {
+        $debitEntry = $activeAcquisition->journalEntries->firstWhere('type', 'debit');
+        $assetSubAccountId = $debitEntry?->sub_account_id;
+
+        if ($assetSubAccountId === null) {
+            throw new InvalidArgumentException('取得仕訳の借方が見つかりません。');
+        }
+
+        $overrides = [
+            'transaction' => [
+                'date' => $transactionData['date'] ?? $activeAcquisition->date->toDateString(),
+                'description' => $transactionData['description'] ?? $activeAcquisition->description,
+                'revision_reason' => __('fixed_assets.messages.acquisition_revised_reason'),
+            ],
+            'journal_entries' => [
+                [
+                    'sub_account_id' => $assetSubAccountId,
+                    'type' => 'debit',
+                    'net_amount' => (int) $asset->acquisition_cost,
+                ],
+                [
+                    'sub_account_id' => $paymentSubAccount->id,
+                    'type' => 'credit',
+                    'net_amount' => (int) $asset->acquisition_cost,
+                ],
+            ],
+        ];
+
+        $this->transactionRevisor->revise(
+            $activeAcquisition,
+            $actor,
+            $overrides,
+            bypassServiceLock: true,
+        );
+    }
+
     #[SkipActorGuard('TODO: 固定資産登録エントリは actor を受け取っていない。登録系エントリに actor を追加する対応が別途必要。')]
     public function registerFixedAsset(
         FiscalYear $fiscalYear,

@@ -15,6 +15,8 @@ class FixedAssetsIndex extends Component
 {
     public ?int $opening_transfer_asset_id = null;
 
+    public ?int $editing_asset_id = null;
+
     /**
      * @var list<int>
      */
@@ -46,6 +48,46 @@ class FixedAssetsIndex extends Component
     public function refreshAfterAssetCreated(): void
     {
         unset($this->fixedAssets);
+    }
+
+    #[On('fixed-asset-updated')]
+    public function refreshAfterAssetUpdated(): void
+    {
+        $this->editing_asset_id = null;
+        unset($this->fixedAssets);
+    }
+
+    public function startEditAsset(int $assetId): void
+    {
+        $unit = auth()->user()->selectedBusinessUnitOrFail();
+        $asset = $unit->fixedAssets()->whereKey($assetId)->first();
+
+        if ($asset === null || ! $this->assetIsEditable($asset)) {
+            return;
+        }
+
+        $this->editing_asset_id = $assetId;
+    }
+
+    public function cancelEditAsset(): void
+    {
+        $this->editing_asset_id = null;
+    }
+
+    public function editingAsset(): ?FixedAsset
+    {
+        if ($this->editing_asset_id === null) {
+            return null;
+        }
+
+        $unit = auth()->user()->selectedBusinessUnitOrFail();
+
+        return $unit->fixedAssets()->whereKey($this->editing_asset_id)->first();
+    }
+
+    public function assetIsEditable(FixedAsset $asset): bool
+    {
+        return $asset->hasNoActiveDepreciationTransactions() && ! $asset->hasManualAdjustments();
     }
 
     public function render()

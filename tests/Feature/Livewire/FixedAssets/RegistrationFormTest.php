@@ -6,6 +6,7 @@ use App\Livewire\FixedAssets\RegistrationForm;
 use App\Models\DepreciationEntry;
 use App\Models\FixedAsset;
 use App\Models\User;
+use App\Services\DepreciationService;
 use App\Setup\Initializers\GeneralBusinessInitializer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -469,6 +470,259 @@ class RegistrationFormTest extends TestCase
         $this->assertDatabaseHas('fixed_assets', [
             'name' => '買掛の車',
         ]);
+    }
+
+    #[Test]
+    public function 編集モードで車両プリセット資産のフィールドがprefillされる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user);
+
+        $asset = FixedAsset::factory()->create([
+            'business_unit_id' => $unit->id,
+            'name' => 'prefill対象PRIUS',
+            'asset_category' => FixedAsset::ASSET_CATEGORY_NEW_STANDARD_CAR,
+            'acquisition_date' => '2025-04-01',
+            'taxable_amount' => 3_000_000,
+            'tax_amount' => 300_000,
+            'useful_life' => 72,
+            'first_registration_date' => null,
+            'acquisition_transaction_id' => null,
+        ]);
+
+        Livewire::actingAs($user)
+            ->test(RegistrationForm::class, ['asset' => $asset])
+            ->assertSet('selected_category', FixedAsset::ASSET_CATEGORY_NEW_STANDARD_CAR)
+            ->assertSet('car_name', 'prefill対象PRIUS')
+            ->assertSet('car_acquisition_date', '2025-04-01')
+            ->assertSet('car_gross_amount', 3_300_000)
+            ->assertSet('car_tax_amount', 300_000);
+    }
+
+    #[Test]
+    public function 編集モードでadvanced資産のフィールドがprefillされる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user);
+
+        $account = $unit->getAccountByName('工具器具備品');
+        $asset = FixedAsset::factory()->create([
+            'business_unit_id' => $unit->id,
+            'account_id' => $account->id,
+            'name' => 'prefill対象PC',
+            'asset_category' => '工具器具備品',
+            'acquisition_date' => '2025-04-01',
+            'taxable_amount' => 250_000,
+            'tax_amount' => 25_000,
+            'useful_life' => 48,
+            'first_registration_date' => null,
+            'acquisition_transaction_id' => null,
+        ]);
+
+        Livewire::actingAs($user)
+            ->test(RegistrationForm::class, ['asset' => $asset])
+            ->assertSet('selected_category', RegistrationForm::CATEGORY_ADVANCED)
+            ->assertSet('adv_name', 'prefill対象PC')
+            ->assertSet('adv_acquisition_date', '2025-04-01')
+            ->assertSet('adv_gross_amount', 275_000)
+            ->assertSet('adv_tax_amount', 25_000)
+            ->assertSet('adv_useful_life', 48);
+    }
+
+    #[Test]
+    public function 編集モードではset_categoryが無視される(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user);
+
+        $asset = FixedAsset::factory()->create([
+            'business_unit_id' => $unit->id,
+            'asset_category' => FixedAsset::ASSET_CATEGORY_NEW_STANDARD_CAR,
+            'acquisition_transaction_id' => null,
+        ]);
+
+        Livewire::actingAs($user)
+            ->test(RegistrationForm::class, ['asset' => $asset])
+            ->call('setCategory', RegistrationForm::CATEGORY_ADVANCED)
+            ->assertSet('selected_category', FixedAsset::ASSET_CATEGORY_NEW_STANDARD_CAR);
+    }
+
+    #[Test]
+    public function 編集モードで車両プリセット資産のtaxable_amountを更新できる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user);
+
+        $asset = FixedAsset::factory()->create([
+            'business_unit_id' => $unit->id,
+            'name' => '更新対象車',
+            'asset_category' => FixedAsset::ASSET_CATEGORY_NEW_STANDARD_CAR,
+            'acquisition_date' => '2025-04-01',
+            'taxable_amount' => 3_000_000,
+            'tax_amount' => 300_000,
+            'useful_life' => 72,
+            'first_registration_date' => null,
+            'acquisition_transaction_id' => null,
+        ]);
+
+        Livewire::actingAs($user)
+            ->test(RegistrationForm::class, ['asset' => $asset])
+            ->set('car_gross_amount', 2_200_000)
+            ->set('car_tax_amount', 200_000)
+            ->call('confirmCarPreset')
+            ->assertHasNoErrors()
+            ->assertSet('confirming', true)
+            ->call('submitCarPreset')
+            ->assertHasNoErrors()
+            ->assertSet('confirming', false)
+            ->assertDispatched('fixed-asset-updated');
+
+        $this->assertDatabaseHas('fixed_assets', [
+            'id' => $asset->id,
+            'name' => '更新対象車',
+            'taxable_amount' => 2_000_000,
+            'tax_amount' => 200_000,
+        ]);
+    }
+
+    #[Test]
+    public function 編集モードでadvanced資産のuseful_lifeを更新できる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user);
+
+        $account = $unit->getAccountByName('工具器具備品');
+        $asset = FixedAsset::factory()->create([
+            'business_unit_id' => $unit->id,
+            'account_id' => $account->id,
+            'name' => '更新対象PC',
+            'asset_category' => '工具器具備品',
+            'acquisition_date' => '2025-04-01',
+            'taxable_amount' => 250_000,
+            'tax_amount' => 25_000,
+            'useful_life' => 48,
+            'first_registration_date' => null,
+            'acquisition_transaction_id' => null,
+        ]);
+
+        Livewire::actingAs($user)
+            ->test(RegistrationForm::class, ['asset' => $asset])
+            ->set('adv_useful_life', 36)
+            ->call('confirmAdvanced')
+            ->assertHasNoErrors()
+            ->assertSet('confirming', true)
+            ->call('submitAdvanced')
+            ->assertHasNoErrors()
+            ->assertSet('confirming', false)
+            ->assertDispatched('fixed-asset-updated');
+
+        $this->assertDatabaseHas('fixed_assets', [
+            'id' => $asset->id,
+            'useful_life' => 36,
+        ]);
+    }
+
+    #[Test]
+    public function 手動調整済みの資産の編集は失敗しupdate_failedメッセージが出る(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user);
+        $fiscalYear = $unit->currentFiscalYear;
+
+        $paymentSub = $unit->getAccountByName('事業主借')->subAccounts()->firstOrFail();
+
+        $service = app(DepreciationService::class);
+        $asset = $service->registerNewStandardCar(
+            $fiscalYear,
+            $paymentSub,
+            [
+                'name' => '手動調整済みの資産',
+                'acquisition_date' => $fiscalYear->start_date->toDateString(),
+                'taxable_amount' => 3_000_000,
+                'tax_amount' => 300_000,
+            ],
+            ['date' => $fiscalYear->start_date->toDateString(), 'description' => '取得仕訳'],
+        );
+
+        $entry = $asset->depreciationEntries()
+            ->where('fiscal_year_id', $fiscalYear->id)
+            ->firstOrFail();
+        $service->adjustEntry($entry, ['ordinary_amount' => 100_000], $user);
+
+        Livewire::actingAs($user)
+            ->test(RegistrationForm::class, ['asset' => $asset->fresh()])
+            ->set('car_gross_amount', 2_200_000)
+            ->set('car_tax_amount', 200_000)
+            ->call('confirmCarPreset')
+            ->assertHasNoErrors()
+            ->call('submitCarPreset')
+            ->assertSet('confirming', false)
+            ->assertSee(__('fixed_assets.messages.update_failed'));
+
+        // 資産のフィールドは変更されていない
+        $this->assertDatabaseHas('fixed_assets', [
+            'id' => $asset->id,
+            'taxable_amount' => 3_000_000,
+        ]);
+    }
+
+    #[Test]
+    public function 当年取得直後の資産は取得仕訳をreviseして編集できる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user);
+        $fiscalYear = $unit->currentFiscalYear;
+
+        $paymentSub = $unit->getAccountByName('事業主借')->subAccounts()->firstOrFail();
+
+        $asset = app(DepreciationService::class)->registerNewStandardCar(
+            $fiscalYear,
+            $paymentSub,
+            [
+                'name' => '当年取得の資産',
+                'acquisition_date' => $fiscalYear->start_date->toDateString(),
+                'taxable_amount' => 3_000_000,
+                'tax_amount' => 300_000,
+            ],
+            ['date' => $fiscalYear->start_date->toDateString(), 'description' => '当初の摘要'],
+        );
+
+        $originalAcquisitionId = $asset->activeAcquisitionTransaction()?->id;
+        $this->assertNotNull($originalAcquisitionId);
+
+        Livewire::actingAs($user)
+            ->test(RegistrationForm::class, ['asset' => $asset->fresh()])
+            ->assertSet('car_gross_amount', 3_300_000)
+            ->assertSet('car_payment_sub_account_id', $paymentSub->id)
+            ->assertSet('car_transaction_description', '当初の摘要')
+            ->set('car_gross_amount', 2_200_000)
+            ->set('car_tax_amount', 200_000)
+            ->set('car_transaction_description', '修正後の摘要')
+            ->call('confirmCarPreset')
+            ->assertHasNoErrors()
+            ->call('submitCarPreset')
+            ->assertSet('confirming', false)
+            ->assertDispatched('fixed-asset-updated');
+
+        // 資産のフィールドが更新された
+        $this->assertDatabaseHas('fixed_assets', [
+            'id' => $asset->id,
+            'taxable_amount' => 2_000_000,
+            'tax_amount' => 200_000,
+        ]);
+
+        // 旧取得仕訳は inactive
+        $this->assertDatabaseHas('transactions', [
+            'id' => $originalAcquisitionId,
+            'is_active' => false,
+        ]);
+
+        // active な取得仕訳は revise されたもので、金額と摘要が更新されている
+        $currentAcquisition = $asset->fresh()->activeAcquisitionTransaction();
+        $this->assertNotNull($currentAcquisition);
+        $this->assertNotSame($originalAcquisitionId, $currentAcquisition->id);
+        $this->assertSame('修正後の摘要', $currentAcquisition->description);
+        $this->assertSame(2_200_000, (int) $currentAcquisition->journalEntries->firstWhere('type', 'debit')->net_amount);
     }
 
     #[Test]

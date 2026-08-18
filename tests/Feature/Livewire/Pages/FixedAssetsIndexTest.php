@@ -77,6 +77,133 @@ class FixedAssetsIndexTest extends TestCase
     }
 
     #[Test]
+    public function 編集可能な資産の行に編集ボタンが表示される(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user);
+
+        FixedAsset::factory()->create([
+            'business_unit_id' => $unit->id,
+            'name' => '編集可能な資産',
+            'acquisition_transaction_id' => null,
+        ]);
+
+        Livewire::actingAs($user)
+            ->test(FixedAssetsIndex::class)
+            ->assertSee(__('fixed_assets.list.actions.edit'))
+            ->assertSeeHtml('wire:click="startEditAsset(');
+    }
+
+    #[Test]
+    public function 手動調整済み資産の行には編集ボタンが表示されない(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user);
+        $fiscalYear = $unit->currentFiscalYear;
+
+        $paymentSub = $unit->getAccountByName('事業主借')->subAccounts()->firstOrFail();
+
+        $service = app(DepreciationService::class);
+        $asset = $service->registerNewStandardCar(
+            $fiscalYear,
+            $paymentSub,
+            [
+                'name' => '手動調整済みの資産',
+                'acquisition_date' => $fiscalYear->start_date->toDateString(),
+                'taxable_amount' => 3_000_000,
+                'tax_amount' => 300_000,
+            ],
+            ['date' => $fiscalYear->start_date->toDateString(), 'description' => '取得仕訳'],
+        );
+
+        $entry = $asset->depreciationEntries()
+            ->where('fiscal_year_id', $fiscalYear->id)
+            ->firstOrFail();
+        $service->adjustEntry($entry, ['ordinary_amount' => 100_000], $user);
+
+        Livewire::actingAs($user)
+            ->test(FixedAssetsIndex::class)
+            ->assertDontSeeHtml('wire:click="startEditAsset(');
+    }
+
+    #[Test]
+    public function start_edit_assetでediting_asset_idがセットされる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user);
+
+        $asset = FixedAsset::factory()->create([
+            'business_unit_id' => $unit->id,
+            'acquisition_transaction_id' => null,
+        ]);
+
+        Livewire::actingAs($user)
+            ->test(FixedAssetsIndex::class)
+            ->call('startEditAsset', $asset->id)
+            ->assertSet('editing_asset_id', $asset->id)
+            ->call('cancelEditAsset')
+            ->assertSet('editing_asset_id', null);
+    }
+
+    #[Test]
+    public function 編集不可の資産にはstart_edit_assetが効かない(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user);
+        $fiscalYear = $unit->currentFiscalYear;
+
+        $paymentSub = $unit->getAccountByName('事業主借')->subAccounts()->firstOrFail();
+
+        $service = app(DepreciationService::class);
+        $asset = $service->registerNewStandardCar(
+            $fiscalYear,
+            $paymentSub,
+            [
+                'name' => '編集不可',
+                'acquisition_date' => $fiscalYear->start_date->toDateString(),
+                'taxable_amount' => 3_000_000,
+                'tax_amount' => 300_000,
+            ],
+            ['date' => $fiscalYear->start_date->toDateString(), 'description' => '取得仕訳'],
+        );
+
+        $entry = $asset->depreciationEntries()
+            ->where('fiscal_year_id', $fiscalYear->id)
+            ->firstOrFail();
+        $service->adjustEntry($entry, ['ordinary_amount' => 100_000], $user);
+
+        Livewire::actingAs($user)
+            ->test(FixedAssetsIndex::class)
+            ->call('startEditAsset', $asset->id)
+            ->assertSet('editing_asset_id', null);
+    }
+
+    #[Test]
+    public function fixed_asset_updatedイベントでediting_asset_idがクリアされ一覧が更新される(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user);
+
+        $asset = FixedAsset::factory()->create([
+            'business_unit_id' => $unit->id,
+            'name' => '編集前の名前',
+            'acquisition_transaction_id' => null,
+        ]);
+
+        $component = Livewire::actingAs($user)->test(FixedAssetsIndex::class)
+            ->call('startEditAsset', $asset->id)
+            ->assertSet('editing_asset_id', $asset->id)
+            ->assertSee('編集前の名前');
+
+        $asset->update(['name' => '編集後の名前']);
+
+        $component->dispatch('fixed-asset-updated')
+            ->assertSet('editing_asset_id', null)
+            ->assertSee('編集後の名前')
+            ->assertDontSee('編集前の名前');
+    }
+
+    #[Test]
     public function fixed_asset_createdイベントを受けて一覧が更新される(): void
     {
         $user = User::factory()->create();

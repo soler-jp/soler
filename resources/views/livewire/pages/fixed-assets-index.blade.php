@@ -1,5 +1,6 @@
 @php
     $openingTransferSummary = $this->openingTransferConfirmSummary();
+    $editingAsset = $this->editingAsset();
 @endphp
 
 <div class="space-y-6">
@@ -119,7 +120,14 @@
                                                 @endif
                                             </div>
                                         </td>
-                                        <td class="py-2 pr-3 text-right">
+                                        <td class="py-2 pr-3 text-right whitespace-nowrap">
+                                            @if ($this->assetIsEditable($asset))
+                                                <button type="button"
+                                                    wire:click="startEditAsset({{ $asset->id }})"
+                                                    class="text-xs px-2 py-0.5 rounded-control bg-surface text-content border border-line hover:bg-surface-muted">
+                                                    {{ __('fixed_assets.list.actions.edit') }}
+                                                </button>
+                                            @endif
                                             <button type="button"
                                                 wire:click="toggleAssetSchedule({{ $asset->id }})"
                                                 class="text-xs px-2 py-0.5 rounded-control bg-surface text-content border border-line hover:bg-surface-muted">
@@ -264,7 +272,19 @@
                 @endif
             </section>
 
-            {{-- 新規登録フォーム (子 Livewire コンポーネント) --}}
-            <livewire:fixed-assets.registration-form />
+            {{-- 登録 / 編集フォーム (子 Livewire コンポーネント) --}}
+            @if ($editingAsset !== null)
+                <div class="space-y-2">
+                    <div class="flex justify-end">
+                        <button type="button" wire:click="cancelEditAsset"
+                            class="text-xs px-2 py-0.5 rounded-control bg-surface text-content border border-line hover:bg-surface-muted">
+                            {{ __('fixed_assets.list.actions.cancel_edit') }}
+                        </button>
+                    </div>
+                    <livewire:fixed-assets.registration-form :asset="$editingAsset" :key="'edit-'.$editingAsset->id" />
+                </div>
+            @else
+                <livewire:fixed-assets.registration-form :key="'new'" />
+            @endif
     </div>
 </div>
