@@ -128,6 +128,7 @@
                                         @php
                                             $currentYearDepreciationEntry = $this->currentYearDepreciationEntry($asset);
                                             $currentYearDepreciationPreview = $this->currentYearDepreciationDeductiblePreview($asset);
+                                            $isEditingPostedRatio = $editing_posted_ratio_asset_id === $asset->id;
                                         @endphp
                                         @if ($needsOpeningTransfer)
                                             <td colspan="3" class="py-2 pr-3 text-right align-middle whitespace-nowrap">
@@ -152,6 +153,16 @@
                                                         />
                                                         <span class="text-sm text-content-muted">{{ __('fixed_assets.units.percent') }}</span>
                                                     </div>
+                                                @elseif ($currentYearDepreciationEntry !== null && $isEditingPostedRatio)
+                                                    <div class="inline-flex items-center gap-2">
+                                                        <x-ui.input
+                                                            type="text"
+                                                            inputmode="numeric"
+                                                            class="!w-14 px-1.5 text-right"
+                                                            wire:model.live="businessUsagePercents.{{ $asset->id }}"
+                                                        />
+                                                        <span class="text-sm text-content-muted">{{ __('fixed_assets.units.percent') }}</span>
+                                                    </div>
                                                 @elseif ($currentYearDepreciationEntry !== null)
                                                     <span class="tabular-nums text-content-muted">{{ (int) round((float) $currentYearDepreciationEntry->business_usage_ratio * 100) }}{{ __('fixed_assets.units.percent') }}</span>
                                                 @else
@@ -160,6 +171,8 @@
                                             </td>
                                             <td class="py-2 pr-3 text-right align-middle tabular-nums text-content whitespace-nowrap">
                                                 @if ($currentYearDepreciationEntry?->isUnposted())
+                                                    {{ $currentYearDepreciationPreview !== null ? number_format($currentYearDepreciationPreview).' '.__('fixed_assets.units.yen') : '-' }}
+                                                @elseif ($currentYearDepreciationEntry !== null && $isEditingPostedRatio)
                                                     {{ $currentYearDepreciationPreview !== null ? number_format($currentYearDepreciationPreview).' '.__('fixed_assets.units.yen') : '-' }}
                                                 @elseif ($currentYearDepreciationEntry !== null)
                                                     {{ number_format((int) $currentYearDepreciationEntry->deductible_amount) }} {{ __('fixed_assets.units.yen') }}
@@ -179,10 +192,39 @@
                                                             {{ __('fixed_assets.list.depreciation.posting') }}
                                                         </span>
                                                     </x-ui.button>
+                                                @elseif ($currentYearDepreciationEntry !== null && $isEditingPostedRatio)
+                                                    <div class="flex justify-end gap-2">
+                                                        <x-ui.button
+                                                            type="button"
+                                                            variant="primary"
+                                                            wire:click="submitEditPostedCurrentYearDepreciation({{ $asset->id }})"
+                                                            wire:loading.attr="disabled"
+                                                        >
+                                                            <span wire:loading.remove wire:target="submitEditPostedCurrentYearDepreciation({{ $asset->id }})">
+                                                                {{ $currentYearDepreciationPreview !== null
+                                                                    ? __('fixed_assets.list.depreciation.edit_submit', ['amount' => $this->japaneseAmountLabel($currentYearDepreciationPreview)])
+                                                                    : __('fixed_assets.list.depreciation.edit_submit_fallback') }}
+                                                            </span>
+                                                            <span wire:loading wire:target="submitEditPostedCurrentYearDepreciation({{ $asset->id }})">
+                                                                {{ __('fixed_assets.list.depreciation.updating') }}
+                                                            </span>
+                                                        </x-ui.button>
+                                                        <x-ui.button
+                                                            type="button"
+                                                            variant="secondary"
+                                                            wire:click="cancelEditPostedCurrentYearDepreciation"
+                                                        >
+                                                            {{ __('fixed_assets.list.depreciation.edit_cancel') }}
+                                                        </x-ui.button>
+                                                    </div>
                                                 @elseif ($currentYearDepreciationEntry !== null)
-                                                    <span class="inline-flex w-fit rounded-control border border-status-info-border bg-status-info px-2 py-0.5 text-xs text-status-info-fg">
-                                                        {{ __('fixed_assets.list.depreciation.posted_short') }}
-                                                    </span>
+                                                    <x-ui.button
+                                                        type="button"
+                                                        variant="secondary"
+                                                        wire:click="startEditPostedCurrentYearDepreciation({{ $asset->id }})"
+                                                    >
+                                                        {{ __('fixed_assets.list.depreciation.edit_start') }}
+                                                    </x-ui.button>
                                                 @else
                                                     <span class="text-content-muted">-</span>
                                                 @endif

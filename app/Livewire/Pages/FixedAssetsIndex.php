@@ -39,6 +39,8 @@ class FixedAssetsIndex extends Component
 
     public ?int $editing_entry_id = null;
 
+    public ?int $editing_posted_ratio_asset_id = null;
+
     public string $active_category = self::CATEGORY_ALL;
 
     /**
@@ -163,6 +165,7 @@ class FixedAssetsIndex extends Component
     public function refreshAfterAssetUpdated(): void
     {
         $this->editing_asset_id = null;
+        $this->editing_posted_ratio_asset_id = null;
         unset($this->fixedAssets);
         $this->syncActiveCategory();
         $this->syncCurrentYearDepreciationInputs();
@@ -410,6 +413,66 @@ class FixedAssetsIndex extends Component
         $this->dispatch('dashboard-transaction-created');
     }
 
+    public function startEditPostedCurrentYearDepreciation(int $assetId): void
+    {
+        $entry = $this->findPostedCurrentYearEntryForAsset($assetId);
+
+        if ($entry === null) {
+            return;
+        }
+
+        $this->editing_posted_ratio_asset_id = $assetId;
+        $this->businessUsagePercents[$assetId] = (int) round((float) $entry->business_usage_ratio * 100);
+        $this->resetErrorBag();
+    }
+
+    public function cancelEditPostedCurrentYearDepreciation(): void
+    {
+        if ($this->editing_posted_ratio_asset_id !== null) {
+            $this->syncBusinessUsagePercentForAsset($this->editing_posted_ratio_asset_id);
+        }
+
+        $this->editing_posted_ratio_asset_id = null;
+        $this->resetErrorBag();
+    }
+
+    public function submitEditPostedCurrentYearDepreciation(int $assetId): void
+    {
+        if ($this->editing_posted_ratio_asset_id !== $assetId) {
+            return;
+        }
+
+        $entry = $this->findPostedCurrentYearEntryForAsset($assetId);
+
+        if ($entry === null) {
+            $this->cancelEditPostedCurrentYearDepreciation();
+
+            return;
+        }
+
+        $this->validate([
+            "businessUsagePercents.$assetId" => ['required', 'integer', 'min:0', 'max:100'],
+        ]);
+
+        try {
+            app(DepreciationService::class)->updateBusinessUsageRatio(
+                $entry,
+                ((int) $this->businessUsagePercents[$assetId]) / 100,
+                auth()->user(),
+            );
+        } catch (\Throwable $e) {
+            session()->flash('fixed_asset_panel_error', __('fixed_assets.messages.adjust_failed').': '.$e->getMessage());
+
+            return;
+        }
+
+        session()->flash('fixed_asset_panel_message', __('fixed_assets.messages.adjusted'));
+        $this->editing_posted_ratio_asset_id = null;
+        unset($this->fixedAssets);
+        $this->syncCurrentYearDepreciationInputs();
+        $this->dispatch('dashboard-transaction-created');
+    }
+
     public function assetTaxTypeLabel(FixedAsset $asset): string
     {
         $debitEntry = $this->assetAcquisitionTransaction($asset)
@@ -527,14 +590,25 @@ class FixedAssetsIndex extends Component
     private function syncCurrentYearDepreciationInputs(): void
     {
         foreach ($this->fixedAssets as $asset) {
-            $entry = $this->currentYearDepreciationEntry($asset);
-
-            if ($entry === null) {
-                continue;
-            }
-
-            $this->businessUsagePercents[$asset->id] = (int) round((float) $entry->business_usage_ratio * 100);
+            $this->syncBusinessUsagePercentForAsset($asset->id, $asset);
         }
+    }
+
+    private function syncBusinessUsagePercentForAsset(int $assetId, ?FixedAsset $asset = null): void
+    {
+        $asset ??= $this->fixedAssets->firstWhere('id', $assetId);
+
+        if (! $asset instanceof FixedAsset) {
+            return;
+        }
+
+        $entry = $this->currentYearDepreciationEntry($asset);
+
+        if ($entry === null) {
+            return;
+        }
+
+        $this->businessUsagePercents[$asset->id] = (int) round((float) $entry->business_usage_ratio * 100);
     }
 
     /**
@@ -685,6 +759,24 @@ class FixedAssetsIndex extends Component
             ->first();
 
         if ($entry === null || ! $entry->isUnposted() || $entry->fiscalYear === null || $entry->fiscalYear->is_closed) {
+            return null;
+        }
+
+        return $entry;
+    }
+
+    private function findPostedCurrentYearEntryForAsset(int $assetId): ?DepreciationEntry
+    {
+        $unit = auth()->user()->selectedBusinessUnitOrFail();
+
+        $entry = DepreciationEntry::query()
+            ->with(['fiscalYear', 'fixedAsset', 'transaction'])
+            ->where('fiscal_year_id', $this->fiscalYear()->id)
+            ->where('fixed_asset_id', $assetId)
+            ->whereHas('fixedAsset', fn ($query) => $query->where('business_unit_id', $unit->id))
+            ->first();
+
+        if ($entry === null || $entry->isUnposted() || $entry->fiscalYear === null || $entry->fiscalYear->is_closed) {
             return null;
         }
 

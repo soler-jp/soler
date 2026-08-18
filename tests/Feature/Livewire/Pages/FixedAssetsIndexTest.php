@@ -858,4 +858,84 @@ class FixedAssetsIndexTest extends TestCase
             ->call('startEditEntry', $entry->id)
             ->assertSet('editing_entry_id', null);
     }
+
+    #[Test]
+    public function 記帳済みの資産には修正するボタンが表示される(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user, year: 2025);
+        $fiscalYear = $unit->currentFiscalYear;
+        $paymentSub = $unit->getAccountByName('事業主借')->subAccounts()->firstOrFail();
+
+        $service = app(DepreciationService::class);
+        $asset = $service->registerNewStandardCar(
+            $fiscalYear,
+            $paymentSub,
+            [
+                'name' => '記帳済み割合修正テスト',
+                'acquisition_date' => '2025-01-01',
+                'taxable_amount' => 720_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2025-01-01', 'description' => '記帳済み割合修正テスト を取得'],
+            actor: $user,
+        );
+
+        $entry = DepreciationEntry::query()
+            ->where('fixed_asset_id', $asset->id)
+            ->where('fiscal_year_id', $fiscalYear->id)
+            ->firstOrFail();
+
+        $service->postWithRatio($entry, 1.0, $user);
+
+        Livewire::actingAs($user)
+            ->test(FixedAssetsIndex::class)
+            ->assertSee(__('fixed_assets.list.depreciation.edit_start'))
+            ->assertDontSee(__('fixed_assets.list.depreciation.posted_short'));
+    }
+
+    #[Test]
+    public function 一覧で記帳済みの割合を修正登録できる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user, year: 2025);
+        $fiscalYear = $unit->currentFiscalYear;
+        $paymentSub = $unit->getAccountByName('事業主借')->subAccounts()->firstOrFail();
+
+        $service = app(DepreciationService::class);
+        $asset = $service->registerNewStandardCar(
+            $fiscalYear,
+            $paymentSub,
+            [
+                'name' => '記帳済み割合修正登録テスト',
+                'acquisition_date' => '2025-01-01',
+                'taxable_amount' => 720_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2025-01-01', 'description' => '記帳済み割合修正登録テスト を取得'],
+            actor: $user,
+        );
+
+        $entry = DepreciationEntry::query()
+            ->where('fixed_asset_id', $asset->id)
+            ->where('fiscal_year_id', $fiscalYear->id)
+            ->firstOrFail();
+
+        $service->postWithRatio($entry, 1.0, $user);
+        $originalTransactionId = (int) $entry->fresh()->transaction_id;
+
+        Livewire::actingAs($user)
+            ->test(FixedAssetsIndex::class)
+            ->call('startEditPostedCurrentYearDepreciation', $asset->id)
+            ->assertSet('editing_posted_ratio_asset_id', $asset->id)
+            ->set("businessUsagePercents.{$asset->id}", 80)
+            ->call('submitEditPostedCurrentYearDepreciation', $asset->id)
+            ->assertSet('editing_posted_ratio_asset_id', null)
+            ->assertSee(__('fixed_assets.messages.adjusted'));
+
+        $entry->refresh();
+        $this->assertSame('0.80', (string) $entry->business_usage_ratio);
+        $this->assertSame(96_192, (int) $entry->deductible_amount);
+        $this->assertNotSame($originalTransactionId, (int) $entry->transaction_id);
+    }
 }
