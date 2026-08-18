@@ -22,34 +22,29 @@
 
             {{-- 期首振替の確認カード --}}
             @if ($openingTransferSummary !== null)
-                <div wire:key="opening-transfer-confirm" class="rounded-card border border-status-warning-border bg-status-warning text-status-warning-fg p-4 space-y-3">
+                <div wire:key="opening-transfer-confirm" class="inline-block max-w-full rounded-card border border-status-warning-border bg-status-warning text-status-warning-fg p-4 space-y-3">
                     <h4 class="text-sm font-semibold">{{ __('fixed_assets.opening_transfer.confirm_heading') }}</h4>
 
-                    <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-sm">
+                    <dl class="grid grid-cols-1 gap-y-2 text-sm">
                         <div class="flex gap-2">
-                            <dt class="text-content-muted w-28 shrink-0">{{ __('fixed_assets.opening_transfer.confirm_labels.asset') }}</dt>
+                            <dt class="text-content-muted w-32 shrink-0">{{ __('fixed_assets.opening_transfer.confirm_labels.name') }}</dt>
                             <dd class="text-content">{{ $openingTransferSummary['asset_name'] }}</dd>
                         </div>
                         <div class="flex gap-2">
-                            <dt class="text-content-muted w-28 shrink-0">{{ __('fixed_assets.opening_transfer.confirm_labels.account') }}</dt>
-                            <dd class="text-content">{{ $openingTransferSummary['account_name'] }}</dd>
-                        </div>
-                        <div class="flex gap-2">
-                            <dt class="text-content-muted w-28 shrink-0">{{ __('fixed_assets.opening_transfer.confirm_labels.acquisition_date') }}</dt>
+                            <dt class="text-content-muted w-32 shrink-0">{{ __('fixed_assets.opening_transfer.confirm_labels.acquisition_date') }}</dt>
                             <dd class="text-content tabular-nums">{{ $openingTransferSummary['acquisition_date'] }}</dd>
                         </div>
+                        @if (str_contains($openingTransferSummary['asset_category'], '車'))
+                            <div class="flex gap-2">
+                                <dt class="text-content-muted w-32 shrink-0">{{ __('fixed_assets.opening_transfer.confirm_labels.first_registration_date') }}</dt>
+                                <dd class="text-content tabular-nums">{{ $openingTransferSummary['first_registration_date'] ?? '-' }}</dd>
+                            </div>
+                        @endif
                         <div class="flex gap-2">
-                            <dt class="text-content-muted w-28 shrink-0">{{ __('fixed_assets.opening_transfer.confirm_labels.fiscal_year') }}</dt>
-                            <dd class="text-content tabular-nums">{{ $openingTransferSummary['fiscal_year'] }}</dd>
-                        </div>
-                        <div class="flex gap-2 sm:col-span-2">
-                            <dt class="text-content-muted w-28 shrink-0">{{ __('fixed_assets.opening_transfer.confirm_labels.opening_balance') }}</dt>
+                            <dt class="text-content-muted w-32 shrink-0">{{ __('fixed_assets.opening_transfer.confirm_labels.opening_balance') }}</dt>
                             <dd class="text-content tabular-nums font-semibold">{{ number_format($openingTransferSummary['opening_balance']) }} {{ __('fixed_assets.units.yen') }}</dd>
                         </div>
                     </dl>
-
-                    <p class="text-xs text-content-muted">{{ __('fixed_assets.opening_transfer.notes.formula') }}</p>
-                    <p class="text-xs text-content-muted">{{ __('fixed_assets.opening_transfer.notes.capital') }}</p>
 
                     <div class="flex justify-end gap-2 pt-2">
                         <x-ui.button variant="secondary" type="button" wire:click="cancelOpeningTransferConfirm">
@@ -91,12 +86,14 @@
                             <table class="w-full text-sm">
                                 <thead class="text-left text-content-muted border-b border-line">
                                     <tr>
+                                        <th class="py-2 pr-3 font-medium">{{ __('fixed_assets.list.columns.status') }}</th>
                                         <th class="py-2 pr-3 font-medium">{{ __('fixed_assets.list.columns.name') }}</th>
-                                        <th class="py-2 pr-3 font-medium">{{ __('fixed_assets.list.columns.category') }}</th>
                                         <th class="py-2 pr-3 font-medium">{{ __('fixed_assets.list.columns.acquisition_date') }}</th>
                                         <th class="py-2 pr-3 font-medium text-right">{{ __('fixed_assets.list.columns.acquisition_cost') }}</th>
-                                        <th class="py-2 pr-3 font-medium text-right">{{ __('fixed_assets.list.columns.useful_life') }}</th>
-                                        <th class="py-2 pr-3 font-medium">{{ __('fixed_assets.list.columns.status') }}</th>
+                                        <th class="py-2 pr-3 font-medium text-right">{{ __('fixed_assets.list.columns.current_year_depreciation_amount') }}</th>
+                                        <th class="py-2 pr-3 font-medium text-right">{{ __('fixed_assets.list.depreciation.columns.percent') }}</th>
+                                        <th class="py-2 pr-3 font-medium text-right">{{ __('fixed_assets.list.depreciation.columns.deductible_preview') }}</th>
+                                        <th class="py-2 pr-3 font-medium text-right"></th>
                                         <th class="py-2 pr-3 font-medium"></th>
                                     </tr>
                                 </thead>
@@ -106,41 +103,93 @@
                                             $needsOpeningTransfer = $this->assetNeedsOpeningTransfer($asset);
                                             $isExpanded = in_array($asset->id, $expanded_asset_ids, true);
                                     @endphp
-                                    <tr wire:key="fixed-asset-{{ $asset->id }}">
+                                    <tr wire:key="fixed-asset-{{ $asset->id }}" class="align-middle">
+                                        <td class="py-2 pr-3">
+                                            <div class="flex flex-col gap-1">
+                                                @if ($asset->is_disposed)
+                                                    <span class="inline-flex w-fit text-xs px-2 py-0.5 rounded-control bg-status-warning text-status-warning-fg border border-status-warning-border">{{ __('fixed_assets.list.status.disposed') }}</span>
+                                                @else
+                                                    <span class="inline-flex w-fit text-xs px-2 py-0.5 rounded-control bg-status-info text-status-info-fg border border-status-info-border">{{ __('fixed_assets.list.status.in_use') }}</span>
+                                                @endif
+                                            </div>
+                                        </td>
                                         <td class="py-2 pr-3">
                                             <div class="font-medium text-content">{{ $asset->name }}</div>
                                             @if ($active_category === \App\Livewire\Pages\FixedAssetsIndex::CATEGORY_ALL)
                                                 <div class="text-xs text-content-muted">{{ $asset->account?->name }}</div>
                                             @endif
                                         </td>
-                                        <td class="py-2 pr-3 text-content">{{ $asset->asset_category }}</td>
                                         <td class="py-2 pr-3 tabular-nums text-content">{{ $asset->acquisition_date?->format('Y-m-d') }}</td>
                                         <td class="py-2 pr-3 text-right tabular-nums text-content">{{ number_format($asset->acquisition_cost) }} {{ __('fixed_assets.units.yen') }}</td>
-                                        <td class="py-2 pr-3 text-right tabular-nums text-content">{{ $asset->useful_life }} {{ __('fixed_assets.units.months') }}</td>
-                                        <td class="py-2 pr-3">
-                                            <div class="flex flex-col gap-1">
-                                                @if ($asset->is_disposed)
-                                                    <span class="text-xs px-2 py-0.5 rounded-control bg-status-warning text-status-warning-fg border border-status-warning-border">{{ __('fixed_assets.list.status.disposed') }}</span>
-                                                @else
-                                                    <span class="text-xs px-2 py-0.5 rounded-control bg-status-info text-status-info-fg border border-status-info-border">{{ __('fixed_assets.list.status.in_use') }}</span>
-                                                @endif
-
-                                                @if ($needsOpeningTransfer)
-                                                    <div class="flex items-center gap-2">
-                                                        <span class="text-xs px-2 py-0.5 rounded-control bg-status-warning text-status-warning-fg border border-status-warning-border">
-                                                            {{ __('fixed_assets.opening_transfer.not_booked_label') }}
-                                                        </span>
-                                                        <button type="button"
-                                                            wire:click="startOpeningTransferConfirm({{ $asset->id }})"
-                                                            class="text-xs px-2 py-0.5 rounded-control bg-action-primary text-action-primary-fg border border-transparent hover:opacity-90"
-                                                            title="{{ __('fixed_assets.opening_transfer.prompt') }}">
-                                                            {{ __('fixed_assets.opening_transfer.actions.start') }}
-                                                        </button>
-                                                    </div>
-                                                @endif
-                                            </div>
+                                        <td class="py-2 pr-3 text-right tabular-nums text-content">
+                                            @php $currentYearDepreciationAmount = $this->currentYearDepreciationAmount($asset); @endphp
+                                            {{ $currentYearDepreciationAmount !== null ? number_format($currentYearDepreciationAmount).' '.__('fixed_assets.units.yen') : '-' }}
                                         </td>
-                                        <td class="py-2 pr-3 text-right whitespace-nowrap">
+                                        @php
+                                            $currentYearDepreciationEntry = $this->currentYearDepreciationEntry($asset);
+                                            $currentYearDepreciationPreview = $this->currentYearDepreciationDeductiblePreview($asset);
+                                        @endphp
+                                        @if ($needsOpeningTransfer)
+                                            <td colspan="3" class="py-2 pr-3 text-right align-middle whitespace-nowrap">
+                                                <x-ui.button
+                                                    type="button"
+                                                    variant="primary"
+                                                    wire:click="startOpeningTransferConfirm({{ $asset->id }})"
+                                                    title="{{ __('fixed_assets.opening_transfer.prompt') }}"
+                                                >
+                                                    {{ __('fixed_assets.opening_transfer.actions.inline_start') }}
+                                                </x-ui.button>
+                                            </td>
+                                        @else
+                                            <td class="py-2 pr-3 text-right align-middle whitespace-nowrap">
+                                                @if ($currentYearDepreciationEntry?->isUnposted())
+                                                    <div class="inline-flex items-center gap-2">
+                                                        <x-ui.input
+                                                            type="text"
+                                                            inputmode="numeric"
+                                                            class="!w-14 px-1.5 text-right"
+                                                            wire:model.live="businessUsagePercents.{{ $asset->id }}"
+                                                        />
+                                                        <span class="text-sm text-content-muted">{{ __('fixed_assets.units.percent') }}</span>
+                                                    </div>
+                                                @elseif ($currentYearDepreciationEntry !== null)
+                                                    <span class="tabular-nums text-content-muted">{{ (int) round((float) $currentYearDepreciationEntry->business_usage_ratio * 100) }}{{ __('fixed_assets.units.percent') }}</span>
+                                                @else
+                                                    <span class="text-content-muted">-</span>
+                                                @endif
+                                            </td>
+                                            <td class="py-2 pr-3 text-right align-middle tabular-nums text-content whitespace-nowrap">
+                                                @if ($currentYearDepreciationEntry?->isUnposted())
+                                                    {{ $currentYearDepreciationPreview !== null ? number_format($currentYearDepreciationPreview).' '.__('fixed_assets.units.yen') : '-' }}
+                                                @elseif ($currentYearDepreciationEntry !== null)
+                                                    {{ number_format((int) $currentYearDepreciationEntry->deductible_amount) }} {{ __('fixed_assets.units.yen') }}
+                                                @else
+                                                    -
+                                                @endif
+                                            </td>
+                                            <td class="py-2 pr-3 text-right align-middle whitespace-nowrap">
+                                                @if ($currentYearDepreciationEntry?->isUnposted())
+                                                    <x-ui.button type="button" variant="primary" wire:click="postCurrentYearDepreciation({{ $asset->id }})">
+                                                        <span wire:loading.remove wire:target="postCurrentYearDepreciation({{ $asset->id }})">
+                                                            {{ $currentYearDepreciationPreview !== null
+                                                                ? __('fixed_assets.list.depreciation.post_button', ['amount' => $this->japaneseAmountLabel($currentYearDepreciationPreview)])
+                                                                : __('fixed_assets.list.depreciation.post_button_fallback') }}
+                                                        </span>
+                                                        <span wire:loading wire:target="postCurrentYearDepreciation({{ $asset->id }})">
+                                                            {{ __('fixed_assets.list.depreciation.posting') }}
+                                                        </span>
+                                                    </x-ui.button>
+                                                @elseif ($currentYearDepreciationEntry !== null)
+                                                    <span class="inline-flex w-fit rounded-control border border-status-info-border bg-status-info px-2 py-0.5 text-xs text-status-info-fg">
+                                                        {{ __('fixed_assets.list.depreciation.posted_short') }}
+                                                    </span>
+                                                @else
+                                                    <span class="text-content-muted">-</span>
+                                                @endif
+                                            </td>
+                                        @endif
+                                        <td class="py-2 pr-3 text-right align-middle whitespace-nowrap">
+                                            <div class="flex justify-end gap-2">
                                             @if ($this->assetIsEditable($asset))
                                                 <button type="button"
                                                     wire:click="startEditAsset({{ $asset->id }})"
@@ -151,14 +200,42 @@
                                             <button type="button"
                                                 wire:click="toggleAssetSchedule({{ $asset->id }})"
                                                 class="text-xs px-2 py-0.5 rounded-control bg-surface text-content border border-line hover:bg-surface-muted">
-                                                {{ $isExpanded ? __('fixed_assets.list.schedule.toggle_hide') : __('fixed_assets.list.schedule.toggle_show') }}
+                                                {{ $isExpanded ? __('fixed_assets.list.actions.hide_detail') : __('fixed_assets.list.actions.show_detail') }}
                                             </button>
+                                            </div>
                                         </td>
                                     </tr>
                                     @if ($isExpanded)
                                         <tr wire:key="fixed-asset-schedule-{{ $asset->id }}">
-                                            <td colspan="7" class="py-3 pr-3">
+                                            <td colspan="9" class="py-3 pr-3">
+                                                <div class="space-y-3">
+                                                    <dl class="grid grid-cols-1 gap-3 rounded-card border border-line bg-surface-muted p-3 text-sm md:grid-cols-2">
+                                                        <div class="flex gap-2">
+                                                            <dt class="w-32 shrink-0 text-content-muted">{{ __('fixed_assets.list.details.category') }}</dt>
+                                                            <dd class="text-content">{{ $asset->asset_category }}</dd>
+                                                        </div>
+                                                        @if (str_contains($asset->asset_category, '車'))
+                                                            <div class="flex gap-2">
+                                                                <dt class="w-32 shrink-0 text-content-muted">{{ __('fixed_assets.list.details.first_registration_date') }}</dt>
+                                                                <dd class="tabular-nums text-content">{{ $asset->first_registration_date?->format('Y-m-d') ?? '-' }}</dd>
+                                                            </div>
+                                                        @endif
+                                                        <div class="flex gap-2">
+                                                            <dt class="w-32 shrink-0 text-content-muted">{{ __('fixed_assets.list.details.tax_type') }}</dt>
+                                                            <dd class="text-content">{{ $this->assetTaxTypeLabel($asset) }}</dd>
+                                                        </div>
+                                                        <div class="flex gap-2">
+                                                            <dt class="w-32 shrink-0 text-content-muted">{{ __('fixed_assets.list.details.description') }}</dt>
+                                                            <dd class="text-content">{{ $this->assetAcquisitionDescription($asset) }}</dd>
+                                                        </div>
+                                                        <div class="flex gap-2 md:col-span-2">
+                                                            <dt class="w-32 shrink-0 text-content-muted">{{ __('fixed_assets.list.details.payment_account') }}</dt>
+                                                            <dd class="text-content">{{ $this->assetPaymentSourceName($asset) }}</dd>
+                                                        </div>
+                                                    </dl>
+
                                                 <div class="inline-block rounded-card border border-line bg-surface-muted p-3">
+                                                    <div class="mb-2 text-sm font-medium text-content">{{ __('fixed_assets.list.schedule.heading') }}</div>
                                                     @php $numericInputClasses = 'w-24 px-2 py-1 text-xs tabular-nums text-right bg-surface text-content border border-line rounded-control focus:outline-none focus:ring-2 focus:ring-focus [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-outer-spin-button]:m-0 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-inner-spin-button]:m-0'; @endphp
                                                     <table class="text-xs">
                                                         <thead class="text-left text-content-muted border-b border-line">
@@ -281,6 +358,7 @@
                                                             @endforeach
                                                         </tbody>
                                                     </table>
+                                                </div>
                                                 </div>
                                             </td>
                                         </tr>

@@ -2,9 +2,12 @@
 
 namespace App\Livewire\Pages;
 
+use App\Livewire\SolerUi\TransactionEntry\Concerns\FormatsJapaneseAmount;
 use App\Models\DepreciationEntry;
 use App\Models\FiscalYear;
 use App\Models\FixedAsset;
+use App\Models\JournalEntry;
+use App\Models\Transaction;
 use App\Services\DepreciationService;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
@@ -13,6 +16,8 @@ use Livewire\Component;
 
 class FixedAssetsIndex extends Component
 {
+    use FormatsJapaneseAmount;
+
     private const CATEGORY_ORDER = [
         '建物',
         '建物附属設備',
@@ -36,6 +41,11 @@ class FixedAssetsIndex extends Component
 
     public string $active_category = self::CATEGORY_ALL;
 
+    /**
+     * @var array<int, int|string>
+     */
+    public array $businessUsagePercents = [];
+
     public $edit_opening_balance = null;
 
     public $edit_ordinary_amount = null;
@@ -47,6 +57,7 @@ class FixedAssetsIndex extends Component
     public function mount(): void
     {
         $this->syncActiveCategory();
+        $this->syncCurrentYearDepreciationInputs();
     }
 
     #[Computed]
@@ -55,7 +66,12 @@ class FixedAssetsIndex extends Component
         $unit = auth()->user()->selectedBusinessUnitOrFail();
 
         return $unit->fixedAssets()
-            ->with('account')
+            ->with([
+                'account',
+                'acquisitionTransaction.journalEntries.subAccount.account',
+                'acquisitionTransaction.revision.journalEntries.subAccount.account',
+                'depreciationEntries' => fn ($query) => $query->where('fiscal_year_id', $this->fiscalYear()->id),
+            ])
             ->orderByDesc('acquisition_date')
             ->orderByDesc('id')
             ->get();
@@ -140,6 +156,7 @@ class FixedAssetsIndex extends Component
     {
         unset($this->fixedAssets);
         $this->syncActiveCategory();
+        $this->syncCurrentYearDepreciationInputs();
     }
 
     #[On('fixed-asset-updated')]
@@ -148,6 +165,7 @@ class FixedAssetsIndex extends Component
         $this->editing_asset_id = null;
         unset($this->fixedAssets);
         $this->syncActiveCategory();
+        $this->syncCurrentYearDepreciationInputs();
     }
 
     protected function syncActiveCategory(): void
@@ -258,6 +276,7 @@ class FixedAssetsIndex extends Component
         session()->flash('fixed_asset_panel_message', __('fixed_assets.messages.opening_transfer_registered'));
         $this->opening_transfer_asset_id = null;
         unset($this->fixedAssets);
+        $this->syncCurrentYearDepreciationInputs();
         $this->dispatch('dashboard-transaction-created');
     }
 
@@ -283,9 +302,9 @@ class FixedAssetsIndex extends Component
         return [
             'asset_id' => $asset->id,
             'asset_name' => $asset->name,
-            'account_name' => $asset->account?->name,
             'acquisition_date' => $asset->acquisition_date?->toDateString(),
-            'fiscal_year' => $fiscalYear->year,
+            'first_registration_date' => $asset->first_registration_date?->toDateString(),
+            'asset_category' => $asset->asset_category,
             'opening_balance' => $openingBalance,
         ];
     }
@@ -307,6 +326,215 @@ class FixedAssetsIndex extends Component
         }
 
         $this->expanded_asset_ids[] = $assetId;
+    }
+
+    public function currentYearDepreciationAmount(FixedAsset $asset): ?int
+    {
+        $entry = $this->currentYearDepreciationEntry($asset);
+
+        return $entry !== null ? (int) $entry->total_amount : null;
+    }
+
+    public function currentYearDepreciationDeductiblePreview(FixedAsset $asset): ?int
+    {
+        $entry = $this->currentYearDepreciationEntry($asset);
+
+        if ($entry === null) {
+            return null;
+        }
+
+        $rawPercent = $this->businessUsagePercents[$asset->id] ?? null;
+
+        if ($rawPercent === null || $rawPercent === '' || ! is_numeric($rawPercent)) {
+            return null;
+        }
+
+        $percent = (float) $rawPercent;
+
+        if ($percent < 0 || $percent > 100) {
+            return null;
+        }
+
+        return (int) floor((int) $entry->total_amount * ($percent / 100));
+    }
+
+    public function japaneseAmountLabel(?int $amount): string
+    {
+        return $this->formatJapaneseAmount($amount);
+    }
+
+    public function postCurrentYearDepreciation(int $assetId): void
+    {
+        $unit = auth()->user()->selectedBusinessUnitOrFail();
+        $asset = $unit->fixedAssets()->with(['depreciationEntries' => fn ($query) => $query->where('fiscal_year_id', $this->fiscalYear()->id)])->whereKey($assetId)->first();
+
+        if ($asset === null) {
+            return;
+        }
+
+        $entry = $this->currentYearDepreciationEntry($asset);
+
+        if ($entry === null || ! $entry->isUnposted()) {
+            return;
+        }
+
+        $rawPercent = $this->businessUsagePercents[$assetId] ?? null;
+
+        if ($rawPercent === null || $rawPercent === '' || ! is_numeric($rawPercent)) {
+            session()->flash('fixed_asset_panel_error', __('fixed_assets.list.depreciation.invalid_percent'));
+
+            return;
+        }
+
+        $percent = (float) $rawPercent;
+
+        if ($percent < 0 || $percent > 100) {
+            session()->flash('fixed_asset_panel_error', __('fixed_assets.list.depreciation.invalid_percent'));
+
+            return;
+        }
+
+        try {
+            app(DepreciationService::class)->postWithRatio($entry, $percent / 100, auth()->user());
+        } catch (\Throwable $e) {
+            session()->flash('fixed_asset_panel_error', $e->getMessage());
+
+            return;
+        }
+
+        session()->flash('fixed_asset_panel_message', __('fixed_assets.list.depreciation.success', [
+            'name' => $asset->name,
+        ]));
+        unset($this->fixedAssets);
+        $this->syncCurrentYearDepreciationInputs();
+        $this->dispatch('dashboard-transaction-created');
+    }
+
+    public function assetTaxTypeLabel(FixedAsset $asset): string
+    {
+        $debitEntry = $this->assetAcquisitionTransaction($asset)
+            ?->journalEntries
+            ->firstWhere('type', JournalEntry::TYPE_DEBIT);
+
+        $taxType = $debitEntry?->tax_type;
+
+        if (! is_string($taxType) || $taxType === '') {
+            $taxType = $this->inferAssetTaxType($asset);
+        }
+
+        return $taxType === null ? '-' : $this->taxTypeLabel($taxType);
+    }
+
+    private function inferAssetTaxType(FixedAsset $asset): ?string
+    {
+        if ((int) $asset->tax_amount === 0) {
+            return JournalEntry::TAX_TYPE_OUT_OF_SCOPE;
+        }
+
+        $grossAmount = (int) $asset->acquisition_cost;
+
+        foreach ([JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10, JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8] as $taxType) {
+            $normalized = $this->fixedAssetAmountsFromGross($grossAmount, $taxType);
+
+            if ($normalized['tax_amount'] === (int) $asset->tax_amount) {
+                return $taxType;
+            }
+        }
+
+        return JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10;
+    }
+
+    private function taxTypeLabel(string $taxType): string
+    {
+        return match ($taxType) {
+            JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10 => '10%',
+            JournalEntry::TAX_TYPE_EXEMPT => __('transactions.journal_form.tax_type_labels.'.JournalEntry::TAX_TYPE_EXEMPT),
+            JournalEntry::TAX_TYPE_OUT_OF_SCOPE => __('transactions.journal_form.tax_type_labels.'.JournalEntry::TAX_TYPE_OUT_OF_SCOPE),
+            default => __('transactions.journal_form.tax_type_labels.'.$taxType),
+        };
+    }
+
+    /**
+     * @return array{taxable_amount: int, tax_amount: int}
+     */
+    private function fixedAssetAmountsFromGross(int $grossAmount, string $taxType): array
+    {
+        $rate = match ($taxType) {
+            JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10 => 10,
+            JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8 => 8,
+            JournalEntry::TAX_TYPE_EXEMPT,
+            JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            JournalEntry::TAX_TYPE_ZERO_RATED => 0,
+            default => 0,
+        };
+
+        if ($rate === 0) {
+            return [
+                'taxable_amount' => $grossAmount,
+                'tax_amount' => 0,
+            ];
+        }
+
+        $taxableAmount = intdiv($grossAmount * 100, 100 + $rate);
+
+        return [
+            'taxable_amount' => $taxableAmount,
+            'tax_amount' => $grossAmount - $taxableAmount,
+        ];
+    }
+
+    public function assetPaymentSourceName(FixedAsset $asset): string
+    {
+        $creditEntry = $this->assetAcquisitionTransaction($asset)
+            ?->journalEntries
+            ->firstWhere('type', JournalEntry::TYPE_CREDIT);
+
+        return $creditEntry?->subAccount?->name ?? '-';
+    }
+
+    public function assetAcquisitionDescription(FixedAsset $asset): string
+    {
+        return $this->assetAcquisitionTransaction($asset)?->description ?? '-';
+    }
+
+    private function assetAcquisitionTransaction(FixedAsset $asset): ?Transaction
+    {
+        $transaction = $asset->activeAcquisitionTransaction();
+
+        if ($transaction === null) {
+            return null;
+        }
+
+        $transaction->loadMissing('journalEntries.subAccount.account');
+
+        return $transaction;
+    }
+
+    public function currentYearDepreciationEntry(FixedAsset $asset): ?DepreciationEntry
+    {
+        if ($asset->relationLoaded('depreciationEntries')) {
+            /** @var ?DepreciationEntry $entry */
+            $entry = $asset->depreciationEntries->first();
+
+            return $entry;
+        }
+
+        return $asset->depreciationEntries()
+            ->where('fiscal_year_id', $this->fiscalYear()->id)
+            ->first();
+    }
+
+    private function syncCurrentYearDepreciationInputs(): void
+    {
+        foreach ($this->fixedAssets as $asset) {
+            $entry = $this->currentYearDepreciationEntry($asset);
+
+            if ($entry === null) {
+                continue;
+            }
+
+            $this->businessUsagePercents[$asset->id] = (int) round((float) $entry->business_usage_ratio * 100);
+        }
     }
 
     /**

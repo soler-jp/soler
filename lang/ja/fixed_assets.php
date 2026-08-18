@@ -20,12 +20,24 @@ return [
 
     'list' => [
         'columns' => [
+            'current_year_depreciation_amount' => '今年の償却金額',
             'name' => '名称',
             'category' => '区分',
             'acquisition_date' => '取得日',
             'acquisition_cost' => '取得価額',
-            'useful_life' => '耐用月数',
             'status' => '状態',
+        ],
+        'depreciation' => [
+            'columns' => [
+                'percent' => '事業使用割合',
+                'deductible_preview' => '経費計上金額',
+            ],
+            'post_button' => ':amountを経費として登録',
+            'post_button_fallback' => '経費として登録',
+            'posting' => '登録しています...',
+            'posted_short' => '計上済み',
+            'invalid_percent' => '割合は 0 〜 100 の数値で入力してください。',
+            'success' => ':name の減価償却費を計上しました。',
         ],
         'status' => [
             'disposed' => '除却済',
@@ -34,10 +46,11 @@ return [
         'actions' => [
             'edit' => '編集',
             'cancel_edit' => 'キャンセル',
+            'show_detail' => '詳細',
+            'hide_detail' => '閉じる',
         ],
         'schedule' => [
-            'toggle_show' => '償却スケジュール',
-            'toggle_hide' => '閉じる',
+            'heading' => '償却スケジュール',
             'columns' => [
                 'year' => '年 (月数)',
                 'calc_amount' => '計算償却費',
@@ -62,11 +75,19 @@ return [
                 'posted_notice' => 'この明細は既に記帳されています。保存すると既存の仕訳を無効化し、新しい仕訳で再記帳します。',
             ],
         ],
+        'details' => [
+            'category' => '区分',
+            'first_registration_date' => '初年度登録日',
+            'tax_type' => '消費税区分',
+            'description' => '取得仕訳の適用',
+            'payment_account' => '支払元',
+        ],
     ],
 
     'units' => [
         'yen' => '円',
         'months' => 'ヶ月',
+        'percent' => '%',
     ],
 
     'fields' => [
@@ -131,21 +152,17 @@ return [
     'opening_transfer' => [
         'not_booked_label' => '未計上',
         'prompt' => '今年の資産としてまだ計上されていません。計上しますか？',
-        'confirm_heading' => '期首残高として計上します',
+        'confirm_heading' => '今年の帳簿に組み込みます',
         'confirm_labels' => [
-            'asset' => '資産',
-            'account' => '計上先',
+            'name' => '名称',
             'acquisition_date' => '取得日',
-            'fiscal_year' => '対象年度',
-            'opening_balance' => '期首簿価 (計上額)',
-        ],
-        'notes' => [
-            'formula' => 'この金額は資産情報から自動算出されています。値が違う場合は、まず取得価額・耐用月数を確認してください。',
-            'capital' => '相手勘定は元入金です。差引で再計算されます。',
+            'first_registration_date' => '初年度登録日',
+            'opening_balance' => '今年の初日の価格',
         ],
         'actions' => [
             'start' => '計上する',
-            'submit' => 'この内容で計上する',
+            'inline_start' => '今年の帳簿に組み込む',
+            'submit' => '今年の帳簿に組み込む',
             'cancel' => 'キャンセル',
         ],
     ],

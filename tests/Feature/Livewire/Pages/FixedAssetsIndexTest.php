@@ -72,8 +72,7 @@ class FixedAssetsIndexTest extends TestCase
 
         Livewire::actingAs($user)
             ->test(FixedAssetsIndex::class)
-            ->assertSee('一覧確認用資産')
-            ->assertSee(FixedAsset::ASSET_CATEGORY_NEW_LIGHT_CAR);
+            ->assertSee('一覧確認用資産');
     }
 
     #[Test]
@@ -334,8 +333,10 @@ class FixedAssetsIndexTest extends TestCase
 
         Livewire::actingAs($user)
             ->test(FixedAssetsIndex::class)
-            ->assertSee(__('fixed_assets.opening_transfer.not_booked_label'))
-            ->assertSee(__('fixed_assets.opening_transfer.actions.start'))
+            ->assertDontSee(__('fixed_assets.opening_transfer.not_booked_label'))
+            ->assertSee(__('fixed_assets.opening_transfer.actions.inline_start'))
+            ->assertDontSeeHtml('wire:model.live="businessUsagePercents.'.$pastAsset->id.'"')
+            ->assertDontSee(__('fixed_assets.list.depreciation.post_button_fallback'))
             ->assertSeeHtml('wire:click="startOpeningTransferConfirm('.$pastAsset->id.')"');
     }
 
@@ -364,7 +365,7 @@ class FixedAssetsIndexTest extends TestCase
         Livewire::actingAs($user)
             ->test(FixedAssetsIndex::class)
             ->assertDontSee(__('fixed_assets.opening_transfer.not_booked_label'))
-            ->assertDontSee(__('fixed_assets.opening_transfer.actions.start'));
+            ->assertDontSee(__('fixed_assets.opening_transfer.actions.inline_start'));
     }
 
     #[Test]
@@ -401,6 +402,12 @@ class FixedAssetsIndexTest extends TestCase
             ->call('startOpeningTransferConfirm', $pastAsset->id)
             ->assertSet('opening_transfer_asset_id', $pastAsset->id)
             ->assertSee(__('fixed_assets.opening_transfer.confirm_heading'))
+            ->assertSee(__('fixed_assets.opening_transfer.confirm_labels.name'))
+            ->assertSee(__('fixed_assets.opening_transfer.confirm_labels.acquisition_date'))
+            ->assertSee(__('fixed_assets.opening_transfer.confirm_labels.first_registration_date'))
+            ->assertSee(__('fixed_assets.opening_transfer.confirm_labels.opening_balance'))
+            ->assertSee(__('fixed_assets.opening_transfer.actions.submit'))
+            ->assertDontSee(__('fixed_assets.opening_transfer.not_booked_label'))
             ->assertSee(number_format($expectedOpeningBalance));
     }
 
@@ -477,7 +484,7 @@ class FixedAssetsIndexTest extends TestCase
         Livewire::actingAs($user)
             ->test(FixedAssetsIndex::class)
             ->assertDontSee(__('fixed_assets.opening_transfer.not_booked_label'))
-            ->assertDontSee(__('fixed_assets.opening_transfer.actions.start'));
+            ->assertDontSee(__('fixed_assets.opening_transfer.actions.inline_start'));
     }
 
     #[Test]
@@ -509,16 +516,138 @@ class FixedAssetsIndexTest extends TestCase
 
         $component->call('toggleAssetSchedule', $asset->id)
             ->assertSet('expanded_asset_ids', [$asset->id])
+            ->assertSee(__('fixed_assets.list.details.category'))
+            ->assertSee(FixedAsset::ASSET_CATEGORY_NEW_STANDARD_CAR)
+            ->assertSee(__('fixed_assets.list.details.first_registration_date'))
+            ->assertSee(__('fixed_assets.list.details.tax_type'))
+            ->assertSee(__('fixed_assets.list.details.description'))
+            ->assertSee(__('fixed_assets.list.details.payment_account'))
+            ->assertSee('2025-01-01')
+            ->assertSee(__('fixed_assets.list.actions.hide_detail'))
             ->assertSee(__('fixed_assets.list.schedule.columns.calc_amount'))
             ->assertSee(__('fixed_assets.list.schedule.columns.opening_balance'))
             ->assertSee(__('fixed_assets.list.schedule.columns.ordinary_amount'))
             ->assertSee(__('fixed_assets.list.schedule.columns.special_amount'))
             ->assertSee(__('fixed_assets.list.schedule.acquisition_row', ['date' => '2025-01-01']))
-            ->assertSee(__('fixed_assets.list.schedule.year_with_months', ['year' => 2025, 'months' => 12]));
+            ->assertSee(__('fixed_assets.list.schedule.year_with_months', ['year' => 2025, 'months' => 12]))
+            ->assertSee(__('fixed_assets.auto_description', ['name' => 'スケジュール表示テスト']))
+            ->assertSee('事業主借')
+            ->assertSee(__('transactions.journal_form.tax_type_labels.out_of_scope'));
 
         $component->call('toggleAssetSchedule', $asset->id)
             ->assertSet('expanded_asset_ids', [])
-            ->assertDontSee(__('fixed_assets.list.schedule.columns.calc_amount'));
+            ->assertDontSee(__('fixed_assets.list.schedule.columns.calc_amount'))
+            ->assertSee(__('fixed_assets.list.actions.show_detail'));
+    }
+
+    #[Test]
+    public function 一覧テーブルに状態名称取得日取得金額今年の償却金額を表示する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user, year: 2025);
+        $fiscalYear = $unit->currentFiscalYear;
+        $paymentSub = $unit->getAccountByName('事業主借')->subAccounts()->firstOrFail();
+
+        app(DepreciationService::class)->registerNewStandardCar(
+            $fiscalYear,
+            $paymentSub,
+            [
+                'name' => '一覧列確認',
+                'acquisition_date' => '2025-01-01',
+                'taxable_amount' => 720_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2025-01-01', 'description' => '一覧列確認 を取得'],
+            actor: $user,
+        );
+
+        $component = Livewire::actingAs($user)
+            ->test(FixedAssetsIndex::class)
+            ->assertSee(__('fixed_assets.list.columns.status'))
+            ->assertSee(__('fixed_assets.list.columns.name'))
+            ->assertSee(__('fixed_assets.list.columns.acquisition_date'))
+            ->assertSee(__('fixed_assets.list.columns.acquisition_cost'))
+            ->assertSee(__('fixed_assets.list.columns.current_year_depreciation_amount'))
+            ->assertSee(__('fixed_assets.list.depreciation.columns.percent'))
+            ->assertSee(__('fixed_assets.list.depreciation.columns.deductible_preview'))
+            ->assertSee('一覧列確認')
+            ->assertSee(__('fixed_assets.list.status.in_use'))
+            ->assertSee('2025-01-01')
+            ->assertSee('720,000 '.__('fixed_assets.units.yen'))
+            ->assertSee(__('fixed_assets.list.actions.show_detail'));
+
+        $this->assertSame(120_240, $component->instance()->currentYearDepreciationAmount($unit->fixedAssets()->firstOrFail()));
+        $this->assertStringContainsString(
+            __('fixed_assets.list.depreciation.post_button', [
+                'amount' => $component->instance()->japaneseAmountLabel(120_240),
+            ]),
+            $component->html()
+        );
+    }
+
+    #[Test]
+    public function 一覧で割合変更に応じた経費計上額プレビューが表示される(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user, year: 2025);
+        $fiscalYear = $unit->currentFiscalYear;
+        $paymentSub = $unit->getAccountByName('事業主借')->subAccounts()->firstOrFail();
+
+        $asset = app(DepreciationService::class)->registerNewStandardCar(
+            $fiscalYear,
+            $paymentSub,
+            [
+                'name' => '割合プレビュー確認',
+                'acquisition_date' => '2025-01-01',
+                'taxable_amount' => 720_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2025-01-01', 'description' => '割合プレビュー確認 を取得'],
+            actor: $user,
+        );
+
+        Livewire::actingAs($user)
+            ->test(FixedAssetsIndex::class)
+            ->set("businessUsagePercents.{$asset->id}", 80)
+            ->assertSee('96,192 '.__('fixed_assets.units.yen'));
+    }
+
+    #[Test]
+    public function 一覧で割合を変更して減価償却費を計上できる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user, year: 2025);
+        $fiscalYear = $unit->currentFiscalYear;
+        $paymentSub = $unit->getAccountByName('事業主借')->subAccounts()->firstOrFail();
+
+        $asset = app(DepreciationService::class)->registerNewStandardCar(
+            $fiscalYear,
+            $paymentSub,
+            [
+                'name' => '一覧計上確認',
+                'acquisition_date' => '2025-01-01',
+                'taxable_amount' => 720_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2025-01-01', 'description' => '一覧計上確認 を取得'],
+            actor: $user,
+        );
+
+        $entry = DepreciationEntry::query()
+            ->where('fixed_asset_id', $asset->id)
+            ->where('fiscal_year_id', $fiscalYear->id)
+            ->firstOrFail();
+
+        Livewire::actingAs($user)
+            ->test(FixedAssetsIndex::class)
+            ->set("businessUsagePercents.{$asset->id}", 50)
+            ->call('postCurrentYearDepreciation', $asset->id)
+            ->assertSee(__('fixed_assets.list.depreciation.success', ['name' => '一覧計上確認']));
+
+        $entry->refresh();
+        $this->assertSame('0.50', (string) $entry->business_usage_ratio);
+        $this->assertSame(60_120, (int) $entry->deductible_amount);
+        $this->assertNotNull($entry->transaction_id);
     }
 
     #[Test]

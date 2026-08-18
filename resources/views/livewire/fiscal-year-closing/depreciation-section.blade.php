@@ -22,85 +22,80 @@
                     {{ __('fiscal_year_closing.depreciation.no_assets') }}
                 </p>
             @else
-                <div class="space-y-6">
-                    @foreach ($items as $item)
-                        <div wire:key="depreciation-entry-{{ $item['entry_id'] }}" class="border border-line rounded-card px-4 py-4 space-y-3">
-                            <div class="flex flex-wrap items-center gap-2">
-                                <p class="text-sm font-semibold text-content">
-                                    {{ $item['name'] }}
-                                </p>
-
-                                @if ($item['is_manually_adjusted'])
-                                    <span class="text-xs px-2 py-0.5 rounded-control bg-status-warning text-status-warning-fg border border-status-warning-border">
-                                        {{ __('fiscal_year_closing.depreciation.manually_adjusted_badge') }}
-                                    </span>
-                                @endif
-                            </div>
-
-                            @if ($item['is_posted'])
-                                <p class="border border-status-info-border bg-status-info px-4 py-3 text-sm text-status-info-fg rounded-card">
-                                    {{ __('fiscal_year_closing.depreciation.already_posted', [
-                                        'amount' => number_format($item['deductible_amount']),
-                                    ]) }}
-                                </p>
-                            @else
-                                <p class="text-sm leading-7 text-content">
-                                    {{ __('fiscal_year_closing.depreciation.explanation', [
-                                        'amount' => number_format($item['total_amount']),
-                                    ]) }}
-                                </p>
-
-                                <form wire:submit="adjust({{ $item['entry_id'] }})" class="flex flex-wrap items-center gap-3">
-                                    <label class="flex items-center gap-2">
-                                        <span class="text-sm text-content-muted">
-                                            {{ __('fiscal_year_closing.depreciation.amount_label') }}
-                                        </span>
-                                        <x-ui.input
-                                            type="text"
-                                            inputmode="numeric"
-                                            class="w-32 text-right"
-                                            wire:model="totalAmounts.{{ $item['entry_id'] }}"
-                                        />
-                                        <span class="text-sm text-content-muted">
-                                            {{ __('fiscal_year_closing.depreciation.yen_unit') }}
-                                        </span>
-                                    </label>
-
-                                    <x-ui.button type="submit" variant="secondary">
-                                        <span wire:loading.remove wire:target="adjust({{ $item['entry_id'] }})">
-                                            {{ __('fiscal_year_closing.depreciation.adjust_button') }}
-                                        </span>
-                                        <span wire:loading wire:target="adjust({{ $item['entry_id'] }})">
-                                            {{ __('fiscal_year_closing.depreciation.adjusting') }}
-                                        </span>
-                                    </x-ui.button>
-                                </form>
-
-                                <form wire:submit="post({{ $item['entry_id'] }})" class="flex flex-wrap items-center gap-3">
-                                    <div class="flex items-center gap-2">
-                                        <x-ui.input
-                                            type="text"
-                                            inputmode="numeric"
-                                            class="w-24 text-right"
-                                            wire:model="businessUsagePercents.{{ $item['entry_id'] }}"
-                                        />
-                                        <span class="text-sm text-content-muted">
-                                            {{ __('fiscal_year_closing.depreciation.percent_unit') }}
-                                        </span>
-                                    </div>
-
-                                    <x-ui.button type="submit" variant="primary">
-                                        <span wire:loading.remove wire:target="post({{ $item['entry_id'] }})">
-                                            {{ __('fiscal_year_closing.depreciation.post_button') }}
-                                        </span>
-                                        <span wire:loading wire:target="post({{ $item['entry_id'] }})">
-                                            {{ __('fiscal_year_closing.depreciation.posting') }}
-                                        </span>
-                                    </x-ui.button>
-                                </form>
-                            @endif
-                        </div>
-                    @endforeach
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead class="border-b border-line text-left text-content-muted">
+                            <tr>
+                                <th class="py-2 pr-3 font-medium">{{ __('fiscal_year_closing.depreciation.columns.name') }}</th>
+                                <th class="py-2 pr-3 font-medium text-right">{{ __('fiscal_year_closing.depreciation.columns.total_amount') }}</th>
+                                <th class="py-2 pr-3 font-medium text-right">{{ __('fiscal_year_closing.depreciation.columns.percent') }}</th>
+                                <th class="py-2 pr-3 font-medium text-right">{{ __('fiscal_year_closing.depreciation.columns.deductible_preview') }}</th>
+                                <th class="py-2 pr-3 font-medium text-right"></th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-line">
+                            @foreach ($items as $item)
+                                @php $previewAmount = $this->deductiblePreviewAmount($item['entry_id']); @endphp
+                                <tr wire:key="depreciation-entry-{{ $item['entry_id'] }}" class="align-top">
+                                    <td class="py-3 pr-3">
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            <span class="font-semibold text-content">{{ $item['name'] }}</span>
+                                            @if ($item['is_manually_adjusted'])
+                                                <span class="text-xs px-2 py-0.5 rounded-control bg-status-warning text-status-warning-fg border border-status-warning-border">
+                                                    {{ __('fiscal_year_closing.depreciation.manually_adjusted_badge') }}
+                                                </span>
+                                            @endif
+                                        </div>
+                                    </td>
+                                    <td class="py-3 pr-3 text-right tabular-nums text-content">
+                                        {{ number_format($item['total_amount']) }} {{ __('fiscal_year_closing.depreciation.yen_unit') }}
+                                    </td>
+                                    <td class="py-3 pr-3 text-right">
+                                        @if ($item['is_posted'])
+                                            <span class="tabular-nums text-content-muted">{{ (int) round($item['business_usage_ratio'] * 100) }}{{ __('fiscal_year_closing.depreciation.percent_unit') }}</span>
+                                        @else
+                                            <div class="inline-flex items-center gap-2">
+                                                <x-ui.input
+                                                    type="text"
+                                                    inputmode="numeric"
+                                                    class="w-24 text-right"
+                                                    wire:model.live="businessUsagePercents.{{ $item['entry_id'] }}"
+                                                />
+                                                <span class="text-sm text-content-muted">
+                                                    {{ __('fiscal_year_closing.depreciation.percent_unit') }}
+                                                </span>
+                                            </div>
+                                        @endif
+                                    </td>
+                                    <td class="py-3 pr-3 text-right tabular-nums text-content">
+                                        @if ($item['is_posted'])
+                                            {{ number_format($item['deductible_amount']) }} {{ __('fiscal_year_closing.depreciation.yen_unit') }}
+                                        @else
+                                            {{ $previewAmount !== null ? number_format($previewAmount).' '.__('fiscal_year_closing.depreciation.yen_unit') : '-' }}
+                                        @endif
+                                    </td>
+                                    <td class="py-3 pr-3 text-right whitespace-nowrap">
+                                        @if ($item['is_posted'])
+                                            <span class="inline-flex w-fit rounded-control border border-status-info-border bg-status-info px-2 py-0.5 text-xs text-status-info-fg">
+                                                {{ __('fiscal_year_closing.depreciation.already_posted_short') }}
+                                            </span>
+                                        @else
+                                            <form wire:submit="post({{ $item['entry_id'] }})">
+                                                <x-ui.button type="submit" variant="primary">
+                                                    <span wire:loading.remove wire:target="post({{ $item['entry_id'] }})">
+                                                        {{ __('fiscal_year_closing.depreciation.post_button') }}
+                                                    </span>
+                                                    <span wire:loading wire:target="post({{ $item['entry_id'] }})">
+                                                        {{ __('fiscal_year_closing.depreciation.posting') }}
+                                                    </span>
+                                                </x-ui.button>
+                                            </form>
+                                        @endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
                 </div>
             @endif
         </div>
