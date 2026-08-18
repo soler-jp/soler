@@ -190,7 +190,7 @@ class CreditCardPagesTest extends TestCase
             ->assertDontSee('未処理')
             ->html();
 
-        $this->assertMatchesRegularExpression('/<button[^>]*disabled[^>]*>\s*1月\s*<\/button>/', $html);
+        $this->assertMatchesRegularExpression('/<button[\s\S]*?disabled[\s\S]*?>\s*<span[^>]*>\s*1月\s*<\/span>[\s\S]*?<\/button>/', $html);
     }
 
     #[Test]

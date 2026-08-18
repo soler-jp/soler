@@ -316,6 +316,12 @@ class AccountTypeTransactionIndexTest extends TestCase
             ->call('selectPeriod', AccountTypeTransactionIndex::YEARLY_PERIOD)
             ->assertSee('1月売上')
             ->assertSee('2月売上');
+
+        $html = Livewire::actingAs($user)
+            ->test(AccountTypeTransactionIndex::class, ['kind' => 'revenue'])
+            ->html();
+
+        $this->assertStringContainsString('rounded-b-card border-x border-b border-line bg-surface p-4', $html);
     }
 
     #[Test]

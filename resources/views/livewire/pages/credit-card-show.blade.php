@@ -22,32 +22,33 @@
                 </div>
 
                 <div class="space-y-0">
-                    <div class="overflow-x-auto">
+                    <div class="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                         <x-ui.tab-list variant="connected" class="px-0 pt-0">
                             @foreach ($statementTabs as $tab)
-                                <button
-                                    type="button"
-                                    @disabled(! $tab['is_available'])
-                                    @if ($tab['is_available'] && $tab['id'] !== null)
+                                @if ($tab['is_available'] && $tab['id'] !== null)
+                                    <x-ui.tab
+                                        variant="connected"
+                                        :active="$activeStatementId === $tab['id']"
                                         wire:click="selectStatement({{ $tab['id'] }})"
-                                    @endif
-                                    @class([
-                                        'inline-flex items-center gap-2 rounded-t-card border px-3 py-2 text-sm font-semibold transition',
-                                        'relative z-10 border-line border-b-surface bg-surface text-content -mb-px shadow-card' => $activeStatementId === $tab['id'],
-                                        'border-l border-y border-r-0 border-line bg-surface-muted text-content-muted hover:bg-surface hover:text-content last:border-r last:border-line' => $activeStatementId !== $tab['id'],
-                                        'cursor-not-allowed bg-surface-muted text-content-muted/50 hover:bg-surface-muted hover:text-content-muted/50' => ! $tab['is_available'],
-                                    ])
-                                >
-                                    {{ $tab['label'] }}
-                                </button>
+                                    >
+                                        {{ $tab['label'] }}
+                                    </x-ui.tab>
+                                @else
+                                    <x-ui.tab
+                                        variant="connected"
+                                        :active="$activeStatementId === $tab['id']"
+                                        :disabled="! $tab['is_available']"
+                                    >
+                                        {{ $tab['label'] }}
+                                    </x-ui.tab>
+                                @endif
                             @endforeach
                         </x-ui.tab-list>
                     </div>
 
-                    <div class="-mt-px rounded-b-card border border-line bg-surface p-4">
-                        <div class="overflow-hidden rounded-card border border-line bg-surface">
-                            <div class="overflow-x-auto">
-                                <table class="min-w-full table-auto text-sm">
+                    <x-ui.tab-panel variant="connected">
+                        <div class="overflow-x-auto">
+                            <table class="min-w-full table-auto text-sm">
                                     <thead class="border-b border-line bg-surface-muted text-content">
                                         <tr>
                                             <th class="px-4 py-3 text-left font-semibold">{{ __('credit_cards.show.table.used_on') }}</th>
@@ -77,9 +78,8 @@
                                         @endforelse
                                     </tbody>
                                 </table>
-                            </div>
                         </div>
-                    </div>
+                    </x-ui.tab-panel>
                 </div>
             </div>
         @endif

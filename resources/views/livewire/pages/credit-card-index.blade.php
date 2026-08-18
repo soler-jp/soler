@@ -83,7 +83,7 @@
                 </x-ui.card>
             @else
                 <div class="space-y-0">
-                    <div class="overflow-x-auto">
+                    <div class="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                         <x-ui.tab-list variant="connected">
                             @foreach ($cards as $card)
                                 <x-ui.tab
@@ -97,11 +97,11 @@
                         </x-ui.tab-list>
                     </div>
 
-                    <div class="rounded-b-card border-x border-b border-line bg-surface p-4">
+                    <x-ui.tab-panel variant="connected">
                         @if ($selectedCreditCard !== null)
                             <livewire:pages.credit-card-show :credit-card="$selectedCreditCard" :preferred-statement-id="$preferredStatementId" :key="'credit-card-show-'.$selectedCreditCard->id.'-'.$detailVersion" />
                         @endif
-                    </div>
+                    </x-ui.tab-panel>
                 </div>
             @endif
         </div>

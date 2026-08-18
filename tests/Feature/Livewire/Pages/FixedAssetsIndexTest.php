@@ -77,6 +77,69 @@ class FixedAssetsIndexTest extends TestCase
     }
 
     #[Test]
+    public function 複数カテゴリがあると接続型タブパネルで一覧を表示する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user);
+
+        FixedAsset::factory()->create([
+            'business_unit_id' => $unit->id,
+            'name' => '車両資産',
+            'asset_category' => FixedAsset::ASSET_CATEGORY_NEW_LIGHT_CAR,
+            'account_id' => $unit->getAccountByName('車両運搬具')->id,
+        ]);
+        FixedAsset::factory()->create([
+            'business_unit_id' => $unit->id,
+            'name' => '備品資産',
+            'asset_category' => FixedAsset::ASSET_CATEGORY_NEW_STANDARD_CAR,
+            'account_id' => $unit->getAccountByName('工具器具備品')->id,
+        ]);
+
+        $html = Livewire::actingAs($user)
+            ->test(FixedAssetsIndex::class)
+            ->assertSee(__('fixed_assets.panel.tabs.all'))
+            ->assertSee('車両運搬具')
+            ->assertSee('工具器具備品')
+            ->html();
+
+        $this->assertStringContainsString('rounded-b-card border-x border-b border-line bg-surface p-4 overflow-x-auto', $html);
+    }
+
+    #[Test]
+    public function カテゴリタブを切り替えると対象カテゴリの固定資産だけ表示する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user);
+
+        FixedAsset::factory()->create([
+            'business_unit_id' => $unit->id,
+            'name' => '車両資産',
+            'asset_category' => FixedAsset::ASSET_CATEGORY_NEW_LIGHT_CAR,
+            'account_id' => $unit->getAccountByName('車両運搬具')->id,
+        ]);
+        FixedAsset::factory()->create([
+            'business_unit_id' => $unit->id,
+            'name' => '建物資産',
+            'asset_category' => FixedAsset::ASSET_CATEGORY_NEW_STANDARD_CAR,
+            'account_id' => $unit->getAccountByName('建物附属設備')->id,
+        ]);
+
+        Livewire::actingAs($user)
+            ->test(FixedAssetsIndex::class)
+            ->assertSet('active_category', FixedAssetsIndex::CATEGORY_ALL)
+            ->assertSee('車両資産')
+            ->assertSee('建物資産')
+            ->call('setActiveCategory', '車両運搬具')
+            ->assertSet('active_category', '車両運搬具')
+            ->assertSee('車両資産')
+            ->assertDontSee('建物資産')
+            ->call('setActiveCategory', '建物附属設備')
+            ->assertSet('active_category', '建物附属設備')
+            ->assertSee('建物資産')
+            ->assertDontSee('車両資産');
+    }
+
+    #[Test]
     public function 編集可能な資産の行に編集ボタンが表示される(): void
     {
         $user = User::factory()->create();

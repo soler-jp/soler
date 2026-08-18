@@ -80,7 +80,7 @@
                 </div>
             @else
                 <div class="space-y-0">
-                    <div class="overflow-x-auto">
+                    <div class="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                         <x-ui.tab-list variant="connected">
                             @foreach ($this->monthTabs() as $month)
                                 <x-ui.tab
@@ -88,8 +88,6 @@
                                     wire:click="selectPeriod('{{ $month['year_month'] }}')"
                                     :active="$selectedPeriod === $month['year_month']"
                                     :count="$month['transaction_count']"
-                                    :active-class="$palette['tabActive']"
-                                    :inactive-class="$palette['tabInactive']"
                                     active-count-class="{{ $palette['tabCountActive'] }}"
                                     inactive-count-class="{{ $palette['tabCountInactive'] }}"
                                 >
@@ -102,8 +100,6 @@
                                 wire:click="selectPeriod('{{ \App\Livewire\Pages\AccountTypeTransactionIndex::YEARLY_PERIOD }}')"
                                 :active="$selectedPeriod === \App\Livewire\Pages\AccountTypeTransactionIndex::YEARLY_PERIOD"
                                 :count="count($transactions)"
-                                :active-class="$palette['tabActive']"
-                                :inactive-class="$palette['tabInactive']"
                                 active-count-class="{{ $palette['tabCountActive'] }}"
                                 inactive-count-class="{{ $palette['tabCountInactive'] }}"
                             >
@@ -112,7 +108,7 @@
                         </x-ui.tab-list>
                     </div>
 
-                    <div class="rounded-b-card border-x border-b border-line bg-surface p-4">
+                    <x-ui.tab-panel variant="connected">
                         <x-transactions.table
                             :transactions="$this->visibleTransactions()"
                             :account-type="$accountType"
@@ -129,7 +125,7 @@
                             :expense-debit-header="$this->debitHeader()"
                             :expense-credit-header="$this->creditHeader()"
                         />
-                    </div>
+                    </x-ui.tab-panel>
                 </div>
             @endif
 

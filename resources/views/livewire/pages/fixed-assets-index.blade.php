@@ -63,36 +63,36 @@
             @endif
 
             {{-- 固定資産一覧 --}}
-            <section class="space-y-2">
+            <section>
                 @if ($this->fixedAssets->isEmpty())
                     <p class="text-sm text-content-muted">{{ __('fixed_assets.panel.empty') }}</p>
                 @else
                     @php $categories = $this->assetCategories(); @endphp
-                    @if (count($categories) > 1)
-                        <div class="flex flex-wrap gap-1 border-b border-line" role="tablist">
-                            @foreach (array_merge([\App\Livewire\Pages\FixedAssetsIndex::CATEGORY_ALL], $categories) as $tab)
-                                @php
-                                    $isActive = $active_category === $tab;
-                                    $label = $tab === \App\Livewire\Pages\FixedAssetsIndex::CATEGORY_ALL
-                                        ? __('fixed_assets.panel.tabs.all')
-                                        : $tab;
-                                @endphp
-                                <button type="button"
-                                    wire:click="setActiveCategory(@js($tab))"
-                                    role="tab"
-                                    aria-selected="{{ $isActive ? 'true' : 'false' }}"
-                                    @class([
-                                        'px-3 py-1.5 text-sm rounded-t-control border border-b-0 -mb-px',
-                                        'bg-surface text-content border-line font-semibold' => $isActive,
-                                        'bg-transparent text-content-muted border-transparent hover:text-content' => ! $isActive,
-                                    ])>
-                                    {{ $label }}
-                                </button>
-                            @endforeach
+                    @php $hasTabs = count($categories) > 1; @endphp
+                    @if ($hasTabs)
+                        <div class="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                            <x-ui.tab-list variant="connected">
+                                @foreach (array_merge([\App\Livewire\Pages\FixedAssetsIndex::CATEGORY_ALL], $categories) as $tab)
+                                    @php
+                                        $label = $tab === \App\Livewire\Pages\FixedAssetsIndex::CATEGORY_ALL
+                                            ? __('fixed_assets.panel.tabs.all')
+                                            : $tab;
+                                    @endphp
+                                    <x-ui.tab
+                                        variant="connected"
+                                        wire:click="setActiveCategory('{{ $tab }}')"
+                                        :active="$active_category === $tab"
+                                        role="tab"
+                                        aria-selected="{{ $active_category === $tab ? 'true' : 'false' }}"
+                                    >
+                                        {{ $label }}
+                                    </x-ui.tab>
+                                @endforeach
+                            </x-ui.tab-list>
                         </div>
                     @endif
 
-                    <div class="overflow-x-auto">
+                    <x-dynamic-component :component="$hasTabs ? 'ui.tab-panel' : 'ui.card-body'" variant="connected" class="overflow-x-auto">
                         <table class="w-full text-sm">
                             <thead class="text-left text-content-muted border-b border-line">
                                 <tr>
@@ -293,7 +293,7 @@
                                 @endforeach
                             </tbody>
                         </table>
-                    </div>
+                    </x-dynamic-component>
                 @endif
             </section>
 
