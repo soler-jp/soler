@@ -26,7 +26,7 @@ class FiscalYearIndexTest extends TestCase
         Livewire::actingAs($user)
             ->test(FiscalYearIndex::class)
             ->call('switchFiscalYear', $fiscalYear2025->id)
-            ->assertSee('2025年度を表示中に切り替えました。');
+            ->assertRedirectToRoute('dashboard');
 
         $unit->refresh();
 

@@ -65,7 +65,7 @@ class FiscalYearIndex extends Component
         'capital_entry' => null,
     ];
 
-    public function switchFiscalYear(int $fiscalYearId): void
+    public function switchFiscalYear(int $fiscalYearId)
     {
         $this->resetMessages();
         $this->closeClosingWorkspace();
@@ -83,6 +83,8 @@ class FiscalYearIndex extends Component
         $businessUnit->activateFiscalYear($fiscalYear, auth()->user());
 
         $this->noticeMessage = sprintf('%d年度を表示中に切り替えました。', $fiscalYear->year);
+
+        return $this->redirectRoute('dashboard', navigate: true);
     }
 
     public function openCloseConfirm(int $fiscalYearId): void
