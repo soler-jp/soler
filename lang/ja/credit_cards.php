@@ -85,6 +85,7 @@ return [
             'hide_more' => '閉じる ▲',
             'memo_placeholder' => 'メモ(任意)',
             'submit' => '登録',
+            'submit_verb' => '登録する',
             'unsaved' => '未保存',
             'cancel' => '取消',
             'cancel_confirm' => 'この明細の仕訳登録を取り消しますか？',

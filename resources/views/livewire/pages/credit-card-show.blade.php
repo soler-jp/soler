@@ -91,7 +91,6 @@
                                             </div>
                                         </th>
                                         <th class="w-full px-3 py-3 text-left font-semibold">{{ __('credit_cards.show.table.account') }}</th>
-                                        <th class="w-px whitespace-nowrap px-3 py-3 text-center font-semibold">{{ __('credit_cards.show.table.register') }}</th>
                                     </tr>
                                 </thead>
                                 <tbody class="divide-y divide-line">
@@ -163,12 +162,23 @@
                                                                 <button type="button"
                                                                     wire:click="selectDebitSubAccount({{ $line['id'] }}, {{ $option['id'] }})"
                                                                     @class([
-                                                                        'px-2.5 py-1 text-xs font-medium rounded-control border transition focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1',
-                                                                        'bg-action-primary text-action-primary-fg border-transparent font-semibold ring-2 ring-action-primary/50 shadow-sm hover:bg-action-primary-hover' => $isSelected,
-                                                                        'bg-surface text-content border-line hover:bg-surface-muted hover:border-content-muted hover:shadow-sm' => ! $isSelected,
+                                                                        'inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-control border transition focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1',
+                                                                        'bg-surface-selected border-brand text-content font-semibold hover:bg-surface-muted' => $isSelected,
+                                                                        'bg-surface text-content border-line font-medium hover:bg-surface-muted hover:border-content-muted hover:shadow-sm' => ! $isSelected,
                                                                     ])>
+                                                                    @if ($isSelected)
+                                                                        <span class="text-brand" aria-hidden="true">✓</span>
+                                                                    @endif
                                                                     {{ $option['label'] }}
                                                                 </button>
+                                                                @if ($isSelected)
+                                                                    <button type="button"
+                                                                        wire:click="registerLine({{ $line['id'] }})"
+                                                                        class="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold rounded-control bg-action-primary text-action-primary-fg shadow-sm hover:bg-action-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1">
+                                                                        {{ __('credit_cards.show.register.submit_verb') }}
+                                                                        <span aria-hidden="true">→</span>
+                                                                    </button>
+                                                                @endif
                                                             @endforeach
                                                             @if ($isExpanded)
                                                                 @foreach ($expandedExpenseSubAccounts as $option)
@@ -176,12 +186,23 @@
                                                                     <button type="button"
                                                                         wire:click="selectDebitSubAccount({{ $line['id'] }}, {{ $option['id'] }})"
                                                                         @class([
-                                                                            'px-2.5 py-1 text-xs font-medium rounded-control border transition focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1',
-                                                                            'bg-action-primary text-action-primary-fg border-transparent font-semibold ring-2 ring-action-primary/50 shadow-sm hover:bg-action-primary-hover' => $isSelected,
-                                                                            'bg-surface text-content border-line hover:bg-surface-muted hover:border-content-muted hover:shadow-sm' => ! $isSelected,
+                                                                            'inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-control border transition focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1',
+                                                                            'bg-surface-selected border-brand text-content font-semibold hover:bg-surface-muted' => $isSelected,
+                                                                            'bg-surface text-content border-line font-medium hover:bg-surface-muted hover:border-content-muted hover:shadow-sm' => ! $isSelected,
                                                                         ])>
+                                                                        @if ($isSelected)
+                                                                            <span class="text-brand" aria-hidden="true">✓</span>
+                                                                        @endif
                                                                         {{ $option['label'] }}
                                                                     </button>
+                                                                    @if ($isSelected)
+                                                                        <button type="button"
+                                                                            wire:click="registerLine({{ $line['id'] }})"
+                                                                            class="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold rounded-control bg-action-primary text-action-primary-fg shadow-sm hover:bg-action-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1">
+                                                                            {{ __('credit_cards.show.register.submit_verb') }}
+                                                                            <span aria-hidden="true">→</span>
+                                                                        </button>
+                                                                    @endif
                                                                 @endforeach
                                                             @endif
                                                             @if (! empty($expandedExpenseSubAccounts))
@@ -212,6 +233,12 @@
                                                         @if ($line['memo'])
                                                             <span class="text-xs text-content-muted">{{ $line['memo'] }}</span>
                                                         @endif
+                                                        <button type="button"
+                                                            wire:click="cancelLineRegistration({{ $line['id'] }})"
+                                                            wire:confirm="{{ __('credit_cards.show.register.cancel_confirm') }}"
+                                                            class="ml-auto inline-flex items-center px-2.5 py-1 text-xs font-medium rounded-control border border-line bg-surface text-content-muted hover:bg-surface-muted hover:border-content-muted hover:text-content focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1">
+                                                            {{ __('credit_cards.show.register.cancel') }}
+                                                        </button>
                                                         @error('lineForms.'.$line['id'])
                                                             <p class="w-full text-xs text-status-danger">{{ $message }}</p>
                                                         @enderror
@@ -223,36 +250,10 @@
                                                 @endif
                                             </td>
 
-                                            {{-- 登録アクション (1カラム、垂直中央) --}}
-                                            <td class="w-px whitespace-nowrap px-3 py-3 text-center align-middle">
-                                                @if ($line['is_unreviewed'])
-                                                    <div class="flex flex-col items-center gap-1">
-                                                        <x-ui.button variant="primary"
-                                                            wire:click="registerLine({{ $line['id'] }})"
-                                                            :disabled="$selectedId === null"
-                                                            class="px-3 py-1.5 text-xs">
-                                                            {{ __('credit_cards.show.register.submit') }}
-                                                        </x-ui.button>
-                                                        @if ($hasPendingSelection)
-                                                            <span class="inline-flex items-center gap-1 text-[10px] font-medium text-status-warning-fg">
-                                                                <span class="h-1.5 w-1.5 rounded-full bg-status-warning-fg animate-pulse" aria-hidden="true"></span>
-                                                                {{ __('credit_cards.show.register.unsaved') }}
-                                                            </span>
-                                                        @endif
-                                                    </div>
-                                                @elseif ($line['is_registered'])
-                                                    <x-ui.button variant="secondary"
-                                                        wire:click="cancelLineRegistration({{ $line['id'] }})"
-                                                        wire:confirm="{{ __('credit_cards.show.register.cancel_confirm') }}"
-                                                        class="px-3 py-1.5 text-xs">
-                                                        {{ __('credit_cards.show.register.cancel') }}
-                                                    </x-ui.button>
-                                                @endif
-                                            </td>
                                         </tr>
                                     @empty
                                         <tr>
-                                            <td colspan="5" class="px-4 py-8 text-center text-sm text-content-muted">
+                                            <td colspan="4" class="px-4 py-8 text-center text-sm text-content-muted">
                                                 {{ __('credit_cards.show.no_lines') }}
                                             </td>
                                         </tr>
