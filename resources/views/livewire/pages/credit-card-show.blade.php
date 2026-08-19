@@ -73,24 +73,25 @@
                                 $taxOptions = collect(\App\Livewire\Pages\CreditCardShow::TAX_OPTIONS)
                                     ->mapWithKeys(fn ($opt) => [$opt => __('credit_cards.show.tax_options.'.$opt)])
                                     ->all();
-                                $columnCount = 5
-                                    + ($isTaxable && $showTaxColumn ? 1 : 0)
-                                    + ($showBusinessRatioColumn ? 1 : 0);
                             @endphp
                             <table class="min-w-full table-auto text-sm">
                                 <thead class="border-b border-line bg-surface-muted text-content">
                                     <tr>
-                                        <th wire:key="th-used-on" class="w-px whitespace-nowrap px-3 py-3 text-left font-semibold">{{ __('credit_cards.show.table.used_on') }}</th>
-                                        <th wire:key="th-description" class="w-px whitespace-nowrap px-3 py-3 text-left font-semibold">{{ __('credit_cards.show.table.description') }}</th>
-                                        <th wire:key="th-amount" class="w-px whitespace-nowrap px-3 py-3 text-right font-semibold">{{ __('credit_cards.show.table.amount') }}</th>
-                                        @if ($isTaxable && $showTaxColumn)
-                                            <th wire:key="th-tax" class="w-px whitespace-nowrap px-3 py-3 text-left font-semibold">{{ __('credit_cards.show.table.tax') }}</th>
-                                        @endif
-                                        <th wire:key="th-account" class="w-full px-3 py-3 text-left font-semibold">{{ __('credit_cards.show.table.account') }}</th>
-                                        @if ($showBusinessRatioColumn)
-                                            <th wire:key="th-business-ratio" class="w-px whitespace-nowrap px-3 py-3 text-right font-semibold">{{ __('credit_cards.show.table.business_ratio') }}</th>
-                                        @endif
-                                        <th wire:key="th-register" class="w-px whitespace-nowrap px-3 py-3 text-center font-semibold">{{ __('credit_cards.show.table.register') }}</th>
+                                        <th class="w-px whitespace-nowrap px-3 py-3 text-left font-semibold">{{ __('credit_cards.show.table.used_on') }}</th>
+                                        <th class="w-px whitespace-nowrap px-3 py-3 text-left font-semibold">{{ __('credit_cards.show.table.description') }}</th>
+                                        <th class="w-px whitespace-nowrap px-3 py-3 text-right font-semibold">
+                                            <div class="flex flex-col items-end leading-tight">
+                                                <span>{{ __('credit_cards.show.table.amount') }}</span>
+                                                @if ($isTaxable && $showTaxColumn)
+                                                    <span class="text-xs font-normal text-content-muted">{{ __('credit_cards.show.table.tax') }}</span>
+                                                @endif
+                                                @if ($showBusinessRatioColumn)
+                                                    <span class="text-xs font-normal text-content-muted">{{ __('credit_cards.show.table.business_ratio') }}</span>
+                                                @endif
+                                            </div>
+                                        </th>
+                                        <th class="w-full px-3 py-3 text-left font-semibold">{{ __('credit_cards.show.table.account') }}</th>
+                                        <th class="w-px whitespace-nowrap px-3 py-3 text-center font-semibold">{{ __('credit_cards.show.table.register') }}</th>
                                     </tr>
                                 </thead>
                                 <tbody class="divide-y divide-line">
@@ -107,34 +108,50 @@
                                             $hasPendingSelection = $line['is_unreviewed'] && $selectedId !== null;
                                         @endphp
                                         <tr wire:key="credit-card-line-{{ $line['key'] }}" class="bg-surface text-content">
-                                            <td class="w-px whitespace-nowrap px-3 py-3 align-middle">{{ $line['used_on'] }}</td>
-                                            <td class="w-px whitespace-nowrap px-3 py-3 align-middle">{{ $line['description'] }}</td>
-                                            <td class="w-px whitespace-nowrap px-3 py-3 text-right font-semibold align-middle">{{ $line['amount'] }}</td>
+                                            <td class="w-px whitespace-nowrap px-3 py-3 align-top">{{ $line['used_on'] }}</td>
+                                            <td class="w-px whitespace-nowrap px-3 py-3 align-top">{{ $line['description'] }}</td>
 
-                                            {{-- 消費税 --}}
-                                            @if ($isTaxable && $showTaxColumn)
-                                                <td wire:key="td-tax-{{ $line['id'] }}" class="w-px whitespace-nowrap px-3 py-3 align-middle">
-                                                    @if ($line['is_unreviewed'])
-                                                        <div class="inline-flex rounded-control border border-line overflow-hidden bg-surface">
-                                                            @foreach ($taxOptions as $taxKey => $taxLabel)
-                                                                @php $isTaxSelected = (string) $form['tax_option'] === (string) $taxKey; @endphp
-                                                                <button type="button"
-                                                                    wire:click="$set('lineForms.{{ $line['id'] }}.tax_option', '{{ $taxKey }}')"
-                                                                    @class([
-                                                                        'px-2.5 py-1 text-xs font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:z-10',
-                                                                        'bg-action-primary text-action-primary-fg font-semibold' => $isTaxSelected,
-                                                                        'text-content hover:bg-surface-muted' => ! $isTaxSelected,
-                                                                        'border-l border-line' => ! $loop->first,
-                                                                    ])>
-                                                                    {{ $taxLabel }}
-                                                                </button>
-                                                            @endforeach
-                                                        </div>
-                                                    @else
-                                                        <span class="text-xs text-content-muted">—</span>
+                                            {{-- 金額 (+ 消費税 + 家事按分 の縦積み) --}}
+                                            <td class="w-px whitespace-nowrap px-3 py-3 text-right align-top">
+                                                <div class="flex flex-col items-end gap-1">
+                                                    <span class="font-semibold tabular-nums">{{ $line['amount'] }}</span>
+
+                                                    @if ($isTaxable && $showTaxColumn)
+                                                        @if ($line['is_unreviewed'])
+                                                            <div class="inline-flex rounded-control border border-line overflow-hidden bg-surface">
+                                                                @foreach ($taxOptions as $taxKey => $taxLabel)
+                                                                    @php $isTaxSelected = (string) $form['tax_option'] === (string) $taxKey; @endphp
+                                                                    <button type="button"
+                                                                        wire:click="$set('lineForms.{{ $line['id'] }}.tax_option', '{{ $taxKey }}')"
+                                                                        @class([
+                                                                            'px-2 py-0.5 text-xs font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:z-10',
+                                                                            'bg-action-primary text-action-primary-fg font-semibold' => $isTaxSelected,
+                                                                            'text-content hover:bg-surface-muted' => ! $isTaxSelected,
+                                                                            'border-l border-line' => ! $loop->first,
+                                                                        ])>
+                                                                        {{ $taxLabel }}
+                                                                    </button>
+                                                                @endforeach
+                                                            </div>
+                                                        @else
+                                                            <span class="text-xs text-content-muted">—</span>
+                                                        @endif
                                                     @endif
-                                                </td>
-                                            @endif
+
+                                                    @if ($showBusinessRatioColumn)
+                                                        @if ($line['is_unreviewed'])
+                                                            <div class="inline-flex items-center gap-1">
+                                                                <input type="text" inputmode="numeric" pattern="\d*" maxlength="3"
+                                                                    wire:model.defer="lineForms.{{ $line['id'] }}.business_ratio"
+                                                                    class="w-14 rounded-control border border-line bg-surface px-2 py-0.5 text-xs text-right tabular-nums text-content hover:border-content-muted focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent" />
+                                                                <span class="text-xs text-content-muted">%</span>
+                                                            </div>
+                                                        @else
+                                                            <span class="text-xs text-content-muted">—</span>
+                                                        @endif
+                                                    @endif
+                                                </div>
+                                            </td>
 
                                             {{-- 勘定科目 / メモ or ステータス --}}
                                             <td class="w-full px-3 py-3 align-top">
@@ -206,22 +223,6 @@
                                                 @endif
                                             </td>
 
-                                            {{-- 家事按分 --}}
-                                            @if ($showBusinessRatioColumn)
-                                                <td wire:key="td-ratio-{{ $line['id'] }}" class="w-px whitespace-nowrap px-3 py-3 align-middle text-right">
-                                                    @if ($line['is_unreviewed'])
-                                                        <div class="inline-flex items-center gap-1">
-                                                            <input type="text" inputmode="numeric" pattern="\d*" maxlength="3"
-                                                                wire:model.defer="lineForms.{{ $line['id'] }}.business_ratio"
-                                                                class="w-14 rounded-control border border-line bg-surface px-2 py-1 text-sm text-right tabular-nums text-content hover:border-content-muted focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent" />
-                                                            <span class="text-xs text-content-muted">%</span>
-                                                        </div>
-                                                    @else
-                                                        <span class="text-xs text-content-muted">—</span>
-                                                    @endif
-                                                </td>
-                                            @endif
-
                                             {{-- 登録アクション (1カラム、垂直中央) --}}
                                             <td class="w-px whitespace-nowrap px-3 py-3 text-center align-middle">
                                                 @if ($line['is_unreviewed'])
@@ -251,7 +252,7 @@
                                         </tr>
                                     @empty
                                         <tr>
-                                            <td colspan="{{ $columnCount }}" class="px-4 py-8 text-center text-sm text-content-muted">
+                                            <td colspan="5" class="px-4 py-8 text-center text-sm text-content-muted">
                                                 {{ __('credit_cards.show.no_lines') }}
                                             </td>
                                         </tr>
