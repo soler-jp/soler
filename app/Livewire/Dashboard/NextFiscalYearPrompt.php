@@ -18,6 +18,12 @@ class NextFiscalYearPrompt extends Component
 
     public int $nextYear;
 
+    public bool $currentYearIsTaxable = false;
+
+    public bool $showConfirmDialog = false;
+
+    public ?string $nextYearTaxSelection = null;
+
     public ?string $errorMessage = null;
 
     public function mount(BusinessUnit $businessUnit): void
@@ -31,9 +37,35 @@ class NextFiscalYearPrompt extends Component
         $this->businessUnitId = $businessUnit->id;
         $this->currentYear = $currentFiscalYear->year;
         $this->nextYear = $currentFiscalYear->year + 1;
+        $this->currentYearIsTaxable = (bool) $currentFiscalYear->is_taxable;
+    }
+
+    public function openConfirmDialog(): void
+    {
+        $this->errorMessage = null;
+        $this->nextYearTaxSelection = null;
+        $this->showConfirmDialog = true;
+    }
+
+    public function closeConfirmDialog(): void
+    {
+        $this->showConfirmDialog = false;
     }
 
     public function start(): mixed
+    {
+        $this->errorMessage = null;
+
+        if (! in_array($this->nextYearTaxSelection, ['taxable', 'tax_exempt'], true)) {
+            $this->errorMessage = '税区分を選択してください。';
+
+            return null;
+        }
+
+        return $this->createNextFiscalYear($this->nextYearTaxSelection === 'taxable');
+    }
+
+    private function createNextFiscalYear(bool $isTaxable): mixed
     {
         $this->errorMessage = null;
 
@@ -48,21 +80,28 @@ class NextFiscalYearPrompt extends Component
 
         if ($currentFiscalYear === null) {
             $this->errorMessage = '現在の会計年度が設定されていません。';
+            $this->showConfirmDialog = false;
 
             return null;
         }
 
         if ($businessUnit->fiscalYears()->where('year', $currentFiscalYear->year + 1)->exists()) {
             $this->errorMessage = '翌年度はすでに作成されています。';
+            $this->showConfirmDialog = false;
 
             return null;
         }
 
         try {
-            $nextFiscalYear = $businessUnit->createNextFiscalYearFrom($currentFiscalYear, $user);
+            $nextFiscalYear = $businessUnit->createNextFiscalYearFrom(
+                $currentFiscalYear,
+                $user,
+                isTaxable: $isTaxable,
+            );
             $businessUnit->activateFiscalYear($nextFiscalYear, $user);
         } catch (AuthorizationException|DomainException|InvalidArgumentException $exception) {
             $this->errorMessage = $exception->getMessage();
+            $this->showConfirmDialog = false;
 
             return null;
         }

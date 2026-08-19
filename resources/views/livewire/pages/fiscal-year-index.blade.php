@@ -239,45 +239,21 @@
                         <div class="mt-4">
                             <div>
                                 <p class="text-sm font-medium text-content">{{ __('fiscal_years.rollover_dialog.taxable_heading') }}</p>
-                                <div class="mt-2 grid gap-2">
-                                    <label @class([
-                                        'flex cursor-pointer items-start gap-3 rounded-card border px-3 py-3 transition',
-                                        'border-line bg-surface hover:bg-surface-muted' => $nextYearIsTaxable !== false,
-                                        'border-action-primary bg-action-primary text-action-primary-fg' => $nextYearIsTaxable === false,
-                                    ])>
-                                        <input type="radio" wire:model.live="nextYearIsTaxable" value="0" class="sr-only">
-                                        <span>
-                                            <span @class([
-                                                'block text-sm font-semibold',
-                                                'text-content' => $nextYearIsTaxable !== false,
-                                                'text-action-primary-fg' => $nextYearIsTaxable === false,
-                                            ])>{{ __('fiscal_years.rollover_dialog.tax_exempt') }}</span>
-                                            <span @class([
-                                                'block text-xs',
-                                                'text-content-muted' => $nextYearIsTaxable !== false,
-                                                'text-action-primary-fg' => $nextYearIsTaxable === false,
-                                            ])>{{ __('fiscal_years.rollover_dialog.tax_exempt_description') }}</span>
-                                        </span>
-                                    </label>
-                                    <label @class([
-                                        'flex cursor-pointer items-start gap-3 rounded-card border px-3 py-3 transition',
-                                        'border-line bg-surface hover:bg-surface-muted' => $nextYearIsTaxable !== true,
-                                        'border-action-primary bg-action-primary text-action-primary-fg' => $nextYearIsTaxable === true,
-                                    ])>
-                                        <input type="radio" wire:model.live="nextYearIsTaxable" value="1" class="sr-only">
-                                        <span>
-                                            <span @class([
-                                                'block text-sm font-semibold',
-                                                'text-content' => $nextYearIsTaxable !== true,
-                                                'text-action-primary-fg' => $nextYearIsTaxable === true,
-                                            ])>{{ __('fiscal_years.rollover_dialog.taxable') }}</span>
-                                            <span @class([
-                                                'block text-xs',
-                                                'text-content-muted' => $nextYearIsTaxable !== true,
-                                                'text-action-primary-fg' => $nextYearIsTaxable === true,
-                                            ])>{{ __('fiscal_years.rollover_dialog.taxable_description') }}</span>
-                                        </span>
-                                    </label>
+                                <div role="radiogroup" class="mt-2 grid gap-2">
+                                    <x-ui.radio-card
+                                        value="0"
+                                        :checked="$nextYearIsTaxable === false"
+                                        :label="__('fiscal_years.rollover_dialog.tax_exempt')"
+                                        :description="__('fiscal_years.rollover_dialog.tax_exempt_description')"
+                                        wire:model.live="nextYearIsTaxable"
+                                    />
+                                    <x-ui.radio-card
+                                        value="1"
+                                        :checked="$nextYearIsTaxable === true"
+                                        :label="__('fiscal_years.rollover_dialog.taxable')"
+                                        :description="__('fiscal_years.rollover_dialog.taxable_description')"
+                                        wire:model.live="nextYearIsTaxable"
+                                    />
                                 </div>
                             </div>
                         </div>
