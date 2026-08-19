@@ -106,9 +106,16 @@
                                             $isExpanded = $expandedPickerLineId === $line['id'];
                                             $hasPendingSelection = $line['is_unreviewed'] && $selectedId !== null;
                                         @endphp
-                                        <tr wire:key="credit-card-line-{{ $line['key'] }}" class="bg-surface text-content">
-                                            <td class="w-px whitespace-nowrap px-3 py-3 align-top">{{ $line['used_on'] }}</td>
-                                            <td class="w-px whitespace-nowrap px-3 py-3 align-top">{{ $line['description'] }}</td>
+                                        <tr wire:key="credit-card-line-{{ $line['key'] }}"
+                                            @class([
+                                                'bg-surface',
+                                                'text-content' => ! $line['is_out_of_range'],
+                                                'text-content-muted' => $line['is_out_of_range'],
+                                            ])>
+                                            <td class="w-px whitespace-nowrap px-3 py-3 align-top tabular-nums">{{ $line['used_on'] }}</td>
+                                            <td class="px-3 py-3 align-top">
+                                                <div class="w-[27rem] break-all">{{ $line['description'] }}</div>
+                                            </td>
 
                                             {{-- 金額 (+ 消費税 + 家事按分 の縦積み) --}}
                                             <td class="w-px whitespace-nowrap px-3 py-3 text-right align-top">
@@ -154,7 +161,11 @@
 
                                             {{-- 勘定科目 / メモ or ステータス --}}
                                             <td class="w-full px-3 py-3 align-top">
-                                                @if ($line['is_unreviewed'])
+                                                @if ($line['is_out_of_range'])
+                                                    <span class="text-xs text-content-muted italic">
+                                                        {{ __('credit_cards.show.register.out_of_range', ['year' => $activeYearNumber]) }}
+                                                    </span>
+                                                @elseif ($line['is_unreviewed'])
                                                     <div class="space-y-2">
                                                         <div class="flex flex-wrap items-center gap-1.5">
                                                             @foreach ($standardExpenseSubAccounts as $option)

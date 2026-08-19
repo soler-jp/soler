@@ -601,6 +601,47 @@ class CreditCardPagesTest extends TestCase
     }
 
     #[Test]
+    public function 会計年度の期間外の明細行は経費にならない旨を表示する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'カード期間外']);
+        $fiscalYear = $unit->createFiscalYear(2026, $user);
+        $unit->activateFiscalYear($fiscalYear, $user);
+
+        $creditCard = $unit->createCreditCard([
+            'name' => 'Orico VISA (8765)',
+            'issuer_name' => 'Orico',
+            'network' => 'visa',
+            'last_four' => '8765',
+            'ownership_type' => CreditCard::OWNERSHIP_TYPE_BUSINESS,
+            'parser_key' => 'orico_csv_v1',
+            'is_active' => true,
+        ], $user);
+
+        $statement = CreditCardStatement::factory()->create([
+            'credit_card_id' => $creditCard->id,
+            'statement_year' => 2026,
+            'statement_month' => 1,
+        ]);
+
+        // 2025年12月の利用（2026年度の期間外）
+        CreditCardStatementLine::factory()->create([
+            'credit_card_statement_id' => $statement->id,
+            'used_on' => '2025-12-28',
+            'merchant_name' => '年またぎ利用',
+            'description' => '年またぎ利用',
+            'amount' => 1_000,
+            'status' => CreditCardStatementLine::STATUS_UNREVIEWED,
+            'is_active' => true,
+        ]);
+
+        Livewire::actingAs($user)
+            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->call('selectStatement', $statement->id)
+            ->assertSee('2026年の経費にはなりません');
+    }
+
+    #[Test]
     public function 詳細ページの行から勘定科目を選んで仕訳登録できる(): void
     {
         $user = User::factory()->create();

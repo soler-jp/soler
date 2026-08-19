@@ -236,15 +236,20 @@ class CreditCardShow extends Component
         $activeStatement = $statements->firstWhere('id', $this->activeStatementId);
         $expenseGroups = auth()->user()->selectedBusinessUnitOrFail()->expenseSubAccountGroups();
 
+        $activeYearStart = is_array($activeYear) ? CarbonImmutable::parse($activeYear['start_date'])->startOfDay() : null;
+        $activeYearEnd = is_array($activeYear) ? CarbonImmutable::parse($activeYear['end_date'])->endOfDay() : null;
+        $activeYearNumber = is_array($activeYear) ? (int) $activeYear['sort_year'] : null;
+
         return view('livewire.pages.credit-card-show', [
             'activeYearLabel' => $activeYear['label'] ?? null,
+            'activeYearNumber' => $activeYearNumber,
             'hasAnyStatements' => $statements->isNotEmpty(),
             'hasPreviousYear' => is_int($activeYearIndex) && $yearKeys->has($activeYearIndex + 1),
             'hasNextYear' => is_int($activeYearIndex) && $activeYearIndex > 0,
             'statementTabs' => $statementTabs->all(),
             'activeStatement' => $activeStatement,
             'lines' => $activeStatement instanceof CreditCardStatement
-                ? $this->statementLines($activeStatement)
+                ? $this->statementLines($activeStatement, $activeYearStart, $activeYearEnd)
                 : [],
             'standardExpenseSubAccounts' => $this->buildPickerOptions($expenseGroups['standard']),
             'expandedExpenseSubAccounts' => $this->buildPickerOptions($expenseGroups['expanded']),
@@ -339,9 +344,9 @@ class CreditCardShow extends Component
     }
 
     /**
-     * @return array<int, array{id: int, key: string, used_on: string, description: string, amount: string, status: string, status_label: string, is_unreviewed: bool, is_registered: bool, registered_account_label: ?string, memo: ?string}>
+     * @return array<int, array{id: int, key: string, used_on: string, description: string, amount: string, status: string, status_label: string, is_unreviewed: bool, is_registered: bool, registered_account_label: ?string, memo: ?string, is_out_of_range: bool}>
      */
-    private function statementLines(CreditCardStatement $statement): array
+    private function statementLines(CreditCardStatement $statement, ?CarbonImmutable $activeYearStart = null, ?CarbonImmutable $activeYearEnd = null): array
     {
         $lines = $statement->lines
             ->where('is_active', true)
@@ -382,21 +387,30 @@ class CreditCardShow extends Component
                 });
 
         return $lines
-            ->map(fn (CreditCardStatementLine $line): array => [
-                'id' => $line->id,
-                'key' => (string) $line->id,
-                'used_on' => $line->used_on?->format('m-d') ?? '-',
-                'description' => $line->description ?: $line->merchant_name ?: __('credit_cards.show.no_description'),
-                'amount' => number_format($line->amount),
-                'status' => $line->status,
-                'status_label' => __('credit_cards.line_statuses.'.$line->status),
-                'is_unreviewed' => $line->status === CreditCardStatementLine::STATUS_UNREVIEWED,
-                'is_registered' => $line->status === CreditCardStatementLine::STATUS_REGISTERED,
-                'registered_account_label' => $line->transaction_id !== null
-                    ? ($registeredAccountLabels[$line->transaction_id] ?? null)
-                    : null,
-                'memo' => $line->memo,
-            ])
+            ->map(function (CreditCardStatementLine $line) use ($registeredAccountLabels, $activeYearStart, $activeYearEnd): array {
+                $usedOn = $line->used_on ? CarbonImmutable::parse($line->used_on) : null;
+                $isOutOfRange = $usedOn !== null
+                    && $activeYearStart !== null
+                    && $activeYearEnd !== null
+                    && ! $usedOn->betweenIncluded($activeYearStart, $activeYearEnd);
+
+                return [
+                    'id' => $line->id,
+                    'key' => (string) $line->id,
+                    'used_on' => $line->used_on?->format('m-d') ?? '-',
+                    'description' => $line->description ?: $line->merchant_name ?: __('credit_cards.show.no_description'),
+                    'amount' => number_format($line->amount),
+                    'status' => $line->status,
+                    'status_label' => __('credit_cards.line_statuses.'.$line->status),
+                    'is_unreviewed' => $line->status === CreditCardStatementLine::STATUS_UNREVIEWED,
+                    'is_registered' => $line->status === CreditCardStatementLine::STATUS_REGISTERED,
+                    'registered_account_label' => $line->transaction_id !== null
+                        ? ($registeredAccountLabels[$line->transaction_id] ?? null)
+                        : null,
+                    'memo' => $line->memo,
+                    'is_out_of_range' => $isOutOfRange,
+                ];
+            })
             ->all();
     }
 
