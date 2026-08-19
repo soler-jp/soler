@@ -93,6 +93,15 @@ class RecurringTransactionPlan extends Model implements ResolvesBusinessUnit
         return $this->hasMany(Transaction::class);
     }
 
+    public function plannedPeriodLabel(Carbon $date): string
+    {
+        if ($this->interval === 'yearly') {
+            return sprintf('%d年分', $date->year);
+        }
+
+        return sprintf('%d月分', $date->month);
+    }
+
     public static function validator(array $attributes): ValidatorContract
     {
         $businessUnit = isset($attributes['business_unit_id'])

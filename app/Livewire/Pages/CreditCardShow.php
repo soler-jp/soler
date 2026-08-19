@@ -7,10 +7,12 @@ use App\Models\CreditCardStatement;
 use App\Models\CreditCardStatementLine;
 use App\Models\FiscalYear;
 use App\Models\JournalEntry;
+use App\Models\RecurringTransactionPlan;
 use App\Models\SubAccount;
 use App\Models\Transaction;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
@@ -24,11 +26,13 @@ class CreditCardShow extends Component
     public ?int $activeStatementId = null;
 
     /**
-     * @var array<int, array{debit_sub_account_id: ?int, memo: string, tax_option: string, business_ratio: int}>
+     * @var array<int, array{debit_sub_account_id: ?int, recurring_planned_transaction_id: ?int, memo: string, tax_option: string, business_ratio: int}>
      */
     public array $lineForms = [];
 
     public ?int $expandedPickerLineId = null;
+
+    public ?int $expandedRecurringLineId = null;
 
     public bool $showTaxColumn = false;
 
@@ -115,6 +119,18 @@ class CreditCardShow extends Component
     {
         $this->ensureLineForm($lineId);
         $this->lineForms[$lineId]['debit_sub_account_id'] = $subAccountId;
+        $this->lineForms[$lineId]['recurring_planned_transaction_id'] = null;
+        $this->resetErrorBag('lineForms.'.$lineId.'.debit_sub_account_id');
+        $this->resetErrorBag('lineForms.'.$lineId.'.recurring_planned_transaction_id');
+        $this->resetErrorBag('lineForms.'.$lineId);
+    }
+
+    public function selectRecurringPlannedTransaction(int $lineId, int $plannedTransactionId): void
+    {
+        $this->ensureLineForm($lineId);
+        $this->lineForms[$lineId]['recurring_planned_transaction_id'] = $plannedTransactionId;
+        $this->lineForms[$lineId]['debit_sub_account_id'] = null;
+        $this->resetErrorBag('lineForms.'.$lineId.'.recurring_planned_transaction_id');
         $this->resetErrorBag('lineForms.'.$lineId.'.debit_sub_account_id');
         $this->resetErrorBag('lineForms.'.$lineId);
     }
@@ -122,6 +138,11 @@ class CreditCardShow extends Component
     public function togglePickerExpanded(int $lineId): void
     {
         $this->expandedPickerLineId = $this->expandedPickerLineId === $lineId ? null : $lineId;
+    }
+
+    public function toggleRecurringExpanded(int $lineId): void
+    {
+        $this->expandedRecurringLineId = $this->expandedRecurringLineId === $lineId ? null : $lineId;
     }
 
     public function toggleTaxColumn(): void
@@ -150,7 +171,64 @@ class CreditCardShow extends Component
         $this->ensureLineForm($lineId);
         $this->resetErrorBag('lineForms.'.$lineId);
         $this->resetErrorBag('lineForms.'.$lineId.'.debit_sub_account_id');
+        $this->resetErrorBag('lineForms.'.$lineId.'.recurring_planned_transaction_id');
         $form = $this->lineForms[$lineId];
+
+        $ratio = (int) $form['business_ratio'];
+        $businessRatioOverride = ($ratio > 0 && $ratio < 100) ? $ratio : null;
+
+        if ($form['recurring_planned_transaction_id'] !== null) {
+            $plannedTransactionId = (int) $form['recurring_planned_transaction_id'];
+
+            $plannedTransaction = Transaction::query()
+                ->where('is_planned', true)
+                ->where('is_active', true)
+                ->whereHas('recurringTransactionPlan', function ($query) {
+                    $query->where('business_unit_id', auth()->user()->selectedBusinessUnitOrFail()->id)
+                        ->where('type', RecurringTransactionPlan::TYPE_EXPENSE)
+                        ->where('is_active', true);
+                })
+                ->find($plannedTransactionId);
+
+            if (! $plannedTransaction instanceof Transaction) {
+                $this->addError('lineForms.'.$lineId.'.recurring_planned_transaction_id', __('credit_cards.show.register.recurring.invalid_plan'));
+
+                return;
+            }
+
+            $registerAttrs = [
+                'memo' => $form['memo'] !== '' ? $form['memo'] : null,
+                'tax_type' => $this->mapDebitTaxType($line, $form['tax_option']),
+            ];
+
+            if ($businessRatioOverride !== null) {
+                $registerAttrs['business_ratio'] = $businessRatioOverride;
+            }
+
+            try {
+                $line->registerTransactionAsRecurring($plannedTransaction, $registerAttrs, auth()->user());
+            } catch (ValidationException $e) {
+                foreach ($e->errors() as $messages) {
+                    foreach ($messages as $message) {
+                        $this->addError('lineForms.'.$lineId, $message);
+                    }
+                }
+
+                return;
+            }
+
+            unset($this->lineForms[$lineId]);
+
+            if ($this->expandedPickerLineId === $lineId) {
+                $this->expandedPickerLineId = null;
+            }
+
+            if ($this->expandedRecurringLineId === $lineId) {
+                $this->expandedRecurringLineId = null;
+            }
+
+            return;
+        }
 
         if ($form['debit_sub_account_id'] === null) {
             $this->addError('lineForms.'.$lineId.'.debit_sub_account_id', __('credit_cards.show.register.select_account'));
@@ -164,9 +242,8 @@ class CreditCardShow extends Component
             'tax_type' => $this->mapDebitTaxType($line, $form['tax_option']),
         ];
 
-        $ratio = (int) $form['business_ratio'];
-        if ($ratio > 0 && $ratio < 100) {
-            $registerAttrs['business_ratio'] = $ratio;
+        if ($businessRatioOverride !== null) {
+            $registerAttrs['business_ratio'] = $businessRatioOverride;
         }
 
         try {
@@ -185,6 +262,10 @@ class CreditCardShow extends Component
 
         if ($this->expandedPickerLineId === $lineId) {
             $this->expandedPickerLineId = null;
+        }
+
+        if ($this->expandedRecurringLineId === $lineId) {
+            $this->expandedRecurringLineId = null;
         }
     }
 
@@ -240,6 +321,9 @@ class CreditCardShow extends Component
         $activeYearEnd = is_array($activeYear) ? CarbonImmutable::parse($activeYear['end_date'])->endOfDay() : null;
         $activeYearNumber = is_array($activeYear) ? (int) $activeYear['sort_year'] : null;
 
+        $creditSubAccountId = $this->creditCard->defaultCreditSubAccountId();
+        $unconfirmedPlannedTransactions = $this->unconfirmedPlannedTransactionsByPlan();
+
         return view('livewire.pages.credit-card-show', [
             'activeYearLabel' => $activeYear['label'] ?? null,
             'activeYearNumber' => $activeYearNumber,
@@ -249,12 +333,124 @@ class CreditCardShow extends Component
             'statementTabs' => $statementTabs->all(),
             'activeStatement' => $activeStatement,
             'lines' => $activeStatement instanceof CreditCardStatement
-                ? $this->statementLines($activeStatement, $activeYearStart, $activeYearEnd)
+                ? $this->statementLines($activeStatement, $activeYearStart, $activeYearEnd, $creditSubAccountId, $unconfirmedPlannedTransactions)
                 : [],
             'standardExpenseSubAccounts' => $this->buildPickerOptions($expenseGroups['standard']),
             'expandedExpenseSubAccounts' => $this->buildPickerOptions($expenseGroups['expanded']),
             'isTaxable' => $this->currentFiscalYearIsTaxable(),
         ]);
+    }
+
+    /**
+     * @return Collection<int, RecurringTransactionPlan>
+     */
+    private function activeExpensePlans(): Collection
+    {
+        $businessUnit = auth()->user()->selectedBusinessUnitOrFail();
+
+        return $businessUnit->recurringTransactionPlans()
+            ->where('type', RecurringTransactionPlan::TYPE_EXPENSE)
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get();
+    }
+
+    /**
+     * Active expense plans with their eager-loaded unconfirmed planned transactions and fiscal years.
+     *
+     * @return Collection<int, RecurringTransactionPlan>
+     */
+    private function unconfirmedPlannedTransactionsByPlan(): Collection
+    {
+        return $this->activeExpensePlans()
+            ->load(['transactions' => function ($query): void {
+                $query->where('is_planned', true)
+                    ->where('is_active', true)
+                    ->with('fiscalYear');
+            }]);
+    }
+
+    /**
+     * @param  Collection<int, RecurringTransactionPlan>  $plansWithPlanned
+     * @return array{default: array<int, array{id: int, plan_id: int, plan_name: string, period_label: string, planned_date: string, matches_card: bool}>, extra: array<int, array{id: int, plan_id: int, plan_name: string, period_label: string, planned_date: string, matches_card: bool}>}
+     */
+    private function buildRecurringOptionsFor(
+        CreditCardStatementLine $line,
+        ?int $creditSubAccountId,
+        Collection $plansWithPlanned,
+    ): array {
+        $usedOn = $line->used_on;
+
+        if ($usedOn === null) {
+            return ['default' => [], 'extra' => []];
+        }
+
+        $target = CarbonImmutable::parse($usedOn)->startOfDay();
+        $currentMonthEnd = $target->endOfMonth();
+
+        $options = [];
+
+        foreach ($plansWithPlanned as $plan) {
+            $matchesCard = $creditSubAccountId !== null
+                && (int) $plan->credit_sub_account_id === (int) $creditSubAccountId;
+
+            foreach ($plan->transactions as $plannedTransaction) {
+                $fiscalYear = $plannedTransaction->fiscalYear;
+
+                if (! $fiscalYear || $fiscalYear->start_date === null || $fiscalYear->end_date === null) {
+                    continue;
+                }
+
+                $start = CarbonImmutable::parse($fiscalYear->start_date)->startOfDay();
+                $end = CarbonImmutable::parse($fiscalYear->end_date)->endOfDay();
+
+                if (! $target->betweenIncluded($start, $end)) {
+                    continue;
+                }
+
+                $plannedDate = CarbonImmutable::parse($plannedTransaction->date)->startOfDay();
+
+                $options[] = [
+                    'id' => (int) $plannedTransaction->id,
+                    'plan_id' => (int) $plan->id,
+                    'plan_name' => (string) $plan->name,
+                    'period_label' => $plan->plannedPeriodLabel(Carbon::parse($plannedTransaction->date)),
+                    'planned_date' => $plannedDate->toDateString(),
+                    'matches_card' => $matchesCard,
+                    'is_default' => $plannedDate->lessThanOrEqualTo($currentMonthEnd),
+                ];
+            }
+        }
+
+        usort($options, function (array $a, array $b): int {
+            if ($a['matches_card'] !== $b['matches_card']) {
+                return $a['matches_card'] ? -1 : 1;
+            }
+
+            $planNameCompare = strcmp($a['plan_name'], $b['plan_name']);
+
+            if ($planNameCompare !== 0) {
+                return $planNameCompare;
+            }
+
+            return strcmp($a['planned_date'], $b['planned_date']);
+        });
+
+        $default = [];
+        $extra = [];
+
+        foreach ($options as $option) {
+            $isDefault = $option['is_default'];
+            unset($option['is_default']);
+
+            if ($isDefault) {
+                $default[] = $option;
+            } else {
+                $extra[] = $option;
+            }
+        }
+
+        return ['default' => $default, 'extra' => $extra];
     }
 
     /**
@@ -277,6 +473,7 @@ class CreditCardShow extends Component
         if (! isset($this->lineForms[$lineId])) {
             $this->lineForms[$lineId] = [
                 'debit_sub_account_id' => null,
+                'recurring_planned_transaction_id' => null,
                 'memo' => '',
                 'tax_option' => self::TAX_OPTION_10,
                 'business_ratio' => 100,
@@ -287,6 +484,7 @@ class CreditCardShow extends Component
 
         $this->lineForms[$lineId] = array_merge([
             'debit_sub_account_id' => null,
+            'recurring_planned_transaction_id' => null,
             'memo' => '',
             'tax_option' => self::TAX_OPTION_10,
             'business_ratio' => 100,
@@ -344,10 +542,16 @@ class CreditCardShow extends Component
     }
 
     /**
-     * @return array<int, array{id: int, key: string, used_on: string, description: string, amount: string, status: string, status_label: string, is_unreviewed: bool, is_registered: bool, registered_account_label: ?string, memo: ?string, is_out_of_range: bool}>
+     * @param  Collection<int, RecurringTransactionPlan>  $plansWithPlanned
+     * @return array<int, array{id: int, key: string, used_on: string, description: string, amount: string, status: string, status_label: string, is_unreviewed: bool, is_registered: bool, registered_account_label: ?string, memo: ?string, is_out_of_range: bool, recurring_options: array{default: array<int, array{id: int, plan_id: int, plan_name: string, period_label: string, planned_date: string, matches_card: bool}>, extra: array<int, array{id: int, plan_id: int, plan_name: string, period_label: string, planned_date: string, matches_card: bool}>}}>
      */
-    private function statementLines(CreditCardStatement $statement, ?CarbonImmutable $activeYearStart = null, ?CarbonImmutable $activeYearEnd = null): array
-    {
+    private function statementLines(
+        CreditCardStatement $statement,
+        ?CarbonImmutable $activeYearStart = null,
+        ?CarbonImmutable $activeYearEnd = null,
+        ?int $creditSubAccountId = null,
+        ?Collection $plansWithPlanned = null,
+    ): array {
         $lines = $statement->lines
             ->where('is_active', true)
             ->sortBy([
@@ -386,13 +590,19 @@ class CreditCardShow extends Component
                     return [$transaction->id => $label];
                 });
 
+        $plansCollection = $plansWithPlanned ?? collect();
+
         return $lines
-            ->map(function (CreditCardStatementLine $line) use ($registeredAccountLabels, $activeYearStart, $activeYearEnd): array {
+            ->map(function (CreditCardStatementLine $line) use ($registeredAccountLabels, $activeYearStart, $activeYearEnd, $creditSubAccountId, $plansCollection): array {
                 $usedOn = $line->used_on ? CarbonImmutable::parse($line->used_on) : null;
                 $isOutOfRange = $usedOn !== null
                     && $activeYearStart !== null
                     && $activeYearEnd !== null
                     && ! $usedOn->betweenIncluded($activeYearStart, $activeYearEnd);
+
+                $recurringOptions = $line->status === CreditCardStatementLine::STATUS_UNREVIEWED && ! $isOutOfRange
+                    ? $this->buildRecurringOptionsFor($line, $creditSubAccountId, $plansCollection)
+                    : ['default' => [], 'extra' => []];
 
                 return [
                     'id' => $line->id,
@@ -409,6 +619,7 @@ class CreditCardShow extends Component
                         : null,
                     'memo' => $line->memo,
                     'is_out_of_range' => $isOutOfRange,
+                    'recurring_options' => $recurringOptions,
                 ];
             })
             ->all();

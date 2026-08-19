@@ -166,6 +166,7 @@
                                                         {{ __('credit_cards.show.register.out_of_range', ['year' => $activeYearNumber]) }}
                                                     </span>
                                                 @elseif ($line['is_unreviewed'])
+                                                    @php $selectedPlannedId = $form['recurring_planned_transaction_id'] ?? null; @endphp
                                                     <div class="space-y-2">
                                                         <div class="flex flex-wrap items-center gap-1.5">
                                                             @foreach ($standardExpenseSubAccounts as $option)
@@ -224,6 +225,73 @@
                                                                 </button>
                                                             @endif
                                                         </div>
+
+                                                        @php
+                                                            $recurringDefault = $line['recurring_options']['default'] ?? [];
+                                                            $recurringExtra = $line['recurring_options']['extra'] ?? [];
+                                                            $isRecurringExpanded = $expandedRecurringLineId === $line['id'];
+                                                        @endphp
+                                                        @if (! empty($recurringDefault) || ! empty($recurringExtra))
+                                                            <div class="h-px bg-line/60"></div>
+                                                            <div class="flex flex-wrap items-center gap-1.5">
+                                                                @foreach ($recurringDefault as $recurringOption)
+                                                                    @php $isPlanSelected = (int) $selectedPlannedId === (int) $recurringOption['id']; @endphp
+                                                                    <button type="button"
+                                                                        wire:click="selectRecurringPlannedTransaction({{ $line['id'] }}, {{ $recurringOption['id'] }})"
+                                                                        @class([
+                                                                            'inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-control border transition focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1',
+                                                                            'bg-surface-selected border-brand text-content font-semibold hover:bg-surface-muted' => $isPlanSelected,
+                                                                            'bg-surface text-content border-line font-medium hover:bg-surface-muted hover:border-content-muted hover:shadow-sm' => ! $isPlanSelected,
+                                                                        ])>
+                                                                        @if ($isPlanSelected)
+                                                                            <span class="text-brand" aria-hidden="true">✓</span>
+                                                                        @endif
+                                                                        {{ __('credit_cards.show.register.recurring.chip_label', ['name' => $recurringOption['plan_name'], 'period' => $recurringOption['period_label']]) }}
+                                                                    </button>
+                                                                    @if ($isPlanSelected)
+                                                                        <button type="button"
+                                                                            wire:click="registerLine({{ $line['id'] }})"
+                                                                            class="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold rounded-control bg-action-primary text-action-primary-fg shadow-sm hover:bg-action-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1">
+                                                                            {{ __('credit_cards.show.register.submit_verb') }}
+                                                                            <span aria-hidden="true">→</span>
+                                                                        </button>
+                                                                    @endif
+                                                                @endforeach
+                                                                @if ($isRecurringExpanded)
+                                                                    @foreach ($recurringExtra as $recurringOption)
+                                                                        @php $isPlanSelected = (int) $selectedPlannedId === (int) $recurringOption['id']; @endphp
+                                                                        <button type="button"
+                                                                            wire:click="selectRecurringPlannedTransaction({{ $line['id'] }}, {{ $recurringOption['id'] }})"
+                                                                            @class([
+                                                                                'inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-control border transition focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1',
+                                                                                'bg-surface-selected border-brand text-content font-semibold hover:bg-surface-muted' => $isPlanSelected,
+                                                                                'bg-surface text-content border-line font-medium hover:bg-surface-muted hover:border-content-muted hover:shadow-sm' => ! $isPlanSelected,
+                                                                            ])>
+                                                                            @if ($isPlanSelected)
+                                                                                <span class="text-brand" aria-hidden="true">✓</span>
+                                                                            @endif
+                                                                            {{ __('credit_cards.show.register.recurring.chip_label', ['name' => $recurringOption['plan_name'], 'period' => $recurringOption['period_label']]) }}
+                                                                        </button>
+                                                                        @if ($isPlanSelected)
+                                                                            <button type="button"
+                                                                                wire:click="registerLine({{ $line['id'] }})"
+                                                                                class="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold rounded-control bg-action-primary text-action-primary-fg shadow-sm hover:bg-action-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1">
+                                                                                {{ __('credit_cards.show.register.submit_verb') }}
+                                                                                <span aria-hidden="true">→</span>
+                                                                            </button>
+                                                                        @endif
+                                                                    @endforeach
+                                                                @endif
+                                                                @if (! empty($recurringExtra))
+                                                                    <button type="button"
+                                                                        wire:click="toggleRecurringExpanded({{ $line['id'] }})"
+                                                                        class="px-2.5 py-1 text-xs font-medium rounded-control border border-line bg-surface text-content-muted hover:bg-surface-muted hover:border-content-muted hover:text-content focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1">
+                                                                        {{ $isRecurringExpanded ? __('credit_cards.show.register.recurring.hide_more') : __('credit_cards.show.register.recurring.show_more') }}
+                                                                    </button>
+                                                                @endif
+                                                            </div>
+                                                        @endif
+
                                                         <input type="text"
                                                             wire:model.defer="lineForms.{{ $line['id'] }}.memo"
                                                             placeholder="{{ __('credit_cards.show.register.memo_placeholder') }}"
@@ -232,6 +300,9 @@
                                                             <p class="text-xs text-status-danger">{{ $message }}</p>
                                                         @enderror
                                                         @error('lineForms.'.$line['id'].'.debit_sub_account_id')
+                                                            <p class="text-xs text-status-danger">{{ $message }}</p>
+                                                        @enderror
+                                                        @error('lineForms.'.$line['id'].'.recurring_planned_transaction_id')
                                                             <p class="text-xs text-status-danger">{{ $message }}</p>
                                                         @enderror
                                                     </div>

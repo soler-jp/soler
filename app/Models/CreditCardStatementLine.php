@@ -129,6 +129,19 @@ class CreditCardStatementLine extends Model implements ResolvesBusinessUnit
         return $transaction;
     }
 
+    public function registerTransactionAsRecurring(
+        Transaction $plannedTransaction,
+        array $attributes,
+        User $actor,
+    ): Transaction {
+        $transaction = app(CreditCardStatementLineRegistrar::class)
+            ->registerAsRecurring($this, $plannedTransaction, $actor, $attributes);
+
+        $this->refresh();
+
+        return $transaction;
+    }
+
     public function cancelTransactionRegistration(
         User $actor,
         ?string $reason = null,

@@ -10,6 +10,8 @@ use App\Models\CreditCardImportBatch;
 use App\Models\CreditCardStatement;
 use App\Models\CreditCardStatementLine;
 use App\Models\JournalEntry;
+use App\Models\RecurringTransactionPlan;
+use App\Models\SubAccount;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -314,6 +316,160 @@ class CreditCardStatementLineRegistrarTest extends TestCase
         $this->expectException(AuthorizationException::class);
 
         $line->cancelTransactionRegistration($otherUser);
+    }
+
+    #[Test]
+    public function 予定取引として登録すると指定月分を確定しつつ明細に紐付ける(): void
+    {
+        [$user, $line, $expenseSubAccount, $creditSubAccount] = $this->createRegisterableLine([
+            'used_on' => '2025-03-11',
+            'amount' => 4_400,
+        ]);
+
+        $businessUnit = $line->statement->creditCard->businessUnit;
+        $fiscalYear = $businessUnit->fiscalYears()->where('year', 2025)->firstOrFail();
+        $originalCreditSubAccount = $this->planCreditSubAccountFor($businessUnit);
+
+        $plan = $businessUnit->createRecurringTransactionPlan([
+            'name' => 'サブスクA',
+            'interval' => 'monthly',
+            'day_of_month' => 20,
+            'type' => RecurringTransactionPlan::TYPE_EXPENSE,
+            'debit_sub_account_id' => $expenseSubAccount->id,
+            'credit_sub_account_id' => $originalCreditSubAccount->id,
+            'amount' => 5_000,
+            'tax_amount' => 0,
+        ], $user);
+
+        $plannedTransactions = $businessUnit->generatePlannedTransactionsForPlan($plan, $fiscalYear, $user);
+
+        $februaryPlanned = $plannedTransactions->first(fn ($tx) => (int) $tx->date->month === 2);
+        $marchPlanned = $plannedTransactions->first(fn ($tx) => (int) $tx->date->month === 3);
+
+        $this->assertNotNull($februaryPlanned);
+        $this->assertNotNull($marchPlanned);
+
+        $confirmed = $line->registerTransactionAsRecurring($februaryPlanned, [
+            'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+        ], $user);
+
+        $line->refresh();
+
+        $this->assertSame($februaryPlanned->id, $confirmed->id);
+        $this->assertSame(CreditCardStatementLine::STATUS_REGISTERED, $line->status);
+        $this->assertSame($confirmed->id, $line->transaction_id);
+        $this->assertFalse($confirmed->is_planned);
+        $this->assertSame('2025-03-11', $confirmed->date->toDateString());
+        $this->assertSame($plan->id, $confirmed->recurring_transaction_plan_id);
+
+        $debitEntry = $confirmed->journalEntries->firstWhere('type', JournalEntry::TYPE_DEBIT);
+        $creditEntry = $confirmed->journalEntries->firstWhere('type', JournalEntry::TYPE_CREDIT);
+
+        $this->assertSame($expenseSubAccount->id, $debitEntry?->sub_account_id);
+        $this->assertSame($creditSubAccount->id, $creditEntry?->sub_account_id);
+        $this->assertSame(4_400, (int) $creditEntry?->net_amount + (int) $creditEntry?->tax_amount);
+
+        $this->assertTrue(
+            $plan->transactions()
+                ->where('is_planned', true)
+                ->where('is_active', true)
+                ->where('id', $marchPlanned->id)
+                ->exists(),
+            '3月分は未確定のまま残っている',
+        );
+    }
+
+    #[Test]
+    public function 収入計画の予定取引は紐付け対象にできない(): void
+    {
+        [$user, $line] = $this->createRegisterableLine();
+        $businessUnit = $line->statement->creditCard->businessUnit;
+
+        $depositSubAccount = $businessUnit->getSubAccountByName('その他の預金', 'その他の預金');
+        $salesSubAccount = $businessUnit->getSubAccountByName('売上高', '売上高');
+
+        $plan = $businessUnit->createRecurringTransactionPlan([
+            'name' => '定期収入',
+            'interval' => 'monthly',
+            'day_of_month' => 15,
+            'type' => RecurringTransactionPlan::TYPE_INCOME,
+            'debit_sub_account_id' => $depositSubAccount->id,
+            'credit_sub_account_id' => $salesSubAccount->id,
+            'amount' => 10_000,
+        ], $user);
+
+        $fiscalYear = $businessUnit->fiscalYears()->where('year', 2025)->firstOrFail();
+        $plannedTransactions = $businessUnit->generatePlannedTransactionsForPlan($plan, $fiscalYear, $user);
+        $plannedTransaction = $plannedTransactions->first();
+
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('支出の定期取引だけをクレジット明細に紐付けできます。');
+
+        $line->registerTransactionAsRecurring($plannedTransaction, [], $user);
+    }
+
+    #[Test]
+    public function 他事業体の予定取引は紐付けできない(): void
+    {
+        [$user, $line] = $this->createRegisterableLine();
+        $otherUser = User::factory()->create();
+        $otherUnit = $otherUser->createBusinessUnitWithDefaults(['name' => '別事業']);
+        $otherFiscalYear = $otherUnit->createFiscalYear(2025, $otherUser);
+        $otherExpense = $otherUnit->getAccountByName('消耗品費')->subAccounts()->firstOrFail();
+        $otherCredit = $this->planCreditSubAccountFor($otherUnit);
+
+        $otherPlan = $otherUnit->createRecurringTransactionPlan([
+            'name' => '別事業のサブスク',
+            'interval' => 'monthly',
+            'day_of_month' => 10,
+            'type' => RecurringTransactionPlan::TYPE_EXPENSE,
+            'debit_sub_account_id' => $otherExpense->id,
+            'credit_sub_account_id' => $otherCredit->id,
+            'amount' => 3_000,
+        ], $otherUser);
+
+        $plannedTransactions = $otherUnit->generatePlannedTransactionsForPlan($otherPlan, $otherFiscalYear, $otherUser);
+        $plannedTransaction = $plannedTransactions->first();
+
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('選択中の事業体に属する定期取引を指定してください。');
+
+        $line->registerTransactionAsRecurring($plannedTransaction, [], $user);
+    }
+
+    #[Test]
+    public function 会計年度が異なる予定取引は紐付けできない(): void
+    {
+        [$user, $line, $expenseSubAccount] = $this->createRegisterableLine([
+            'used_on' => '2025-06-15',
+        ]);
+
+        $businessUnit = $line->statement->creditCard->businessUnit;
+        $originalCreditSubAccount = $this->planCreditSubAccountFor($businessUnit);
+        $fy2026 = $businessUnit->fiscalYears()->where('year', 2026)->firstOrFail();
+
+        $plan = $businessUnit->createRecurringTransactionPlan([
+            'name' => 'サブスクB',
+            'interval' => 'monthly',
+            'day_of_month' => 20,
+            'type' => RecurringTransactionPlan::TYPE_EXPENSE,
+            'debit_sub_account_id' => $expenseSubAccount->id,
+            'credit_sub_account_id' => $originalCreditSubAccount->id,
+            'amount' => 5_000,
+        ], $user);
+
+        $plannedTransactions = $businessUnit->generatePlannedTransactionsForPlan($plan, $fy2026, $user);
+        $otherYearPlanned = $plannedTransactions->first();
+
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('選択した予定取引は、この明細の会計年度に属していません。');
+
+        $line->registerTransactionAsRecurring($otherYearPlanned, [], $user);
+    }
+
+    private function planCreditSubAccountFor($businessUnit): SubAccount
+    {
+        return $businessUnit->getSubAccountByName('その他の預金', 'その他の預金');
     }
 
     private function createRegisterableLine(

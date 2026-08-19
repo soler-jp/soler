@@ -6,6 +6,7 @@ use App\Concerns\AuthorizesBusinessUnitAccess;
 use App\Models\CreditCardStatementLine;
 use App\Models\FiscalYear;
 use App\Models\JournalEntry;
+use App\Models\RecurringTransactionPlan;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Support\Carbon;
@@ -53,6 +54,75 @@ class CreditCardStatementLineRegistrar
             ])->save();
 
             return $transaction->fresh(['journalEntries', 'creditCardStatementLines', 'fiscalYear', 'counterparty']);
+        }, attempts: 5);
+    }
+
+    public function registerAsRecurring(
+        CreditCardStatementLine $line,
+        Transaction $plannedTransaction,
+        User $actor,
+        array $attributes,
+    ): Transaction {
+        $validated = $this->validateRegisterAsRecurringAttributes($attributes);
+
+        return DB::transaction(function () use ($line, $plannedTransaction, $actor, $validated): Transaction {
+            $lockedLine = CreditCardStatementLine::query()
+                ->with(['statement.creditCard.businessUnit', 'importBatch'])
+                ->lockForUpdate()
+                ->findOrFail($line->getKey());
+
+            $this->authorizeActor($lockedLine, $actor);
+            $this->ensureLineCanBeRegistered($lockedLine);
+
+            $freshPlanned = Transaction::query()
+                ->with('recurringTransactionPlan', 'fiscalYear')
+                ->find($plannedTransaction->getKey());
+
+            $plan = $freshPlanned?->recurringTransactionPlan;
+
+            if (! $freshPlanned || ! $plan instanceof RecurringTransactionPlan) {
+                throw ValidationException::withMessages([
+                    'planned_transaction' => ['選択した予定取引が見つかりません。'],
+                ]);
+            }
+
+            $this->ensurePlanCompatible($lockedLine, $plan);
+            $this->ensurePlannedTransactionSelectable($lockedLine, $freshPlanned);
+
+            $transactionDate = $this->resolveTransactionDate($lockedLine);
+            $creditSubAccountId = $lockedLine->statement->creditCard->defaultCreditSubAccountId();
+
+            $overrides = [
+                'date' => $transactionDate->toDateString(),
+                'amount' => (int) $lockedLine->amount,
+                'credit_sub_account_id' => $creditSubAccountId,
+            ];
+
+            if (($validated['tax_type'] ?? null) !== null) {
+                $overrides['tax_type'] = $validated['tax_type'];
+            }
+
+            if (($validated['business_ratio'] ?? null) !== null) {
+                $overrides['business_ratio'] = (int) $validated['business_ratio'];
+            }
+
+            $confirmed = $plan->confirmTransaction($freshPlanned->getKey(), $overrides, $actor);
+
+            if ($confirmed === null) {
+                throw ValidationException::withMessages([
+                    'planned_transaction' => ['予定取引の確定に失敗しました。'],
+                ]);
+            }
+
+            $lockedLine->forceFill([
+                'transaction_id' => $confirmed->id,
+                'status' => CreditCardStatementLine::STATUS_REGISTERED,
+                'reviewed_by' => $actor->id,
+                'reviewed_at' => now(),
+                'memo' => $validated['memo'] ?? $lockedLine->memo,
+            ])->save();
+
+            return $confirmed->fresh(['journalEntries', 'creditCardStatementLines', 'fiscalYear', 'counterparty']);
         }, attempts: 5);
     }
 
@@ -111,6 +181,68 @@ class CreditCardStatementLineRegistrar
             'counterparty_id' => '取引先',
             'counterparty_name' => '取引先名',
         ])->validate();
+    }
+
+    protected function validateRegisterAsRecurringAttributes(array $attributes): array
+    {
+        return Validator::make($attributes, [
+            'tax_type' => ['nullable', 'string', 'max:255'],
+            'business_ratio' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'memo' => ['nullable', 'string'],
+        ], [], [
+            'tax_type' => '消費税区分',
+            'business_ratio' => '事業割合',
+            'memo' => 'メモ',
+        ])->validate();
+    }
+
+    protected function ensurePlannedTransactionSelectable(CreditCardStatementLine $line, Transaction $plannedTransaction): void
+    {
+        if (! $plannedTransaction->is_active || ! $plannedTransaction->is_planned) {
+            throw ValidationException::withMessages([
+                'planned_transaction' => ['選択した予定取引はすでに確定済みか無効化されています。'],
+            ]);
+        }
+
+        $fiscalYear = $plannedTransaction->fiscalYear;
+        $usedOn = $line->used_on;
+
+        if ($fiscalYear === null || $usedOn === null) {
+            return;
+        }
+
+        $usedOnDate = Carbon::parse($usedOn)->startOfDay();
+        $start = Carbon::parse($fiscalYear->start_date)->startOfDay();
+        $end = Carbon::parse($fiscalYear->end_date)->endOfDay();
+
+        if (! $usedOnDate->betweenIncluded($start, $end)) {
+            throw ValidationException::withMessages([
+                'planned_transaction' => ['選択した予定取引は、この明細の会計年度に属していません。'],
+            ]);
+        }
+    }
+
+    protected function ensurePlanCompatible(CreditCardStatementLine $line, RecurringTransactionPlan $plan): void
+    {
+        $lineBusinessUnitId = $line->statement?->creditCard?->business_unit_id;
+
+        if ($lineBusinessUnitId === null || $plan->business_unit_id !== $lineBusinessUnitId) {
+            throw ValidationException::withMessages([
+                'plan' => ['選択中の事業体に属する定期取引を指定してください。'],
+            ]);
+        }
+
+        if ($plan->type !== RecurringTransactionPlan::TYPE_EXPENSE) {
+            throw ValidationException::withMessages([
+                'plan' => ['支出の定期取引だけをクレジット明細に紐付けできます。'],
+            ]);
+        }
+
+        if (! $plan->is_active) {
+            throw ValidationException::withMessages([
+                'plan' => ['無効化された定期取引は使用できません。'],
+            ]);
+        }
     }
 
     protected function authorizeActor(CreditCardStatementLine $line, User $actor): void

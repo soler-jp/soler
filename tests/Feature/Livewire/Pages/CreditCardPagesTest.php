@@ -10,6 +10,7 @@ use App\Models\CreditCardStatement;
 use App\Models\CreditCardStatementLine;
 use App\Models\FiscalYear;
 use App\Models\JournalEntry;
+use App\Models\RecurringTransactionPlan;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\CreditCardImport\CreditCardImportService;
@@ -698,6 +699,147 @@ class CreditCardPagesTest extends TestCase
         $this->assertNotNull($transaction);
         $debit = $transaction->journalEntries->firstWhere('type', 'debit');
         $this->assertSame($expenseSubAccount->id, $debit->sub_account_id);
+    }
+
+    #[Test]
+    public function 詳細ページから固定費として明細を紐付けて予定取引を確定できる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'カード定期紐付け']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+        $unit->activateFiscalYear($fiscalYear, $user);
+
+        $cardSubAccount = $unit->getAccountByName('未払金')->subAccounts()->firstOrFail();
+
+        $creditCard = CreditCard::factory()->create([
+            'business_unit_id' => $unit->id,
+            'ownership_type' => CreditCard::OWNERSHIP_TYPE_BUSINESS,
+            'liability_sub_account_id' => $cardSubAccount->id,
+        ]);
+
+        $statement = CreditCardStatement::factory()->create([
+            'credit_card_id' => $creditCard->id,
+            'statement_year' => 2025,
+            'statement_month' => 6,
+        ]);
+
+        $batch = CreditCardImportBatch::factory()->create([
+            'credit_card_statement_id' => $statement->id,
+            'uploaded_by' => $user->id,
+        ]);
+
+        $line = CreditCardStatementLine::factory()->create([
+            'credit_card_statement_id' => $statement->id,
+            'credit_card_import_batch_id' => $batch->id,
+            'used_on' => '2025-06-20',
+            'merchant_name' => 'SAAS SUB',
+            'amount' => 3_300,
+            'status' => CreditCardStatementLine::STATUS_UNREVIEWED,
+            'is_active' => true,
+        ]);
+
+        $expenseSubAccount = $unit->getAccountByName('通信費')->subAccounts()->firstOrFail();
+        $depositSubAccount = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+
+        $plan = $unit->createRecurringTransactionPlan([
+            'name' => '月額SaaS',
+            'interval' => 'monthly',
+            'day_of_month' => 20,
+            'type' => RecurringTransactionPlan::TYPE_EXPENSE,
+            'debit_sub_account_id' => $expenseSubAccount->id,
+            'credit_sub_account_id' => $depositSubAccount->id,
+            'amount' => 3_000,
+        ], $user);
+
+        $plannedTransactions = $unit->generatePlannedTransactionsForPlan($plan, $fiscalYear, $user);
+        $junePlanned = $plannedTransactions->first(fn ($tx) => (int) $tx->date->month === 6);
+        $this->assertNotNull($junePlanned);
+
+        Livewire::actingAs($user)
+            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->call('selectStatement', $statement->id)
+            ->call('selectRecurringPlannedTransaction', $line->id, $junePlanned->id)
+            ->call('registerLine', $line->id)
+            ->assertHasNoErrors();
+
+        $line->refresh();
+        $this->assertSame(CreditCardStatementLine::STATUS_REGISTERED, $line->status);
+        $this->assertNotNull($line->transaction_id);
+
+        $transaction = Transaction::find($line->transaction_id);
+        $this->assertNotNull($transaction);
+        $this->assertFalse($transaction->is_planned);
+        $this->assertSame($plan->id, $transaction->recurring_transaction_plan_id);
+        $this->assertSame('2025-06-20', $transaction->date->toDateString());
+
+        $debit = $transaction->journalEntries->firstWhere('type', 'debit');
+        $credit = $transaction->journalEntries->firstWhere('type', 'credit');
+        $this->assertSame($expenseSubAccount->id, $debit->sub_account_id);
+        $this->assertSame($cardSubAccount->id, $credit->sub_account_id);
+    }
+
+    #[Test]
+    public function 固定費チップは過去月と当月だけデフォルト表示し展開で全月を出す(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'カード定期表示']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+        $unit->activateFiscalYear($fiscalYear, $user);
+
+        $cardSubAccount = $unit->getAccountByName('未払金')->subAccounts()->firstOrFail();
+
+        $creditCard = CreditCard::factory()->create([
+            'business_unit_id' => $unit->id,
+            'ownership_type' => CreditCard::OWNERSHIP_TYPE_BUSINESS,
+            'liability_sub_account_id' => $cardSubAccount->id,
+        ]);
+
+        $statement = CreditCardStatement::factory()->create([
+            'credit_card_id' => $creditCard->id,
+            'statement_year' => 2025,
+            'statement_month' => 6,
+        ]);
+
+        $batch = CreditCardImportBatch::factory()->create([
+            'credit_card_statement_id' => $statement->id,
+            'uploaded_by' => $user->id,
+        ]);
+
+        $line = CreditCardStatementLine::factory()->create([
+            'credit_card_statement_id' => $statement->id,
+            'credit_card_import_batch_id' => $batch->id,
+            'used_on' => '2025-06-20',
+            'merchant_name' => 'SAAS SUB',
+            'amount' => 3_300,
+            'status' => CreditCardStatementLine::STATUS_UNREVIEWED,
+            'is_active' => true,
+        ]);
+
+        $expenseSubAccount = $unit->getAccountByName('通信費')->subAccounts()->firstOrFail();
+        $depositSubAccount = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+
+        $plan = $unit->createRecurringTransactionPlan([
+            'name' => '月額SaaS',
+            'interval' => 'monthly',
+            'day_of_month' => 20,
+            'type' => RecurringTransactionPlan::TYPE_EXPENSE,
+            'debit_sub_account_id' => $expenseSubAccount->id,
+            'credit_sub_account_id' => $depositSubAccount->id,
+            'amount' => 3_000,
+        ], $user);
+
+        $unit->generatePlannedTransactionsForPlan($plan, $fiscalYear, $user);
+
+        Livewire::actingAs($user)
+            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->call('selectStatement', $statement->id)
+            ->assertSee('月額SaaS 5月分')
+            ->assertSee('月額SaaS 6月分')
+            ->assertDontSee('月額SaaS 8月分')
+            ->assertDontSee('月額SaaS 12月分')
+            ->call('toggleRecurringExpanded', $line->id)
+            ->assertSee('月額SaaS 8月分')
+            ->assertSee('月額SaaS 12月分');
     }
 
     #[Test]
