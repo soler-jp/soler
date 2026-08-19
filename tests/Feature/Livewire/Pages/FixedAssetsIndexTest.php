@@ -778,6 +778,42 @@ class FixedAssetsIndexTest extends TestCase
     }
 
     #[Test]
+    public function 償却スケジュールを展開したまま編集モードに入っても描画エラーにならない(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user, year: 2025);
+        $fiscalYear = $unit->currentFiscalYear;
+
+        $paymentSub = $unit->getAccountByName('事業主借')->subAccounts()->firstOrFail();
+
+        $asset = app(DepreciationService::class)->registerNewStandardCar(
+            $fiscalYear,
+            $paymentSub,
+            [
+                'name' => 'スケジュール展開編集テスト',
+                'acquisition_date' => '2025-01-01',
+                'taxable_amount' => 720_000,
+                'tax_amount' => 0,
+            ],
+            ['date' => '2025-01-01', 'description' => 'スケジュール展開編集テスト を取得'],
+            actor: $user,
+        );
+
+        $entry = DepreciationEntry::query()
+            ->where('fixed_asset_id', $asset->id)
+            ->where('fiscal_year_id', $fiscalYear->id)
+            ->firstOrFail();
+
+        Livewire::actingAs($user)
+            ->test(FixedAssetsIndex::class)
+            ->call('toggleAssetSchedule', $asset->id)
+            ->call('startEditEntry', $entry->id)
+            ->assertSet('editing_entry_id', $entry->id)
+            ->assertSee(__('fixed_assets.list.schedule.edit.submit'))
+            ->assertSee(__('fixed_assets.list.schedule.edit.cancel'));
+    }
+
+    #[Test]
     public function submit_edit_entryで期首金額の上書きも保存できる(): void
     {
         $user = User::factory()->create();

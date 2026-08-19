@@ -626,6 +626,7 @@ class FixedAssetsIndex extends Component
      *     entry_id: int|null,
      *     is_editable: bool,
      *     is_manually_adjusted: bool,
+     *     is_posted: bool,
      *     is_current: bool,
      * }>
      */
@@ -670,6 +671,7 @@ class FixedAssetsIndex extends Component
                 'entry_id' => $entry?->id,
                 'is_editable' => $isEditable,
                 'is_manually_adjusted' => $entry !== null && (bool) $entry->is_manually_adjusted,
+                'is_posted' => $entry !== null && ! $entry->isUnposted(),
                 'has_opening_balance_override' => $entry !== null && $entry->opening_balance_override !== null,
                 'is_current' => $year === $currentYear,
             ];
