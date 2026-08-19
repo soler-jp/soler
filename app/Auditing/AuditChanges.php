@@ -43,6 +43,47 @@ final class AuditChanges
     }
 
     /**
+     * transaction.created 用の shape を構築する。
+     *
+     * 作成イベントなので、subject の各フィールドは [null, 新値] のペア、
+     * related.journal_entries.created に仕訳を並べる。
+     */
+    public static function forTransactionCreated(Transaction $transaction): self
+    {
+        $transaction->loadMissing('journalEntries');
+
+        return new self(
+            subject: [
+                'date' => [null, self::formatDate($transaction->date)],
+                'description' => [null, $transaction->description],
+                'remarks' => [null, $transaction->remarks],
+                'counterparty_id' => [null, $transaction->counterparty_id],
+                'is_planned' => [null, (bool) $transaction->is_planned],
+                'is_opening_entry' => [null, (bool) $transaction->is_opening_entry],
+                'is_adjusting_entry' => [null, (bool) $transaction->is_adjusting_entry],
+            ],
+            related: [
+                'journal_entries' => [
+                    'created' => $transaction->journalEntries
+                        ->map(fn (JournalEntry $entry): array => [
+                            'id' => $entry->getKey(),
+                            'attributes' => array_filter([
+                                'sub_account_id' => $entry->sub_account_id,
+                                'type' => $entry->type,
+                                'net_amount' => $entry->net_amount,
+                                'tax_amount' => $entry->tax_amount,
+                                'tax_type' => $entry->tax_type,
+                                'business_ratio' => $entry->business_ratio,
+                            ], fn (mixed $value): bool => $value !== null),
+                        ])
+                        ->values()
+                        ->all(),
+                ],
+            ],
+        );
+    }
+
+    /**
      * transaction.deactivated 用の shape を構築する。
      *
      * サンプルファクトリ。同一パターンで他イベントも追加する。

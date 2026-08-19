@@ -2,6 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Auditing\AuditEvent;
+use App\Auditing\AuditTargetRole;
+use App\Models\AuditLog;
 use App\Models\CreditCard;
 use App\Models\CreditCardImportBatch;
 use App\Models\CreditCardStatement;
@@ -246,6 +249,40 @@ class CreditCardStatementLineRegistrarTest extends TestCase
             'debit_sub_account_id' => $expenseSubAccount->id,
             'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
         ], $user);
+    }
+
+    #[Test]
+    public function 明細登録時にtransaction_created監査ログを記録する(): void
+    {
+        [$user, $line, $expenseSubAccount] = $this->createRegisterableLine();
+
+        $transaction = $line->registerTransaction([
+            'debit_sub_account_id' => $expenseSubAccount->id,
+            'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+            'description' => '監査ログ確認',
+        ], $user);
+
+        $this->assertSame(
+            1,
+            AuditLog::query()->where('event_type', AuditEvent::TransactionCreated->value)->count(),
+        );
+
+        $auditLog = AuditLog::query()
+            ->with('targets')
+            ->where('event_type', AuditEvent::TransactionCreated->value)
+            ->latest('id')
+            ->firstOrFail();
+
+        $this->assertSame($user->id, $auditLog->actor_id);
+        $this->assertSame(
+            $line->statement->creditCard->business_unit_id,
+            $auditLog->business_unit_id,
+        );
+
+        $subject = $auditLog->targets->firstWhere('role', AuditTargetRole::Subject);
+        $this->assertNotNull($subject);
+        $this->assertSame($transaction->getMorphClass(), $subject?->auditable_type);
+        $this->assertSame((string) $transaction->getKey(), $subject?->auditable_id);
     }
 
     #[Test]

@@ -2,7 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Auditing\AuditChanges;
+use App\Auditing\AuditContext;
+use App\Auditing\AuditEvent;
+use App\Auditing\AuditTarget;
+use App\Auditing\AuditTargetRole;
 use App\Models\Account;
+use App\Models\AuditLog;
 use App\Models\Counterparty;
 use App\Models\FiscalYear;
 use App\Models\JournalEntry;
@@ -10,9 +16,11 @@ use App\Models\RecurringTransactionPlan;
 use App\Models\SubAccount;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\AuditLogger;
 use App\Services\TransactionRegistrar;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -2253,6 +2261,87 @@ class TransactionRegistrarTest extends TestCase
         $this->expectExceptionMessage('取引日は会計年度の期間内（2025-01-01〜2025-12-31）で指定してください。');
 
         $this->registerWithDate($fiscalYear, '2026-01-01', $actor);
+    }
+
+    #[Test]
+    public function 取引登録時にtransaction_created監査ログを記録する(): void
+    {
+        [$fiscalYear, $actor] = $this->createBusinessUnitFiscalYearWithActor();
+        [$debit, $credit] = $this->createTwoSubAccountsForFiscalYear($fiscalYear);
+
+        $transaction = (new TransactionRegistrar)->register($fiscalYear, [
+            'date' => '2025-05-10',
+            'description' => '監査ログ確認',
+        ], [
+            ['sub_account_id' => $debit->id, 'type' => JournalEntry::TYPE_DEBIT, 'net_amount' => 1500],
+            ['sub_account_id' => $credit->id, 'type' => JournalEntry::TYPE_CREDIT, 'net_amount' => 1500],
+        ], $actor);
+
+        $this->assertSame(
+            1,
+            AuditLog::query()->where('event_type', AuditEvent::TransactionCreated->value)->count(),
+        );
+
+        $auditLog = AuditLog::query()
+            ->with('targets')
+            ->where('event_type', AuditEvent::TransactionCreated->value)
+            ->latest('id')
+            ->firstOrFail();
+
+        $this->assertSame($actor->id, $auditLog->actor_id);
+        $this->assertSame(
+            $fiscalYear->businessUnit->id,
+            $auditLog->business_unit_id,
+        );
+        $this->assertSame([null, '監査ログ確認'], $auditLog->changes['subject']['description'] ?? null);
+        $this->assertSame([null, '2025-05-10'], $auditLog->changes['subject']['date'] ?? null);
+        $this->assertCount(2, $auditLog->changes['related']['journal_entries']['created'] ?? []);
+
+        $subject = $auditLog->targets->firstWhere('role', AuditTargetRole::Subject);
+        $this->assertNotNull($subject);
+        $this->assertSame($transaction->getMorphClass(), $subject?->auditable_type);
+        $this->assertSame((string) $transaction->getKey(), $subject?->auditable_id);
+    }
+
+    #[Test]
+    public function 外側に_audit_contextスコープがある場合はtransaction_createdを発行しない(): void
+    {
+        [$fiscalYear, $actor] = $this->createBusinessUnitFiscalYearWithActor();
+        [$debit, $credit] = $this->createTwoSubAccountsForFiscalYear($fiscalYear);
+
+        DB::transaction(function () use ($fiscalYear, $debit, $credit, $actor): void {
+            AuditContext::within(AuditEvent::TransactionRevised, function () use ($fiscalYear, $debit, $credit, $actor): void {
+                (new TransactionRegistrar)->register($fiscalYear, [
+                    'date' => '2025-05-11',
+                    'description' => 'ネスト時は二重発行しない',
+                ], [
+                    ['sub_account_id' => $debit->id, 'type' => JournalEntry::TYPE_DEBIT, 'net_amount' => 1000],
+                    ['sub_account_id' => $credit->id, 'type' => JournalEntry::TYPE_CREDIT, 'net_amount' => 1000],
+                ], $actor);
+
+                // 外側の within が record 1 件を要求するので、ここでダミーの record を挟む。
+                // 通常運用では TransactionRevisor 等の外側 Service が担う。
+                $transaction = Transaction::query()->latest('id')->firstOrFail();
+                app(AuditLogger::class)->record(
+                    event: AuditEvent::TransactionRevised,
+                    targets: [
+                        new AuditTarget(AuditTargetRole::Subject, $transaction),
+                    ],
+                    actor: $actor,
+                    changes: new AuditChanges(subject: ['dummy' => [null, 'x']]),
+                );
+            });
+        });
+
+        $this->assertSame(
+            0,
+            AuditLog::query()->where('event_type', AuditEvent::TransactionCreated->value)->count(),
+            'ネストされた register() は TransactionCreated を二重発行してはならない',
+        );
+        $this->assertSame(
+            1,
+            AuditLog::query()->where('event_type', AuditEvent::TransactionRevised->value)->count(),
+        );
     }
 
     #[Test]

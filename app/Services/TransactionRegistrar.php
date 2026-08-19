@@ -2,6 +2,11 @@
 
 namespace App\Services;
 
+use App\Auditing\AuditChanges;
+use App\Auditing\AuditContext;
+use App\Auditing\AuditEvent;
+use App\Auditing\AuditTarget;
+use App\Auditing\AuditTargetRole;
 use App\Concerns\AuthorizesBusinessUnitAccess;
 use App\Concerns\SkipActorGuard;
 use App\Models\Account;
@@ -85,15 +90,39 @@ class TransactionRegistrar
             ));
         }
 
-        return DB::transaction(function () use ($transactionData, $validatedEntries) {
-            $transaction = Transaction::create(TransactionValidator::validate($transactionData));
+        return DB::transaction(function () use ($transactionData, $validatedEntries, $actor) {
+            $persist = function () use ($transactionData, $validatedEntries): Transaction {
+                $transaction = Transaction::create(TransactionValidator::validate($transactionData));
 
-            foreach ($validatedEntries as $entry) {
-                $entry['transaction_id'] = $transaction->id;
-                $transaction->journalEntries()->create($entry);
+                foreach ($validatedEntries as $entry) {
+                    $entry['transaction_id'] = $transaction->id;
+                    $transaction->journalEntries()->create($entry);
+                }
+
+                return $transaction;
+            };
+
+            // 外側に AuditContext スコープが既に開かれている場合は、そちらの
+            // 業務イベント（TransactionRevised / FixedAssetCreated など）が
+            // 物語を担うので TransactionCreated を二重発行しない。
+            if (AuditContext::depth() > 0) {
+                return $persist();
             }
 
-            return $transaction;
+            return AuditContext::within(AuditEvent::TransactionCreated, function () use ($persist, $actor): Transaction {
+                $transaction = $persist();
+
+                app(AuditLogger::class)->record(
+                    event: AuditEvent::TransactionCreated,
+                    targets: [
+                        new AuditTarget(AuditTargetRole::Subject, $transaction),
+                    ],
+                    actor: $actor,
+                    changes: AuditChanges::forTransactionCreated($transaction),
+                );
+
+                return $transaction;
+            });
         });
     }
 
