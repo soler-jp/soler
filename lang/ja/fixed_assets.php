@@ -49,7 +49,7 @@ return [
             'in_use' => '使用中',
         ],
         'actions' => [
-            'edit' => '編集',
+            'edit' => '修正',
             'cancel_edit' => 'キャンセル',
             'show_detail' => '詳細',
             'hide_detail' => '閉じる',
