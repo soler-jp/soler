@@ -6,9 +6,13 @@ use App\Models\CreditCard;
 use App\Models\CreditCardStatement;
 use App\Models\CreditCardStatementLine;
 use App\Models\FiscalYear;
+use App\Models\JournalEntry;
+use App\Models\SubAccount;
+use App\Models\Transaction;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 
 class CreditCardShow extends Component
@@ -18,6 +22,29 @@ class CreditCardShow extends Component
     public ?string $activeYearKey = null;
 
     public ?int $activeStatementId = null;
+
+    /**
+     * @var array<int, array{debit_sub_account_id: ?int, memo: string, tax_option: string, business_ratio: int}>
+     */
+    public array $lineForms = [];
+
+    public ?int $expandedPickerLineId = null;
+
+    public bool $showTaxColumn = false;
+
+    public bool $showBusinessRatioColumn = false;
+
+    public const TAX_OPTION_10 = '10';
+
+    public const TAX_OPTION_8 = '8';
+
+    public const TAX_OPTION_EXEMPT = 'exempt';
+
+    public const TAX_OPTIONS = [
+        self::TAX_OPTION_10,
+        self::TAX_OPTION_8,
+        self::TAX_OPTION_EXEMPT,
+    ];
 
     public function mount(CreditCard $creditCard, ?int $preferredStatementId = null): void
     {
@@ -84,6 +111,107 @@ class CreditCardShow extends Component
         $this->selectYear((string) $yearKeys[$currentIndex - 1]);
     }
 
+    public function selectDebitSubAccount(int $lineId, int $subAccountId): void
+    {
+        $this->ensureLineForm($lineId);
+        $this->lineForms[$lineId]['debit_sub_account_id'] = $subAccountId;
+        $this->resetErrorBag('lineForms.'.$lineId.'.debit_sub_account_id');
+        $this->resetErrorBag('lineForms.'.$lineId);
+    }
+
+    public function togglePickerExpanded(int $lineId): void
+    {
+        $this->expandedPickerLineId = $this->expandedPickerLineId === $lineId ? null : $lineId;
+    }
+
+    public function toggleTaxColumn(): void
+    {
+        $this->showTaxColumn = ! $this->showTaxColumn;
+    }
+
+    public function toggleBusinessRatioColumn(): void
+    {
+        $this->showBusinessRatioColumn = ! $this->showBusinessRatioColumn;
+    }
+
+    public function registerLine(int $lineId): void
+    {
+        /** @var CreditCardStatementLine|null $line */
+        $line = $this->creditCard->statements()
+            ->with('lines')
+            ->get()
+            ->flatMap(fn (CreditCardStatement $statement) => $statement->lines)
+            ->firstWhere('id', $lineId);
+
+        if (! $line instanceof CreditCardStatementLine) {
+            return;
+        }
+
+        $this->ensureLineForm($lineId);
+        $this->resetErrorBag('lineForms.'.$lineId);
+        $this->resetErrorBag('lineForms.'.$lineId.'.debit_sub_account_id');
+        $form = $this->lineForms[$lineId];
+
+        if ($form['debit_sub_account_id'] === null) {
+            $this->addError('lineForms.'.$lineId.'.debit_sub_account_id', __('credit_cards.show.register.select_account'));
+
+            return;
+        }
+
+        $registerAttrs = [
+            'debit_sub_account_id' => $form['debit_sub_account_id'],
+            'memo' => $form['memo'] !== '' ? $form['memo'] : null,
+            'tax_type' => $this->mapDebitTaxType($line, $form['tax_option']),
+        ];
+
+        $ratio = (int) $form['business_ratio'];
+        if ($ratio > 0 && $ratio < 100) {
+            $registerAttrs['business_ratio'] = $ratio;
+        }
+
+        try {
+            $line->registerTransaction($registerAttrs, auth()->user());
+        } catch (ValidationException $e) {
+            foreach ($e->errors() as $messages) {
+                foreach ($messages as $message) {
+                    $this->addError('lineForms.'.$lineId, $message);
+                }
+            }
+
+            return;
+        }
+
+        unset($this->lineForms[$lineId]);
+
+        if ($this->expandedPickerLineId === $lineId) {
+            $this->expandedPickerLineId = null;
+        }
+    }
+
+    public function cancelLineRegistration(int $lineId): void
+    {
+        /** @var CreditCardStatementLine|null $line */
+        $line = $this->creditCard->statements()
+            ->with('lines')
+            ->get()
+            ->flatMap(fn (CreditCardStatement $statement) => $statement->lines)
+            ->firstWhere('id', $lineId);
+
+        if (! $line instanceof CreditCardStatementLine) {
+            return;
+        }
+
+        try {
+            $line->cancelTransactionRegistration(auth()->user());
+        } catch (ValidationException $e) {
+            foreach ($e->errors() as $messages) {
+                foreach ($messages as $message) {
+                    $this->addError('lineForms.'.$lineId, $message);
+                }
+            }
+        }
+    }
+
     public function render(): View
     {
         $statements = $this->statements();
@@ -106,6 +234,7 @@ class CreditCardShow extends Component
                 ];
             });
         $activeStatement = $statements->firstWhere('id', $this->activeStatementId);
+        $expenseGroups = auth()->user()->selectedBusinessUnitOrFail()->expenseSubAccountGroups();
 
         return view('livewire.pages.credit-card-show', [
             'activeYearLabel' => $activeYear['label'] ?? null,
@@ -117,7 +246,84 @@ class CreditCardShow extends Component
             'lines' => $activeStatement instanceof CreditCardStatement
                 ? $this->statementLines($activeStatement)
                 : [],
+            'standardExpenseSubAccounts' => $this->buildPickerOptions($expenseGroups['standard']),
+            'expandedExpenseSubAccounts' => $this->buildPickerOptions($expenseGroups['expanded']),
+            'isTaxable' => $this->currentFiscalYearIsTaxable(),
         ]);
+    }
+
+    /**
+     * @param  Collection<int, SubAccount>  $subAccounts
+     * @return array<int, array{id: int, label: string}>
+     */
+    private function buildPickerOptions(Collection $subAccounts): array
+    {
+        return $subAccounts
+            ->map(fn (SubAccount $subAccount): array => [
+                'id' => $subAccount->id,
+                'label' => $subAccount->displayName(),
+            ])
+            ->values()
+            ->all();
+    }
+
+    private function ensureLineForm(int $lineId): void
+    {
+        if (! isset($this->lineForms[$lineId])) {
+            $this->lineForms[$lineId] = [
+                'debit_sub_account_id' => null,
+                'memo' => '',
+                'tax_option' => self::TAX_OPTION_10,
+                'business_ratio' => 100,
+            ];
+
+            return;
+        }
+
+        $this->lineForms[$lineId] = array_merge([
+            'debit_sub_account_id' => null,
+            'memo' => '',
+            'tax_option' => self::TAX_OPTION_10,
+            'business_ratio' => 100,
+        ], $this->lineForms[$lineId]);
+    }
+
+    private function mapDebitTaxType(CreditCardStatementLine $line, string $option): string
+    {
+        $isTaxable = $this->resolveIsTaxableFor($line);
+
+        return match ($option) {
+            self::TAX_OPTION_10 => $isTaxable
+                ? JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10
+                : JournalEntry::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
+            self::TAX_OPTION_8 => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8,
+            self::TAX_OPTION_EXEMPT => JournalEntry::TAX_TYPE_EXEMPT,
+            default => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+        };
+    }
+
+    private function resolveIsTaxableFor(CreditCardStatementLine $line): bool
+    {
+        $businessUnit = $line->statement?->creditCard?->businessUnit;
+        $usedOn = $line->used_on;
+
+        if ($businessUnit === null || $usedOn === null) {
+            return (bool) ($businessUnit?->currentFiscalYear?->is_taxable ?? false);
+        }
+
+        $fiscalYear = $businessUnit->fiscalYears()
+            ->whereDate('start_date', '<=', $usedOn->toDateString())
+            ->whereDate('end_date', '>=', $usedOn->toDateString())
+            ->first();
+
+        return (bool) ($fiscalYear?->is_taxable ?? $businessUnit->currentFiscalYear?->is_taxable ?? false);
+    }
+
+    private function currentFiscalYearIsTaxable(): bool
+    {
+        $businessUnit = auth()->user()->selectedBusinessUnitOrFail();
+
+        return (bool) ($businessUnit->currentFiscalYear?->is_taxable ?? false);
     }
 
     /**
@@ -133,24 +339,64 @@ class CreditCardShow extends Component
     }
 
     /**
-     * @return array<int, array{key: string, used_on: string, description: string, amount: string, status_label: string}>
+     * @return array<int, array{id: int, key: string, used_on: string, description: string, amount: string, status: string, status_label: string, is_unreviewed: bool, is_registered: bool, registered_account_label: ?string, memo: ?string}>
      */
     private function statementLines(CreditCardStatement $statement): array
     {
-        return $statement->lines
+        $lines = $statement->lines
             ->where('is_active', true)
             ->sortBy([
                 ['used_on', 'desc'],
                 ['line_number', 'desc'],
             ])
+            ->values();
+
+        $transactionIds = $lines
+            ->pluck('transaction_id')
+            ->filter()
+            ->unique()
+            ->values();
+
+        $registeredAccountLabels = $transactionIds->isEmpty()
+            ? collect()
+            : Transaction::query()
+                ->with(['journalEntries.subAccount.account'])
+                ->whereIn('id', $transactionIds)
+                ->get()
+                ->mapWithKeys(function (Transaction $transaction): array {
+                    $debitEntry = $transaction->journalEntries
+                        ->firstWhere('type', JournalEntry::TYPE_DEBIT);
+                    $subAccount = $debitEntry?->subAccount;
+
+                    if (! $subAccount instanceof SubAccount) {
+                        return [$transaction->id => null];
+                    }
+
+                    $accountName = $subAccount->account?->name;
+                    $subName = $subAccount->displayName();
+                    $label = $accountName === null || $accountName === $subName
+                        ? $subName
+                        : $accountName.' / '.$subName;
+
+                    return [$transaction->id => $label];
+                });
+
+        return $lines
             ->map(fn (CreditCardStatementLine $line): array => [
+                'id' => $line->id,
                 'key' => (string) $line->id,
-                'used_on' => $line->used_on?->format('Y-m-d') ?? '-',
+                'used_on' => $line->used_on?->format('m-d') ?? '-',
                 'description' => $line->description ?: $line->merchant_name ?: __('credit_cards.show.no_description'),
-                'amount' => number_format($line->amount).'円',
+                'amount' => number_format($line->amount),
+                'status' => $line->status,
                 'status_label' => __('credit_cards.line_statuses.'.$line->status),
+                'is_unreviewed' => $line->status === CreditCardStatementLine::STATUS_UNREVIEWED,
+                'is_registered' => $line->status === CreditCardStatementLine::STATUS_REGISTERED,
+                'registered_account_label' => $line->transaction_id !== null
+                    ? ($registeredAccountLabels[$line->transaction_id] ?? null)
+                    : null,
+                'memo' => $line->memo,
             ])
-            ->values()
             ->all();
     }
 

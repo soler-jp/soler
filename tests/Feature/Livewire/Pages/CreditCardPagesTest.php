@@ -9,6 +9,7 @@ use App\Models\CreditCardImportBatch;
 use App\Models\CreditCardStatement;
 use App\Models\CreditCardStatementLine;
 use App\Models\FiscalYear;
+use App\Models\JournalEntry;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\CreditCardImport\CreditCardImportService;
@@ -125,7 +126,7 @@ class CreditCardPagesTest extends TestCase
             ->assertSet('selectedCreditCardId', $secondCard->id)
             ->assertSee('切替先の明細')
             ->assertDontSee('最初の明細')
-            ->assertSee('8,000円');
+            ->assertSee('8,000');
     }
 
     #[Test]
@@ -185,7 +186,7 @@ class CreditCardPagesTest extends TestCase
             ->assertSee('8月')
             ->assertSee('備品購入')
             ->call('selectStatement', $july->id)
-            ->assertSee('8,000円')
+            ->assertSee('8,000')
             ->assertSee('交通費')
             ->assertDontSee('未処理')
             ->html();
@@ -254,7 +255,7 @@ class CreditCardPagesTest extends TestCase
             ->assertSee('2025年度')
             ->assertSee('サブスク更新')
             ->assertDontSee('備品購入')
-            ->assertSee('5,000円');
+            ->assertSee('5,000');
     }
 
     #[Test]
@@ -316,7 +317,7 @@ class CreditCardPagesTest extends TestCase
             ->assertSee('2025年')
             ->assertSee('年またぎ明細')
             ->assertDontSee('今年の明細')
-            ->assertSee('7,000円');
+            ->assertSee('7,000');
     }
 
     #[Test]
@@ -597,5 +598,174 @@ class CreditCardPagesTest extends TestCase
 
         $this->assertTrue($firstBatch->fresh()->is_active);
         $this->assertSame(1, CreditCardImportBatch::query()->count());
+    }
+
+    #[Test]
+    public function 詳細ページの行から勘定科目を選んで仕訳登録できる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'カード行内登録']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+        $unit->activateFiscalYear($fiscalYear, $user);
+
+        $cardSubAccount = $unit->getAccountByName('未払金')->subAccounts()->firstOrFail();
+
+        $creditCard = CreditCard::factory()->create([
+            'business_unit_id' => $unit->id,
+            'ownership_type' => CreditCard::OWNERSHIP_TYPE_BUSINESS,
+            'liability_sub_account_id' => $cardSubAccount->id,
+        ]);
+
+        $statement = CreditCardStatement::factory()->create([
+            'credit_card_id' => $creditCard->id,
+            'statement_year' => 2025,
+            'statement_month' => 6,
+        ]);
+
+        $batch = CreditCardImportBatch::factory()->create([
+            'credit_card_statement_id' => $statement->id,
+            'uploaded_by' => $user->id,
+        ]);
+
+        $line = CreditCardStatementLine::factory()->create([
+            'credit_card_statement_id' => $statement->id,
+            'credit_card_import_batch_id' => $batch->id,
+            'used_on' => '2025-06-15',
+            'merchant_name' => 'AMAZON',
+            'description' => 'AMAZON MARKETPLACE',
+            'amount' => 3_300,
+            'status' => CreditCardStatementLine::STATUS_UNREVIEWED,
+            'is_active' => true,
+        ]);
+
+        $expenseSubAccount = $unit->getAccountByName('消耗品費')->subAccounts()->firstOrFail();
+
+        Livewire::actingAs($user)
+            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->call('selectStatement', $statement->id)
+            ->call('registerLine', $line->id)
+            ->assertHasErrors('lineForms.'.$line->id.'.debit_sub_account_id')
+            ->call('selectDebitSubAccount', $line->id, $expenseSubAccount->id)
+            ->call('registerLine', $line->id)
+            ->assertHasNoErrors();
+
+        $line->refresh();
+        $this->assertSame(CreditCardStatementLine::STATUS_REGISTERED, $line->status);
+        $this->assertNotNull($line->transaction_id);
+
+        $transaction = Transaction::find($line->transaction_id);
+        $this->assertNotNull($transaction);
+        $debit = $transaction->journalEntries->firstWhere('type', 'debit');
+        $this->assertSame($expenseSubAccount->id, $debit->sub_account_id);
+    }
+
+    #[Test]
+    public function 詳細ページから消費税と家事按分を指定して仕訳登録できる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'カード消費税家事按分']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+        $unit->activateFiscalYear($fiscalYear, $user);
+        $fiscalYear->update(['is_taxable' => true, 'is_tax_exclusive' => true]);
+
+        $cardSubAccount = $unit->getAccountByName('未払金')->subAccounts()->firstOrFail();
+
+        $creditCard = CreditCard::factory()->create([
+            'business_unit_id' => $unit->id,
+            'ownership_type' => CreditCard::OWNERSHIP_TYPE_BUSINESS,
+            'liability_sub_account_id' => $cardSubAccount->id,
+        ]);
+
+        $statement = CreditCardStatement::factory()->create([
+            'credit_card_id' => $creditCard->id,
+            'statement_year' => 2025,
+            'statement_month' => 6,
+        ]);
+
+        $batch = CreditCardImportBatch::factory()->create([
+            'credit_card_statement_id' => $statement->id,
+            'uploaded_by' => $user->id,
+        ]);
+
+        $line = CreditCardStatementLine::factory()->create([
+            'credit_card_statement_id' => $statement->id,
+            'credit_card_import_batch_id' => $batch->id,
+            'used_on' => '2025-06-15',
+            'merchant_name' => 'AMAZON',
+            'amount' => 2_200,
+            'status' => CreditCardStatementLine::STATUS_UNREVIEWED,
+            'is_active' => true,
+        ]);
+
+        $expenseSubAccount = $unit->getAccountByName('消耗品費')->subAccounts()->firstOrFail();
+
+        Livewire::actingAs($user)
+            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->call('selectStatement', $statement->id)
+            ->call('selectDebitSubAccount', $line->id, $expenseSubAccount->id)
+            ->set('lineForms.'.$line->id.'.tax_option', '8')
+            ->set('lineForms.'.$line->id.'.business_ratio', 60)
+            ->call('registerLine', $line->id)
+            ->assertHasNoErrors();
+
+        $line->refresh();
+        $transaction = Transaction::find($line->transaction_id);
+        $debit = $transaction->journalEntries->firstWhere('type', 'debit');
+
+        $this->assertSame(JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8, $debit->tax_type);
+        $this->assertSame(60, (int) $debit->business_ratio);
+    }
+
+    #[Test]
+    public function 詳細ページから登録済み明細の仕訳登録を取り消せる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'カード行内取消']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+        $unit->activateFiscalYear($fiscalYear, $user);
+
+        $cardSubAccount = $unit->getAccountByName('未払金')->subAccounts()->firstOrFail();
+
+        $creditCard = CreditCard::factory()->create([
+            'business_unit_id' => $unit->id,
+            'ownership_type' => CreditCard::OWNERSHIP_TYPE_BUSINESS,
+            'liability_sub_account_id' => $cardSubAccount->id,
+        ]);
+
+        $statement = CreditCardStatement::factory()->create([
+            'credit_card_id' => $creditCard->id,
+            'statement_year' => 2025,
+            'statement_month' => 6,
+        ]);
+
+        $batch = CreditCardImportBatch::factory()->create([
+            'credit_card_statement_id' => $statement->id,
+            'uploaded_by' => $user->id,
+        ]);
+
+        $line = CreditCardStatementLine::factory()->create([
+            'credit_card_statement_id' => $statement->id,
+            'credit_card_import_batch_id' => $batch->id,
+            'used_on' => '2025-06-15',
+            'merchant_name' => 'AMAZON',
+            'amount' => 3_300,
+            'status' => CreditCardStatementLine::STATUS_UNREVIEWED,
+            'is_active' => true,
+        ]);
+
+        $expenseSubAccount = $unit->getAccountByName('消耗品費')->subAccounts()->firstOrFail();
+        $line->registerTransaction(['debit_sub_account_id' => $expenseSubAccount->id], $user);
+
+        $this->assertSame(CreditCardStatementLine::STATUS_REGISTERED, $line->fresh()->status);
+
+        Livewire::actingAs($user)
+            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->call('selectStatement', $statement->id)
+            ->call('cancelLineRegistration', $line->id)
+            ->assertHasNoErrors();
+
+        $line->refresh();
+        $this->assertSame(CreditCardStatementLine::STATUS_UNREVIEWED, $line->status);
+        $this->assertNull($line->transaction_id);
     }
 }
