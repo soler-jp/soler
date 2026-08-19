@@ -1,5 +1,9 @@
 <x-app-layout>
     <x-ui.page>
+        @if (session()->has('dashboard_message'))
+            <x-ui.alert variant="success">{{ session('dashboard_message') }}</x-ui.alert>
+        @endif
+
         @if ($pendingTodos->isNotEmpty())
             <section class="space-y-4">
                 <div class="space-y-1">

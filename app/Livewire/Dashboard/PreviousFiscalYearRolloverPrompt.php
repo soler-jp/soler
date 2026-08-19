@@ -152,7 +152,7 @@ class PreviousFiscalYearRolloverPrompt extends Component
         }
 
         session()->flash(
-            'message',
+            'dashboard_message',
             __('previous_fiscal_year_rollover_prompt.completed', [
                 'previous_year' => $this->previousYear,
                 'current_year' => $this->currentYear,
