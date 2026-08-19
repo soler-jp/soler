@@ -19,7 +19,7 @@ class RecurringExpenseTodoHandler extends AbstractRecurringTransactionPlanTodoHa
      *     tax_type_locked: bool
      * }>
      */
-    protected const PLAN_TEMPLATES = [
+    public const PLAN_TEMPLATES = [
         [
             'key' => 'rent',
             'account_name' => '地代家賃',
@@ -59,13 +59,6 @@ class RecurringExpenseTodoHandler extends AbstractRecurringTransactionPlanTodoHa
             'key' => 'internet',
             'account_name' => '通信費',
             'interval' => 'monthly',
-            'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
-            'tax_type_locked' => false,
-        ],
-        [
-            'key' => 'vehicle_inspection',
-            'account_name' => '租税公課',
-            'interval' => 'yearly',
             'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
             'tax_type_locked' => false,
         ],

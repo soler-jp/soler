@@ -28,7 +28,6 @@ return [
             'water' => '水道代',
             'mobile_phone' => '携帯電話代',
             'internet' => 'インターネット料金',
-            'vehicle_inspection' => '車検代',
         ],
         'options' => [
             'interval' => [

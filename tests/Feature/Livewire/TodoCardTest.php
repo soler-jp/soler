@@ -92,8 +92,6 @@ class TodoCardTest extends TestCase
             ->assertSet('inputs.plans.1.tax_type', JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10)
             ->assertSet('inputs.plans.3.interval', 'bimonthly')
             ->assertSet('inputs.plans.3.name', '水道代')
-            ->assertSet('inputs.plans.6.name', '車検代')
-            ->assertSet('inputs.plans.6.interval', 'yearly')
             ->set('inputs.plans.0.should_register', false)
             ->assertSee('登録する');
     }
