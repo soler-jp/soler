@@ -5,7 +5,6 @@
     :type="$type"
     autocomplete="off"
     inputmode="numeric"
-    pattern="\d*"
     x-data="{
         sanitize(value) {
             return String(value ?? '').replace(/[^\d]/g, '');
