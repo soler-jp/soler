@@ -38,7 +38,7 @@ class ThemeTokenTest extends TestCase
         'transparent', 'current', 'inherit',
     ];
 
-    private const ALLOWED_RADIUS_NAMES = ['control', 'card', 'badge', 'modal', 'none'];
+    private const ALLOWED_RADIUS_NAMES = ['control', 'card', 'badge', 'modal', 'none', 'full'];
 
     private const ALLOWED_SHADOW_NAMES = ['card', 'popover', 'none'];
 
@@ -117,6 +117,43 @@ class ThemeTokenTest extends TestCase
             [],
             $violations,
             "テーマ規約違反 (詳細は docs/theme-design.md 参照):\n - ".implode("\n - ", $violations),
+        );
+    }
+
+    /**
+     * `bg-action-*` の塗り潰しは常に対になる `text-action-*-fg` と併記されていなければならない。
+     *
+     * これは「Filled = Action / Outlined + Indicator = Selected」の規約
+     * (docs/theme-design.md 「選択状態と実行アクションを見た目で区別する」参照) を機械強制する。
+     * bg だけ塗って fg を指定しない使い方は、選択カードなどで「塗り潰しを選択状態に流用」
+     * しているケースが多いため、これを禁止することでルール違反を検出する。
+     */
+    public function test_ui_components_pair_filled_action_backgrounds_with_matching_foreground(): void
+    {
+        $variants = ['primary', 'confirm', 'danger'];
+        $violations = [];
+
+        foreach ($this->uiComponentFiles() as $file) {
+            $path = $file->getRelativePathname();
+            $contents = (string) file_get_contents($file->getPathname());
+
+            foreach ($variants as $variant) {
+                $bgPattern = '/(?<![-\w])bg-action-'.$variant.'(?![-\w])/';
+                if (preg_match($bgPattern, $contents) !== 1) {
+                    continue;
+                }
+
+                $fgPattern = '/(?<![-\w])text-action-'.$variant.'-fg(?![-\w])/';
+                if (preg_match($fgPattern, $contents) !== 1) {
+                    $violations[] = "{$path}: `bg-action-{$variant}` を使っているが `text-action-{$variant}-fg` が同ファイルに無い。塗り潰しは Action 専用。選択状態には `bg-surface-selected` + `border-action-primary` + インジケーター（●/✓）を使う。";
+                }
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $violations,
+            "Filled=Action / Selected=Outlined+Indicator 規約違反 (詳細は docs/theme-design.md 参照):\n - ".implode("\n - ", $violations),
         );
     }
 

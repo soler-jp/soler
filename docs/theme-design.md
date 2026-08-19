@@ -139,6 +139,8 @@ chrome は「本文エリア (canvas/surface) とは対照的な、常時濃色�
 - `--radius-badge`
 - `--radius-modal`
 
+なお `rounded-full` は「テーマで値を変える対象」ではなく幾何プリミティブ（円形化）なので、契約の外で使ってよい（例: radio インジケーターの ● 、アバター）。
+
 ### 濃度（影）
 
 - `--shadow-card`
@@ -342,6 +344,30 @@ Blade からは `bg-surface text-content border border-line rounded-card shadow-
 
 素の Tailwind スケールを色・アール・影に使うと、テーマ切り替えで取り残される。
 
+### 選択状態と実行アクションを見た目で区別する（Filled = Action / Outlined + Indicator = Selected）
+
+Soler の UI は次の 2 種類のインタラクション要素を、意味だけでなく **形状** で区別する。
+
+- **Action**（押すと処理が進む）: 主 CTA / 危険 CTA / 確定・保存・作成など。**塗り潰し**（`bg-action-primary` + `text-action-primary-fg` / `bg-action-danger` + `text-action-danger-fg`）で表す。
+- **Selected**（今これを選んでいる）: radio / checkbox / 選択カードなど。**枠線 + 淡いブランド背景 + インジケーター記号** で表す。塗り潰しは使わない。
+    - 背景: `bg-surface-selected`
+    - 枠線: `border-brand`
+    - インジケーター: radio は ● (`bg-brand`) / checkbox は ✓ を必ず残す（色に依存しない状態表現）
+    - `action-*` トークン（`bg-action-primary` 等）は選択状態には使わない。`action-*` は「押すと処理が進む」の予約色。選択状態のカラーは `brand` / `surface-selected` を使う。
+- テキスト色は選択状態で反転させない（`text-content` / `text-content-muted` のまま）。
+
+理由:
+
+1. 塗り潰した「選択済カード」と「submit ボタン」が同形状になると、どちらが押せるのか区別できない。
+2. 状態を色だけで表すと WCAG 1.4.1 に触れやすく、ダークテーマ・色覚特性の影響を受けやすい。インジケーター記号（●/✓）を残せば色に依存しなくなる。
+3. `action-primary` の意味を「押せる」に固定できるので、UI 文法が単純になる（塗ってあるものだけが押せる）。
+
+**例外**: segmented control（相互排他の 1 つを選ぶ横並びのタブ状 UI）は、全体形状が「グループから 1 つ」と一目で分かるため、選択項目を塗り潰しても submit と混同しない。
+
+**submit ボタンのラベル**: 選択後の実行ボタンは、動詞句で結果を明示する（「登録する」「保存する」「作成する」「翌年度を開始する」等）。名詞のオプション名と、動詞のアクション名で語彙のレイヤーを分ける。
+
+**Blade での実装**: 選択カードは `<x-ui.radio-card>` を使う。独自に組む場合も、上記の色トークン規約を守ること。
+
 ### `<html>` に `data-theme` を出しておく
 
 現段階では `default` 固定だが、将来のために layout Blade で常に出す。
@@ -359,6 +385,7 @@ Blade からは `bg-surface text-content border border-line rounded-card shadow-
 - `<x-ui.button variant="primary|secondary|danger|ghost">`
 - `<x-ui.card>` / `<x-ui.card-header>` / `<x-ui.card-body>`
 - `<x-ui.input>`
+- `<x-ui.radio-card>`（Outlined + ● インジケーターの選択カード。`bg-action-primary` の塗り潰しは使わない）
 
 このコンポーネント群は、上記の Blade 規約に従い、契約由来のユーティリティのみで組む。
 
