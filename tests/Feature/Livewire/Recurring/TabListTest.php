@@ -259,4 +259,150 @@ class TabListTest extends TestCase
             'sub_account_id' => $creditSubAccount->id,
         ]);
     }
+
+    #[Test]
+    public function 発生しなかった月をスキップできる()
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+
+        $debitSubAccount = $unit->subAccounts()->first();
+        $creditSubAccount = $unit->getAccountByName('現金')->subAccounts()->first();
+
+        $plan = $unit->createRecurringTransactionPlan([
+            'name' => 'サーバー代',
+            'interval' => 'monthly',
+            'day_of_month' => 10,
+            'amount' => 1100,
+            'tax_amount' => 0,
+            'type' => RecurringTransactionPlan::TYPE_EXPENSE,
+            'debit_sub_account_id' => $debitSubAccount->id,
+            'credit_sub_account_id' => $creditSubAccount->id,
+        ], $user);
+
+        $tx = $unit->generatePlannedTransactionsForPlan($plan, $fiscalYear, $user)->first();
+
+        Livewire::actingAs($user)
+            ->test(TabList::class)
+            ->call('skip', $tx->id);
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $tx->id,
+            'is_planned' => true,
+            'is_skipped' => true,
+        ]);
+    }
+
+    #[Test]
+    public function スキップした月の確定はできない()
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+
+        $debitSubAccount = $unit->subAccounts()->first();
+        $creditSubAccount = $unit->getAccountByName('現金')->subAccounts()->first();
+
+        $plan = $unit->createRecurringTransactionPlan([
+            'name' => 'サーバー代',
+            'interval' => 'monthly',
+            'day_of_month' => 10,
+            'amount' => 1100,
+            'tax_amount' => 0,
+            'type' => RecurringTransactionPlan::TYPE_EXPENSE,
+            'debit_sub_account_id' => $debitSubAccount->id,
+            'credit_sub_account_id' => $creditSubAccount->id,
+        ], $user);
+
+        $tx = $unit->generatePlannedTransactionsForPlan($plan, $fiscalYear, $user)->first();
+
+        $plan->skipPlannedTransaction($tx->id, $user);
+
+        Livewire::actingAs($user)
+            ->test(TabList::class)
+            ->set("inputs.{$tx->id}.date", '2025-12-10')
+            ->set("inputs.{$tx->id}.amount", 1100)
+            ->set("inputs.{$tx->id}.credit_sub_account_id", $creditSubAccount->id)
+            ->call('confirm', $tx->id);
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $tx->id,
+            'is_planned' => true,
+            'is_skipped' => true,
+        ]);
+    }
+
+    #[Test]
+    public function スキップを解除できる()
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'テスト事業']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+
+        $debitSubAccount = $unit->subAccounts()->first();
+        $creditSubAccount = $unit->getAccountByName('現金')->subAccounts()->first();
+
+        $plan = $unit->createRecurringTransactionPlan([
+            'name' => 'サーバー代',
+            'interval' => 'monthly',
+            'day_of_month' => 10,
+            'amount' => 1100,
+            'tax_amount' => 0,
+            'type' => RecurringTransactionPlan::TYPE_EXPENSE,
+            'debit_sub_account_id' => $debitSubAccount->id,
+            'credit_sub_account_id' => $creditSubAccount->id,
+        ], $user);
+
+        $tx = $unit->generatePlannedTransactionsForPlan($plan, $fiscalYear, $user)->first();
+        $plan->skipPlannedTransaction($tx->id, $user);
+
+        Livewire::actingAs($user)
+            ->test(TabList::class)
+            ->call('unskip', $tx->id);
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $tx->id,
+            'is_planned' => true,
+            'is_skipped' => false,
+        ]);
+    }
+
+    #[Test]
+    public function 他ユーザーの予定取引はスキップできない()
+    {
+        $user = User::factory()->create();
+        $otherUser = User::factory()->create();
+
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '自分の事業体']);
+        $unit->createFiscalYear(2025, $user);
+
+        $otherUnit = $otherUser->createBusinessUnitWithDefaults(['name' => '他人の事業体']);
+        $otherFiscalYear = $otherUnit->createFiscalYear(2025, $otherUser);
+
+        $otherDebit = $otherUnit->subAccounts()->first();
+        $otherCredit = $otherUnit->getAccountByName('現金')->subAccounts()->first();
+
+        $plan = $otherUnit->createRecurringTransactionPlan([
+            'name' => '他人の固定費',
+            'interval' => 'monthly',
+            'day_of_month' => 10,
+            'amount' => 1100,
+            'tax_amount' => 0,
+            'type' => RecurringTransactionPlan::TYPE_EXPENSE,
+            'debit_sub_account_id' => $otherDebit->id,
+            'credit_sub_account_id' => $otherCredit->id,
+        ], $otherUser);
+
+        $otherTx = $otherUnit->generatePlannedTransactionsForPlan($plan, $otherFiscalYear, $otherUser)->first();
+
+        Livewire::actingAs($user)
+            ->test(TabList::class)
+            ->call('skip', $otherTx->id);
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $otherTx->id,
+            'is_skipped' => false,
+        ]);
+    }
 }

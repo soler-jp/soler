@@ -377,6 +377,10 @@ class RecurringTransactionPlan extends Model implements ResolvesBusinessUnit
             return null;
         }
 
+        if ($transaction->is_skipped) {
+            return null;
+        }
+
         $creditEntry = $transaction->journalEntries->firstWhere('type', 'credit');
 
         if (! $creditEntry) {
@@ -486,6 +490,38 @@ class RecurringTransactionPlan extends Model implements ResolvesBusinessUnit
         }
 
         return $confirmed;
+    }
+
+    public function skipPlannedTransaction(int $transactionId, ?User $actor): ?Transaction
+    {
+        $this->authorizeBusinessUnitAccess($this, $actor, 'この定期取引をスキップする権限がありません。');
+
+        $transaction = $this->transactions()->whereKey($transactionId)->first();
+
+        if (! $transaction || ! $transaction->is_planned) {
+            return null;
+        }
+
+        $transaction->is_skipped = true;
+        $transaction->save();
+
+        return $transaction;
+    }
+
+    public function unskipPlannedTransaction(int $transactionId, ?User $actor): ?Transaction
+    {
+        $this->authorizeBusinessUnitAccess($this, $actor, 'この定期取引のスキップを解除する権限がありません。');
+
+        $transaction = $this->transactions()->whereKey($transactionId)->first();
+
+        if (! $transaction || ! $transaction->is_planned) {
+            return null;
+        }
+
+        $transaction->is_skipped = false;
+        $transaction->save();
+
+        return $transaction;
     }
 
     public function defaultTaxType(): string

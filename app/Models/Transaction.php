@@ -58,6 +58,7 @@ class Transaction extends Model implements ResolvesBusinessUnit
         'is_adjusting_entry',
         'adjusting_entry_type',
         'is_planned',
+        'is_skipped',
         'recurring_transaction_plan_id',
         'counterparty_id',
         'settled_transaction_id',
@@ -76,6 +77,7 @@ class Transaction extends Model implements ResolvesBusinessUnit
         'is_opening_entry' => 'boolean',
         'is_adjusting_entry' => 'boolean',
         'is_planned' => 'boolean',
+        'is_skipped' => 'boolean',
         'is_active' => 'boolean',
         'deactivated_at' => 'datetime',
     ];

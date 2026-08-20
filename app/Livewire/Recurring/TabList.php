@@ -93,6 +93,54 @@ class TabList extends Component
         unset($this->inputs[$transactionId]);
     }
 
+    public function skip(int $transactionId): void
+    {
+        $actor = Auth::user();
+        $unit = $actor->selectedBusinessUnitOrFail();
+
+        $transaction = Transaction::query()
+            ->with('recurringTransactionPlan')
+            ->whereKey($transactionId)
+            ->first();
+
+        if (! $transaction) {
+            return;
+        }
+
+        $plan = $transaction->recurringTransactionPlan;
+
+        if (! $plan || $plan->business_unit_id !== $unit->id || $plan->type !== RecurringTransactionPlan::TYPE_EXPENSE) {
+            return;
+        }
+
+        $plan->skipPlannedTransaction($transactionId, $actor);
+
+        unset($this->inputs[$transactionId]);
+    }
+
+    public function unskip(int $transactionId): void
+    {
+        $actor = Auth::user();
+        $unit = $actor->selectedBusinessUnitOrFail();
+
+        $transaction = Transaction::query()
+            ->with('recurringTransactionPlan')
+            ->whereKey($transactionId)
+            ->first();
+
+        if (! $transaction) {
+            return;
+        }
+
+        $plan = $transaction->recurringTransactionPlan;
+
+        if (! $plan || $plan->business_unit_id !== $unit->id || $plan->type !== RecurringTransactionPlan::TYPE_EXPENSE) {
+            return;
+        }
+
+        $plan->unskipPlannedTransaction($transactionId, $actor);
+    }
+
     public function render()
     {
         $user = Auth::user();
