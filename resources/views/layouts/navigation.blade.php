@@ -8,8 +8,10 @@
         [
             'items' => [
                 ['label' => __('navigation.revenue'), 'route' => 'transactions.revenues'],
+                ['label' => __('navigation.recurring_incomes'), 'route' => 'recurring-incomes'],
                 ['label' => __('navigation.expense'), 'route' => 'transactions.expenses'],
                 ['label' => __('navigation.purchase'), 'route' => 'transactions.purchases'],
+                ['label' => __('navigation.fixed_expenses'), 'route' => 'fixed-expenses'],
                 ['label' => __('navigation.other'), 'route' => 'transactions.others'],
             ],
         ],
@@ -20,8 +22,6 @@
                 ['label' => __('navigation.counterparties'), 'route' => 'counterparties.index'],
                 ['label' => __('navigation.credit_cards'), 'route' => 'credit-cards.index', 'active' => 'credit-cards.*'],
                 ['label' => __('navigation.payment_locations'), 'route' => 'payment-locations.index'],
-                ['label' => __('navigation.fixed_expenses'), 'route' => 'fixed-expenses'],
-                ['label' => __('navigation.recurring_incomes'), 'route' => 'recurring-incomes'],
             ],
         ],
         [

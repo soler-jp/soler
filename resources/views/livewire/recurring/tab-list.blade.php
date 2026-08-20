@@ -1,142 +1,165 @@
 <div class="space-y-6">
-
-    <div class="bg-white rounded-md shadow">
-
-        {{-- タブヘッダー --}}
-        <div class="flex gap-1 px-4 pt-4 relative -mb-px">
-            @foreach ($plans as $plan)
-                @php $selected = $selectedPlan && $selectedPlan->id === $plan->id; @endphp
-                <button wire:click="selectPlan({{ $plan->id }})"
-                    class="px-4 py-2 text-sm font-medium rounded-t-md
-                {{ $selected
-                    ? 'bg-white text-indigo-600 border-x border-t border-b-0 border-gray-300'
-                    : 'bg-gray-100 text-gray-600 border-b hover:bg-gray-200' }}">
-                    {{ $plan->name }}
-                </button>
-            @endforeach
+    <div class="space-y-0">
+        <div class="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <x-ui.tab-list class="px-0 pt-0">
+                @foreach ($plans as $plan)
+                    <x-ui.tab
+                        :active="$selectedPlan && $selectedPlan->id === $plan->id"
+                        wire:click="selectPlan({{ $plan->id }})"
+                    >
+                        {{ $plan->name }}
+                    </x-ui.tab>
+                @endforeach
+            </x-ui.tab-list>
         </div>
 
-        {{-- 取引一覧 --}}
-        <div>
-            <div class="hidden md:flex items-center gap-2 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-gray-500 border-b border-gray-200 bg-gray-50">
-                <div class="w-36">日付</div>
-                <div class="w-32">支払額</div>
-                <div class="w-24">事業割合</div>
-                <div class="w-32">経費額</div>
-                <div class="flex-1">支払元</div>
-                <div class="w-16 text-right">操作</div>
+        <x-ui.tab-panel>
+            <div class="overflow-x-auto rounded-control border border-line">
+                <table class="min-w-full table-auto text-sm">
+                    <thead class="border-b border-line bg-surface-muted text-content">
+                        <tr>
+                            <th class="w-36 px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide text-content-muted">{{ __('recurring_expense_realizations.table.date') }}</th>
+                            <th class="w-32 px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide text-content-muted">{{ __('recurring_expense_realizations.table.amount') }}</th>
+                            <th class="w-24 px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide text-content-muted">{{ __('recurring_expense_realizations.table.business_ratio') }}</th>
+                            <th class="w-32 px-3 py-3 text-right text-xs font-semibold uppercase tracking-wide text-content-muted">{{ __('recurring_expense_realizations.table.business_expense') }}</th>
+                            <th class="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide text-content-muted">{{ __('recurring_expense_realizations.table.credit_account') }}</th>
+                            <th class="w-px whitespace-nowrap px-3 py-3 text-right text-xs font-semibold uppercase tracking-wide text-content-muted">{{ __('recurring_expense_realizations.table.actions') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-line">
+                        @forelse ($transactions as $tx)
+                            @php $isSkipped = $tx->is_planned && $tx->is_skipped; @endphp
+                            <tr wire:key="recurring-tx-{{ $tx->id }}"
+                                @class([
+                                    'bg-surface',
+                                    'text-content' => ! $isSkipped,
+                                    'bg-surface-muted text-content-muted' => $isSkipped,
+                                ])>
+                                <form wire:submit.prevent="confirm({{ $tx->id }})" class="contents">
+                                    {{-- 日付 --}}
+                                    <td class="w-36 px-3 py-3 align-middle">
+                                        @if ($tx->is_planned && ! $tx->is_skipped)
+                                            <input type="date"
+                                                wire:model.defer="inputs.{{ $tx->id }}.date"
+                                                class="w-full rounded-control border border-line bg-surface px-2 py-1 text-xs text-content hover:border-content-muted focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent" />
+                                        @else
+                                            <span class="tabular-nums">{{ $tx->date->format('Y/m/d') }}</span>
+                                        @endif
+                                    </td>
+
+                                    {{-- 金額 --}}
+                                    <td class="w-32 px-3 py-3 align-middle">
+                                        @if ($tx->is_planned && ! $tx->is_skipped)
+                                            <x-ui.amount-input wire:model.defer="inputs.{{ $tx->id }}.amount" class="px-2 py-1 text-xs" />
+                                        @elseif ($isSkipped)
+                                            <span class="text-xs text-content-muted">—</span>
+                                        @else
+                                            <span class="tabular-nums">¥{{ number_format($tx->total_amount) }}</span>
+                                        @endif
+                                    </td>
+
+                                    {{-- 事業割合 --}}
+                                    <td class="w-24 px-3 py-3 align-middle">
+                                        @if ($tx->is_planned && ! $tx->is_skipped)
+                                            <div class="inline-flex items-center gap-1">
+                                                <input type="text" inputmode="numeric" pattern="\d*" maxlength="3"
+                                                    wire:model.defer="inputs.{{ $tx->id }}.business_ratio"
+                                                    class="w-14 rounded-control border border-line bg-surface px-2 py-1 text-xs text-right tabular-nums text-content hover:border-content-muted focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent" />
+                                                <span class="text-xs text-content-muted">%</span>
+                                            </div>
+                                        @elseif ($isSkipped)
+                                            <span class="text-xs text-content-muted">—</span>
+                                        @else
+                                            <span class="tabular-nums">{{ $tx->business_ratio !== null ? $tx->business_ratio.'%' : '—' }}</span>
+                                        @endif
+                                    </td>
+
+                                    {{-- 経費額 --}}
+                                    <td class="w-32 px-3 py-3 text-right align-middle">
+                                        @if ($isSkipped)
+                                            <span class="text-xs text-content-muted">—</span>
+                                        @else
+                                            <span class="tabular-nums font-semibold">¥{{ number_format($tx->business_expense_amount) }}</span>
+                                        @endif
+                                    </td>
+
+                                    {{-- 支払元 --}}
+                                    <td class="px-3 py-3 align-middle">
+                                        @if ($tx->is_planned && ! $tx->is_skipped)
+                                            <div class="flex flex-wrap items-center gap-1.5">
+                                                @foreach ($creditAccounts as $group)
+                                                    @foreach ($group->subAccounts as $subAccount)
+                                                        @php
+                                                            $selected = data_get($inputs, "{$tx->id}.credit_sub_account_id") == $subAccount->id;
+                                                        @endphp
+                                                        <button type="button"
+                                                            wire:click="$set('inputs.{{ $tx->id }}.credit_sub_account_id', {{ $subAccount->id }})"
+                                                            @class([
+                                                                'inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-control border transition focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1',
+                                                                'bg-surface-selected border-brand text-content font-semibold hover:bg-surface-muted' => $selected,
+                                                                'bg-surface text-content border-line font-medium hover:bg-surface-muted hover:border-content-muted hover:shadow-sm' => ! $selected,
+                                                            ])>
+                                                            @if ($selected)
+                                                                <span class="text-brand" aria-hidden="true">✓</span>
+                                                            @endif
+                                                            {{ $subAccount->displayName }}
+                                                        </button>
+                                                    @endforeach
+                                                @endforeach
+                                            </div>
+                                            @error("inputs.{$tx->id}.credit_sub_account_id")
+                                                <p class="mt-1 text-xs text-status-danger">{{ $message }}</p>
+                                            @enderror
+                                        @elseif ($isSkipped)
+                                            <span class="text-xs text-content-muted">—</span>
+                                        @else
+                                            <span>{{ $tx->credit_accounts_label ?? '—' }}</span>
+                                        @endif
+                                    </td>
+
+                                    {{-- 操作 --}}
+                                    <td class="w-px whitespace-nowrap px-3 py-3 align-middle">
+                                        <div class="flex items-center justify-end gap-1.5">
+                                            @if ($tx->is_planned && ! $tx->is_skipped)
+                                                <button type="button"
+                                                    wire:click="skip({{ $tx->id }})"
+                                                    class="inline-flex items-center px-2.5 py-1 text-xs font-medium rounded-control border border-line bg-surface text-content-muted hover:bg-surface-muted hover:border-content-muted hover:text-content focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1">
+                                                    {{ __('recurring_expense_realizations.actions.skip') }}
+                                                </button>
+                                                <button type="submit"
+                                                    class="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold rounded-control bg-action-primary text-action-primary-fg shadow-sm hover:bg-action-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1">
+                                                    {{ __('recurring_expense_realizations.actions.confirm') }}
+                                                    <span aria-hidden="true">→</span>
+                                                </button>
+                                            @elseif ($isSkipped)
+                                                <span class="inline-flex items-center rounded-badge border border-line bg-surface-muted px-2.5 py-1 text-xs font-medium text-content-muted">
+                                                    {{ __('recurring_expense_realizations.status.skipped') }}
+                                                </span>
+                                                <button type="button"
+                                                    wire:click="unskip({{ $tx->id }})"
+                                                    class="inline-flex items-center px-2.5 py-1 text-xs font-medium rounded-control border border-line bg-surface text-content-muted hover:bg-surface-muted hover:border-content-muted hover:text-content focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1">
+                                                    {{ __('recurring_expense_realizations.actions.unskip') }}
+                                                </button>
+                                            @else
+                                                <span class="inline-flex items-center gap-1 rounded-badge bg-status-success text-status-success-fg border border-status-success-border px-2.5 py-1 text-xs font-semibold">
+                                                    <span aria-hidden="true">✓</span>
+                                                    {{ __('recurring_expense_realizations.status.confirmed') }}
+                                                </span>
+                                            @endif
+                                        </div>
+                                    </td>
+                                </form>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="6" class="px-4 py-8 text-center text-sm text-content-muted">
+                                    {{ __('recurring_expense_realizations.empty') }}
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
             </div>
-
-            @forelse ($transactions as $tx)
-                <div class="border-t border-gray-200 {{ $tx->is_planned && $tx->is_skipped ? 'bg-gray-50 text-gray-400' : '' }}">
-                    <form wire:submit.prevent="confirm({{ $tx->id }})"
-                        class="flex flex-wrap justify-between items-center gap-2 px-4 py-3 text-sm">
-
-                        {{-- 日付 --}}
-                        <div class="w-36 text-gray-700">
-                            @if ($tx->is_planned && ! $tx->is_skipped)
-                                <input type="date" wire:model.defer="inputs.{{ $tx->id }}.date"
-                                    class="w-full text-sm border-gray-300 rounded" />
-                            @else
-                                {{ $tx->date->format('Y/m/d') }}
-                            @endif
-                        </div>
-
-                        {{-- 金額 --}}
-                        <div class="w-32 text-gray-700">
-                            @if ($tx->is_planned && ! $tx->is_skipped)
-                                <input type="number" wire:model.defer="inputs.{{ $tx->id }}.amount"
-                                    class="w-full text-sm border-gray-300 rounded px-2 py-1" />
-                            @elseif ($tx->is_planned && $tx->is_skipped)
-                                —
-                            @else
-                                ¥{{ number_format($tx->total_amount) }}
-                            @endif
-                        </div>
-
-                        {{-- 事業割合 --}}
-                        <div class="w-24 text-gray-700">
-                            @if ($tx->is_planned && ! $tx->is_skipped)
-                                <input type="number" wire:model.defer="inputs.{{ $tx->id }}.business_ratio"
-                                    min="1" max="100"
-                                    class="w-full text-sm border-gray-300 rounded px-2 py-1" />
-                            @elseif ($tx->is_planned && $tx->is_skipped)
-                                —
-                            @else
-                                {{ $tx->business_ratio !== null ? $tx->business_ratio.'%' : '—' }}
-                            @endif
-                        </div>
-
-                        {{-- 経費額 --}}
-                        <div class="w-32 text-gray-700">
-                            @if ($tx->is_planned && $tx->is_skipped)
-                                —
-                            @else
-                                ¥{{ number_format($tx->business_expense_amount) }}
-                            @endif
-                        </div>
-
-                        {{-- 支払元 --}}
-                        <div class="flex-1 text-gray-700">
-                            @if ($tx->is_planned && ! $tx->is_skipped)
-                                <div class="flex flex-wrap gap-1">
-                                    @foreach ($creditAccounts as $account)
-                                        @foreach ($account->subAccounts as $subAccount)
-                                            @php
-                                                $selected =
-                                                    data_get($inputs, "{$tx->id}.credit_sub_account_id") ==
-                                                    $subAccount->id;
-                                            @endphp
-                                            <button type="button"
-                                                wire:click="$set('inputs.{{ $tx->id }}.credit_sub_account_id', {{ $subAccount->id }})"
-                                                class="px-2 py-1 text-xs rounded-md shadow-sm transition
-                                            {{ $selected ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-800' }}">
-                                                {{ $account->name === $subAccount->name ? $account->name : "{$account->name} - {$subAccount->name}" }}
-                                            </button>
-                                        @endforeach
-                                    @endforeach
-                                </div>
-                                @error("inputs.{$tx->id}.credit_sub_account_id")
-                                    <div class="text-xs text-red-600 mt-1">{{ $message }}</div>
-                                @enderror
-                            @elseif ($tx->is_planned && $tx->is_skipped)
-                                —
-                            @else
-                                {{ $tx->credit_accounts_label ?? '—' }}
-                            @endif
-                        </div>
-
-                        {{-- 確定ボタン or ステータス --}}
-                        <div class="text-right flex items-center gap-2 justify-end">
-                            @if ($tx->is_planned && ! $tx->is_skipped)
-                                <button type="button" wire:click="skip({{ $tx->id }})"
-                                    class="text-xs text-gray-500 hover:text-gray-700 underline">
-                                    発生なし
-                                </button>
-                                <button type="submit"
-                                    class="bg-indigo-600 text-white px-3 py-1 rounded text-sm hover:bg-indigo-700">
-                                    確定
-                                </button>
-                            @elseif ($tx->is_planned && $tx->is_skipped)
-                                <span class="inline-block px-2 py-1 text-xs bg-gray-200 text-gray-600 rounded-full">
-                                    発生なし
-                                </span>
-                                <button type="button" wire:click="unskip({{ $tx->id }})"
-                                    class="text-xs text-gray-500 hover:text-gray-700 underline">
-                                    取消
-                                </button>
-                            @else
-                                <span class="inline-block px-2 py-1 text-xs bg-green-100 text-green-800 rounded-full">
-                                    確定済
-                                </span>
-                            @endif
-                        </div>
-                    </form>
-                </div>
-            @empty
-                <div class="px-4 py-6 text-sm text-gray-400">登録された取引はありません。</div>
-            @endforelse
-        </div>
-
+        </x-ui.tab-panel>
     </div>
 </div>
