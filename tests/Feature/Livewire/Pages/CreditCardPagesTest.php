@@ -844,6 +844,60 @@ class CreditCardPagesTest extends TestCase
     }
 
     #[Test]
+    public function 詳細ページから仕入を選んで仕訳登録できる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'カード仕入登録']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+        $unit->activateFiscalYear($fiscalYear, $user);
+
+        $cardSubAccount = $unit->getAccountByName('未払金')->subAccounts()->firstOrFail();
+
+        $creditCard = CreditCard::factory()->create([
+            'business_unit_id' => $unit->id,
+            'ownership_type' => CreditCard::OWNERSHIP_TYPE_BUSINESS,
+            'liability_sub_account_id' => $cardSubAccount->id,
+        ]);
+
+        $statement = CreditCardStatement::factory()->create([
+            'credit_card_id' => $creditCard->id,
+            'statement_year' => 2025,
+            'statement_month' => 6,
+        ]);
+
+        $batch = CreditCardImportBatch::factory()->create([
+            'credit_card_statement_id' => $statement->id,
+            'uploaded_by' => $user->id,
+        ]);
+
+        $line = CreditCardStatementLine::factory()->create([
+            'credit_card_statement_id' => $statement->id,
+            'credit_card_import_batch_id' => $batch->id,
+            'used_on' => '2025-06-15',
+            'merchant_name' => '仕入先',
+            'amount' => 5_000,
+            'status' => CreditCardStatementLine::STATUS_UNREVIEWED,
+            'is_active' => true,
+        ]);
+
+        $purchaseSubAccount = $unit->defaultPurchaseSubAccount();
+        $this->assertNotNull($purchaseSubAccount);
+
+        Livewire::actingAs($user)
+            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->call('selectStatement', $statement->id)
+            ->assertSee('仕入')
+            ->call('selectDebitSubAccount', $line->id, $purchaseSubAccount->id)
+            ->call('registerLine', $line->id)
+            ->assertHasNoErrors();
+
+        $line->refresh();
+        $transaction = Transaction::find($line->transaction_id);
+        $debit = $transaction->journalEntries->firstWhere('type', 'debit');
+        $this->assertSame($purchaseSubAccount->id, $debit->sub_account_id);
+    }
+
+    #[Test]
     public function 詳細ページから消費税と家事按分を指定して仕訳登録できる(): void
     {
         $user = User::factory()->create();

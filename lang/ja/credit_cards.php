@@ -91,6 +91,7 @@ return [
             'cancel_confirm' => 'この明細の仕訳登録を取り消しますか？',
             'select_account' => '勘定科目を選択してください。',
             'out_of_range' => ':year年の経費にはなりません',
+            'purchase_label' => '仕入',
             'recurring' => [
                 'chip_label' => ':name :period',
                 'invalid_plan' => '選択した予定取引が見つかりません。',

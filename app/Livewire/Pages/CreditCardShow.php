@@ -316,7 +316,16 @@ class CreditCardShow extends Component
                 ];
             });
         $activeStatement = $statements->firstWhere('id', $this->activeStatementId);
-        $expenseGroups = auth()->user()->selectedBusinessUnitOrFail()->expenseSubAccountGroups();
+        $businessUnit = auth()->user()->selectedBusinessUnitOrFail();
+        $expenseGroups = $businessUnit->expenseSubAccountGroups();
+        $purchaseSubAccount = $businessUnit->defaultPurchaseSubAccount();
+        $standardOptions = $this->buildPickerOptions($expenseGroups['standard']);
+        if ($purchaseSubAccount instanceof SubAccount) {
+            array_unshift($standardOptions, [
+                'id' => $purchaseSubAccount->id,
+                'label' => __('credit_cards.show.register.purchase_label'),
+            ]);
+        }
 
         $activeYearStart = is_array($activeYear) ? CarbonImmutable::parse($activeYear['start_date'])->startOfDay() : null;
         $activeYearEnd = is_array($activeYear) ? CarbonImmutable::parse($activeYear['end_date'])->endOfDay() : null;
@@ -336,7 +345,7 @@ class CreditCardShow extends Component
             'lines' => $activeStatement instanceof CreditCardStatement
                 ? $this->statementLines($activeStatement, $activeYearStart, $activeYearEnd, $creditSubAccountId, $unconfirmedPlannedTransactions)
                 : [],
-            'standardExpenseSubAccounts' => $this->buildPickerOptions($expenseGroups['standard']),
+            'standardExpenseSubAccounts' => $standardOptions,
             'expandedExpenseSubAccounts' => $this->buildPickerOptions($expenseGroups['expanded']),
             'isTaxable' => $this->currentFiscalYearIsTaxable(),
         ]);
