@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Concerns\AuthorizesBusinessUnitAccess;
+use App\Models\CreditCard;
 use App\Models\CreditCardStatementLine;
 use App\Models\FiscalYear;
 use App\Models\JournalEntry;
@@ -20,6 +21,7 @@ class CreditCardStatementLineRegistrar
 
     public function __construct(
         private readonly TransactionRegistrar $transactionRegistrar,
+        private readonly RecurringExpenseRealizationService $recurringExpenseRealizationService,
     ) {}
 
     public function register(CreditCardStatementLine $line, User $actor, array $attributes): Transaction
@@ -90,42 +92,124 @@ class CreditCardStatementLineRegistrar
             $this->ensurePlannedTransactionSelectable($lockedLine, $freshPlanned);
 
             $transactionDate = $this->resolveTransactionDate($lockedLine);
-            $creditSubAccountId = $lockedLine->statement->creditCard->defaultCreditSubAccountId();
+            $creditCard = $lockedLine->statement->creditCard;
+            $creditSubAccountId = $creditCard->defaultCreditSubAccountId();
 
-            $overrides = [
-                'date' => $transactionDate->toDateString(),
-                'amount' => (int) $lockedLine->amount,
-                'credit_sub_account_id' => $creditSubAccountId,
-            ];
-
-            if (($validated['tax_type'] ?? null) !== null) {
-                $overrides['tax_type'] = $validated['tax_type'];
-            }
-
-            if (($validated['business_ratio'] ?? null) !== null) {
-                $overrides['business_ratio'] = (int) $validated['business_ratio'];
-            }
-
-            $confirmed = $plan->confirmTransaction($freshPlanned->getKey(), $overrides, $actor);
-
-            if ($confirmed === null) {
-                throw ValidationException::withMessages([
-                    'planned_transaction' => ['予定取引の確定に失敗しました。'],
-                ]);
-            }
+            // Personal card は「オーナー立替 = 事業主借」なので、月ズレを経過勘定で吸収する
+            // 意味がある（未払金/前払金 経由で事業体が業者に持つ債権債務を表現）。
+            // Business card は貸方がすでに未払金(カード会社)で債権債務化されているため、
+            // 未払金デフォルトを挟むと二段未払金になり冗長。旧経路を維持する。
+            $linkedTransaction = $creditCard->ownership_type === CreditCard::OWNERSHIP_TYPE_PERSONAL
+                ? $this->registerAsRecurringForPersonalCard(
+                    $freshPlanned,
+                    $lockedLine,
+                    $transactionDate,
+                    (int) $creditSubAccountId,
+                    $validated,
+                    $actor,
+                )
+                : $this->registerAsRecurringForBusinessCard(
+                    $freshPlanned,
+                    $plan,
+                    $lockedLine,
+                    $transactionDate,
+                    $creditSubAccountId,
+                    $validated,
+                    $actor,
+                );
 
             $lockedLine->forceFill([
-                'transaction_id' => $confirmed->id,
+                'transaction_id' => $linkedTransaction->id,
                 'status' => CreditCardStatementLine::STATUS_REGISTERED,
                 'reviewed_by' => $actor->id,
                 'reviewed_at' => now(),
                 'memo' => $validated['memo'] ?? $lockedLine->memo,
             ])->save();
 
-            return $confirmed->fresh(['journalEntries', 'creditCardStatementLines', 'fiscalYear', 'counterparty']);
+            return $linkedTransaction->fresh(['journalEntries', 'creditCardStatementLines', 'fiscalYear', 'counterparty']);
         }, attempts: 5);
     }
 
+    private function registerAsRecurringForBusinessCard(
+        Transaction $plannedTransaction,
+        RecurringTransactionPlan $plan,
+        CreditCardStatementLine $line,
+        Carbon $transactionDate,
+        ?int $creditSubAccountId,
+        array $validated,
+        User $actor,
+    ): Transaction {
+        $overrides = [
+            'date' => $transactionDate->toDateString(),
+            'amount' => (int) $line->amount,
+            'credit_sub_account_id' => $creditSubAccountId,
+        ];
+
+        if (($validated['tax_type'] ?? null) !== null) {
+            $overrides['tax_type'] = $validated['tax_type'];
+        }
+
+        if (($validated['business_ratio'] ?? null) !== null) {
+            $overrides['business_ratio'] = (int) $validated['business_ratio'];
+        }
+
+        $confirmed = $plan->confirmTransaction($plannedTransaction->getKey(), $overrides, $actor);
+
+        if ($confirmed === null) {
+            throw ValidationException::withMessages([
+                'planned_transaction' => ['予定取引の確定に失敗しました。'],
+            ]);
+        }
+
+        return $confirmed;
+    }
+
+    /**
+     * Personal card は月ズレを RecurringExpenseRealizationService に委譲して
+     * 前払金/未払金 経由の 2 本仕訳に分解する。明細行が示す「オーナーが実際に支払った日」の
+     * Transaction を明細と紐付ける。
+     */
+    private function registerAsRecurringForPersonalCard(
+        Transaction $plannedTransaction,
+        CreditCardStatementLine $line,
+        Carbon $transactionDate,
+        int $paymentSubAccountId,
+        array $validated,
+        User $actor,
+    ): Transaction {
+        $serviceInput = [
+            'amount' => (int) $line->amount,
+            'payment_date' => $transactionDate->toDateString(),
+            'payment_sub_account_id' => $paymentSubAccountId,
+        ];
+
+        if (($validated['tax_type'] ?? null) !== null) {
+            $serviceInput['tax_type'] = $validated['tax_type'];
+        }
+
+        if (($validated['business_ratio'] ?? null) !== null) {
+            $serviceInput['business_ratio'] = (int) $validated['business_ratio'];
+        }
+
+        $realized = $this->recurringExpenseRealizationService->realize(
+            $plannedTransaction,
+            $serviceInput,
+            $actor,
+        );
+
+        // 単一 tx の場合は 1 本目、月ズレで 2 本に分かれた場合は明細行日付の tx
+        // （= 決済/支払 tx = last() = payment_date の tx）を明細に紐付ける。
+        return $realized->last();
+    }
+
+    /**
+     * TODO: 取消後、対応する予定取引を再選択できるようにする。
+     * 現状 deactivate() は is_active=false にするだけで is_planned=true には戻さないため、
+     * 一度確定→取消した予定取引は ensurePlannedTransactionSelectable() で弾かれ再登録できない。
+     * これは分解ケース (personal card + 月ズレ) 固有ではなく、単一 tx のケースでも同じ挙動。
+     * 「取消 = 予定状態に復元」を実装するなら、期首時点の journal_entries 生成ロジックを
+     * Plan から再構築する必要があるので、Occurrence 化と合わせて対応するのが自然。
+     */
     public function cancelRegistration(CreditCardStatementLine $line, User $actor, ?string $reason = null): void
     {
         DB::transaction(function () use ($line, $actor, $reason): void {
@@ -139,7 +223,20 @@ class CreditCardStatementLineRegistrar
 
             $cancelReason = $this->normalizeOptionalString($reason) ?? 'クレジットカード明細の登録取消';
 
-            $lockedLine->transaction->deactivate($actor, $cancelReason);
+            $linkedTransaction = $lockedLine->transaction;
+
+            // Personal card + 月ズレの分解で 2 本になった場合、明細に紐づくのは決済側 tx で、
+            // 対応する費用計上 tx が settled_transaction_id で結ばれている。片方だけ deactivate
+            // すると費用が帳簿に残るので、settled 側も一緒に無効化する。
+            $settledTransaction = $linkedTransaction->settled_transaction_id !== null
+                ? Transaction::query()->find($linkedTransaction->settled_transaction_id)
+                : null;
+
+            $linkedTransaction->deactivate($actor, $cancelReason);
+
+            if ($settledTransaction !== null) {
+                $settledTransaction->deactivate($actor, $cancelReason);
+            }
 
             $payload = [
                 'transaction_id' => null,

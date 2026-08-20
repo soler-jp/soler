@@ -504,6 +504,202 @@ class CreditCardStatementLineRegistrarTest extends TestCase
         $line->registerTransactionAsRecurring($otherYearPlanned, [], $user);
     }
 
+    #[Test]
+    public function personal_cardで前月に立替えた予定取引は前払金経由で分解される(): void
+    {
+        [$user, $line, $expenseSubAccount, $ownerDrawSubAccount] = $this->createRegisterableLine(
+            [
+                'used_on' => '2025-02-05',
+                'amount' => 10_000,
+            ],
+            ownershipType: CreditCard::OWNERSHIP_TYPE_PERSONAL,
+        );
+
+        $businessUnit = $line->statement->creditCard->businessUnit;
+        $fiscalYear = $businessUnit->fiscalYears()->where('year', 2025)->firstOrFail();
+        $originalCredit = $this->planCreditSubAccountFor($businessUnit);
+
+        $plan = $businessUnit->createRecurringTransactionPlan([
+            'name' => 'docomo通信費',
+            'interval' => 'monthly',
+            'day_of_month' => 20,
+            'type' => RecurringTransactionPlan::TYPE_EXPENSE,
+            'debit_sub_account_id' => $expenseSubAccount->id,
+            'credit_sub_account_id' => $originalCredit->id,
+            'amount' => 10_000,
+        ], $user);
+
+        $plannedTransactions = $businessUnit->generatePlannedTransactionsForPlan($plan, $fiscalYear, $user);
+        $marchPlanned = $plannedTransactions->first(fn ($tx) => (int) $tx->date->month === 3);
+
+        $confirmed = $line->registerTransactionAsRecurring($marchPlanned, [], $user);
+
+        $line->refresh();
+
+        // The line is linked to the payment tx (2/5)
+        $this->assertSame($confirmed->id, $line->transaction_id);
+        $this->assertSame('2025-02-05', $confirmed->date->toDateString());
+        $this->assertNotSame($marchPlanned->id, $confirmed->id);
+
+        $prepaid = $businessUnit->getSubAccountByName('前払金', '前払金');
+
+        $paymentDebit = $confirmed->journalEntries->firstWhere('type', JournalEntry::TYPE_DEBIT);
+        $paymentCredit = $confirmed->journalEntries->firstWhere('type', JournalEntry::TYPE_CREDIT);
+
+        $this->assertSame($prepaid->id, $paymentDebit?->sub_account_id);
+        $this->assertSame(10_000, $paymentDebit?->net_amount);
+        $this->assertSame($ownerDrawSubAccount->id, $paymentCredit?->sub_account_id);
+
+        // The plan-owned tx is the expense recognition on the planned date
+        $expenseTransaction = $marchPlanned->fresh('journalEntries');
+
+        $this->assertFalse($expenseTransaction->is_planned);
+        $this->assertSame('2025-03-20', $expenseTransaction->date->toDateString());
+
+        $expenseDebit = $expenseTransaction->journalEntries->firstWhere('type', JournalEntry::TYPE_DEBIT);
+        $expenseCredit = $expenseTransaction->journalEntries->firstWhere('type', JournalEntry::TYPE_CREDIT);
+
+        $this->assertSame($expenseSubAccount->id, $expenseDebit?->sub_account_id);
+        $this->assertSame(10_000, $expenseDebit?->net_amount);
+        $this->assertSame($prepaid->id, $expenseCredit?->sub_account_id);
+
+        $this->assertSame($expenseTransaction->id, $confirmed->settled_transaction_id);
+    }
+
+    #[Test]
+    public function personal_cardで翌月に立替えた予定取引は未払金経由で分解される(): void
+    {
+        [$user, $line, $expenseSubAccount, $ownerDrawSubAccount] = $this->createRegisterableLine(
+            [
+                'used_on' => '2025-02-05',
+                'amount' => 10_000,
+            ],
+            ownershipType: CreditCard::OWNERSHIP_TYPE_PERSONAL,
+        );
+
+        $businessUnit = $line->statement->creditCard->businessUnit;
+        $fiscalYear = $businessUnit->fiscalYears()->where('year', 2025)->firstOrFail();
+        $originalCredit = $this->planCreditSubAccountFor($businessUnit);
+
+        $plan = $businessUnit->createRecurringTransactionPlan([
+            'name' => 'docomo通信費',
+            'interval' => 'monthly',
+            'day_of_month' => 25,
+            'type' => RecurringTransactionPlan::TYPE_EXPENSE,
+            'debit_sub_account_id' => $expenseSubAccount->id,
+            'credit_sub_account_id' => $originalCredit->id,
+            'amount' => 10_000,
+        ], $user);
+
+        $plannedTransactions = $businessUnit->generatePlannedTransactionsForPlan($plan, $fiscalYear, $user);
+        $januaryPlanned = $plannedTransactions->first(fn ($tx) => (int) $tx->date->month === 1);
+
+        $confirmed = $line->registerTransactionAsRecurring($januaryPlanned, [], $user);
+
+        $line->refresh();
+
+        $this->assertSame($confirmed->id, $line->transaction_id);
+        $this->assertSame('2025-02-05', $confirmed->date->toDateString());
+        $this->assertNotSame($januaryPlanned->id, $confirmed->id);
+
+        $accountsPayable = $businessUnit->getSubAccountByName('未払金', '未払金');
+
+        $paymentDebit = $confirmed->journalEntries->firstWhere('type', JournalEntry::TYPE_DEBIT);
+        $paymentCredit = $confirmed->journalEntries->firstWhere('type', JournalEntry::TYPE_CREDIT);
+
+        $this->assertSame($accountsPayable->id, $paymentDebit?->sub_account_id);
+        $this->assertSame($ownerDrawSubAccount->id, $paymentCredit?->sub_account_id);
+
+        $expenseTransaction = $januaryPlanned->fresh('journalEntries');
+        $this->assertSame('2025-01-25', $expenseTransaction->date->toDateString());
+
+        $expenseCredit = $expenseTransaction->journalEntries->firstWhere('type', JournalEntry::TYPE_CREDIT);
+        $this->assertSame($accountsPayable->id, $expenseCredit?->sub_account_id);
+    }
+
+    #[Test]
+    public function personal_cardで分解登録した明細を取消すと費用計上側の取引も無効化される(): void
+    {
+        [$user, $line, $expenseSubAccount] = $this->createRegisterableLine(
+            [
+                'used_on' => '2025-02-05',
+                'amount' => 10_000,
+            ],
+            ownershipType: CreditCard::OWNERSHIP_TYPE_PERSONAL,
+        );
+
+        $businessUnit = $line->statement->creditCard->businessUnit;
+        $fiscalYear = $businessUnit->fiscalYears()->where('year', 2025)->firstOrFail();
+        $originalCredit = $this->planCreditSubAccountFor($businessUnit);
+
+        $plan = $businessUnit->createRecurringTransactionPlan([
+            'name' => 'docomo通信費',
+            'interval' => 'monthly',
+            'day_of_month' => 20,
+            'type' => RecurringTransactionPlan::TYPE_EXPENSE,
+            'debit_sub_account_id' => $expenseSubAccount->id,
+            'credit_sub_account_id' => $originalCredit->id,
+            'amount' => 10_000,
+        ], $user);
+
+        $plannedTransactions = $businessUnit->generatePlannedTransactionsForPlan($plan, $fiscalYear, $user);
+        $marchPlanned = $plannedTransactions->first(fn ($tx) => (int) $tx->date->month === 3);
+
+        $paymentTransaction = $line->registerTransactionAsRecurring($marchPlanned, [], $user);
+        $expenseTransaction = $marchPlanned->fresh();
+
+        $this->assertSame($expenseTransaction->id, $paymentTransaction->settled_transaction_id);
+
+        $line->cancelTransactionRegistration($user, 'テスト取消');
+
+        $this->assertSame(CreditCardStatementLine::STATUS_UNREVIEWED, $line->fresh()->status);
+        $this->assertNull($line->fresh()->transaction_id);
+        $this->assertFalse($paymentTransaction->fresh()->is_active);
+        $this->assertFalse(
+            $expenseTransaction->fresh()->is_active,
+            '前払金経由の分解の費用計上側 tx も無効化されるべき',
+        );
+    }
+
+    #[Test]
+    public function personal_cardで同月内の立替えは単一_transactionのまま確定する(): void
+    {
+        [$user, $line, $expenseSubAccount, $ownerDrawSubAccount] = $this->createRegisterableLine(
+            [
+                'used_on' => '2025-03-25',
+                'amount' => 10_000,
+            ],
+            ownershipType: CreditCard::OWNERSHIP_TYPE_PERSONAL,
+        );
+
+        $businessUnit = $line->statement->creditCard->businessUnit;
+        $fiscalYear = $businessUnit->fiscalYears()->where('year', 2025)->firstOrFail();
+        $originalCredit = $this->planCreditSubAccountFor($businessUnit);
+
+        $plan = $businessUnit->createRecurringTransactionPlan([
+            'name' => 'docomo通信費',
+            'interval' => 'monthly',
+            'day_of_month' => 20,
+            'type' => RecurringTransactionPlan::TYPE_EXPENSE,
+            'debit_sub_account_id' => $expenseSubAccount->id,
+            'credit_sub_account_id' => $originalCredit->id,
+            'amount' => 10_000,
+        ], $user);
+
+        $plannedTransactions = $businessUnit->generatePlannedTransactionsForPlan($plan, $fiscalYear, $user);
+        $marchPlanned = $plannedTransactions->first(fn ($tx) => (int) $tx->date->month === 3);
+
+        $confirmed = $line->registerTransactionAsRecurring($marchPlanned, [], $user);
+
+        // In single case the plan-owned tx is directly returned/linked (same id).
+        $this->assertSame($marchPlanned->id, $confirmed->id);
+        $this->assertSame('2025-03-25', $confirmed->date->toDateString());
+        $this->assertNull($confirmed->settled_transaction_id);
+
+        $credit = $confirmed->journalEntries->firstWhere('type', JournalEntry::TYPE_CREDIT);
+        $this->assertSame($ownerDrawSubAccount->id, $credit?->sub_account_id);
+    }
+
     private function planCreditSubAccountFor($businessUnit): SubAccount
     {
         return $businessUnit->getSubAccountByName('その他の預金', 'その他の預金');
