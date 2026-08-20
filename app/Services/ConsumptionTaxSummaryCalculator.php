@@ -13,6 +13,12 @@ use Illuminate\Support\Collection;
 #[SkipActorGuard('read-only な消費税サマリ計算。呼び出し側で FiscalYear を actor でガードする前提。')]
 class ConsumptionTaxSummaryCalculator
 {
+    private const AMOUNT_CLASS_BELOW_TEN_THOUSAND_YEN = 'below_ten_thousand_yen';
+
+    private const AMOUNT_CLASS_AT_OR_ABOVE_TEN_THOUSAND_YEN = 'at_or_above_ten_thousand_yen';
+
+    private const SMALL_PURCHASE_THRESHOLD = 10000;
+
     private const OPENING_INVENTORY_ACCOUNT_NAME = '期首商品（棚卸高）';
 
     private const PURCHASE_ACCOUNT_NAME = '仕入金額';
@@ -37,6 +43,10 @@ class ConsumptionTaxSummaryCalculator
      *     purchases: array{
      *         items: array<int, array<string, int|string|null>>,
      *         matrix: array{
+     *             rows: array{
+     *                 below_ten_thousand_yen: array<string, mixed>,
+     *                 at_or_above_ten_thousand_yen: array<string, mixed>
+     *             },
      *             standard_rate: array{label: string, gross_amount: int, tax_amount: int|null},
      *             reduced_rate: array{label: string, gross_amount: int, tax_amount: int|null},
      *             tax_exempt: array{label: string, gross_amount: int, tax_amount: int|null},
@@ -48,6 +58,10 @@ class ConsumptionTaxSummaryCalculator
      *     expenses: array{
      *         items: array<int, array<string, int|string|null>>,
      *         matrix: array{
+     *             rows: array{
+     *                 below_ten_thousand_yen: array<string, mixed>,
+     *                 at_or_above_ten_thousand_yen: array<string, mixed>
+     *             },
      *             standard_rate: array{label: string, gross_amount: int, tax_amount: int|null},
      *             reduced_rate: array{label: string, gross_amount: int, tax_amount: int|null},
      *             tax_exempt: array{label: string, gross_amount: int, tax_amount: int|null},
@@ -59,6 +73,10 @@ class ConsumptionTaxSummaryCalculator
      *     fixed_assets: array{
      *         items: array<int, array<string, int|string|null>>,
      *         matrix: array{
+     *             rows: array{
+     *                 below_ten_thousand_yen: array<string, mixed>,
+     *                 at_or_above_ten_thousand_yen: array<string, mixed>
+     *             },
      *             standard_rate: array{label: string, gross_amount: int, tax_amount: int|null},
      *             reduced_rate: array{label: string, gross_amount: int, tax_amount: int|null},
      *             tax_exempt: array{label: string, gross_amount: int, tax_amount: int|null},
@@ -288,6 +306,7 @@ class ConsumptionTaxSummaryCalculator
                     'description' => $transaction->description,
                     'account_name' => $fixedAsset->account->name,
                     'tax_type' => $this->inferFixedAssetTaxType($fixedAsset),
+                    'amount_class' => $this->resolveAmountClassForFixedAsset($fixedAsset),
                     'entry_type' => JournalEntry::TYPE_DEBIT,
                     'net_amount' => (int) $fixedAsset->taxable_amount,
                     'tax_amount' => (int) $fixedAsset->tax_amount,
@@ -304,6 +323,10 @@ class ConsumptionTaxSummaryCalculator
     /**
      * @param  array<int, array<string, int|string|null>>  $items
      * @return array{
+     *     rows: array{
+     *         below_ten_thousand_yen: array<string, mixed>,
+     *         at_or_above_ten_thousand_yen: array<string, mixed>
+     *     },
      *     standard_rate: array{label: string, gross_amount: int, tax_amount: int|null},
      *     reduced_rate: array{label: string, gross_amount: int, tax_amount: int|null},
      *     tax_exempt: array{label: string, gross_amount: int, tax_amount: int|null},
@@ -342,6 +365,18 @@ class ConsumptionTaxSummaryCalculator
         ]);
 
         return [
+            'rows' => [
+                self::AMOUNT_CLASS_BELOW_TEN_THOUSAND_YEN => $this->buildAmountClassRow(
+                    $collection,
+                    self::AMOUNT_CLASS_BELOW_TEN_THOUSAND_YEN,
+                    '1万円未満',
+                ),
+                self::AMOUNT_CLASS_AT_OR_ABOVE_TEN_THOUSAND_YEN => $this->buildAmountClassRow(
+                    $collection,
+                    self::AMOUNT_CLASS_AT_OR_ABOVE_TEN_THOUSAND_YEN,
+                    '1万円以上',
+                ),
+            ],
             'standard_rate' => [
                 'label' => '10%',
                 'gross_amount' => $standardRateGross,
@@ -395,6 +430,7 @@ class ConsumptionTaxSummaryCalculator
             'description' => $transaction->description,
             'account_name' => $entry->subAccount->account->name,
             'tax_type' => $entry->tax_type,
+            'amount_class' => $this->resolveAmountClassForJournalEntry($transaction, $entry, $category),
             'entry_type' => $entry->type,
             'net_amount' => (int) $entry->net_amount,
             'tax_amount' => (int) ($entry->tax_amount ?? 0),
@@ -425,6 +461,120 @@ class ConsumptionTaxSummaryCalculator
         return (int) $items
             ->filter(fn (array $item): bool => in_array($item['tax_type'], $taxTypes, true))
             ->sum(fn (array $item): int => (int) ($item['signed_tax_amount'] ?? 0));
+    }
+
+    /**
+     * @param  Collection<int, array<string, int|string|null>>  $items
+     * @return array<string, mixed>
+     */
+    private function buildAmountClassRow(Collection $items, string $amountClass, string $label): array
+    {
+        $rowItems = $items
+            ->filter(fn (array $item): bool => $item['amount_class'] === $amountClass)
+            ->filter(fn (array $item): bool => $this->isTaxablePurchaseTaxType($item['tax_type']));
+
+        $standardRateGross = $this->sumGrossByTaxTypes($rowItems, [
+            JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+            JournalEntry::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
+        ]);
+        $standardRateTax = $this->sumTaxByTaxTypes($rowItems, [
+            JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+            JournalEntry::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
+        ]);
+        $reducedRateGross = $this->sumGrossByTaxTypes($rowItems, [
+            JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8,
+        ]);
+        $reducedRateTax = $this->sumTaxByTaxTypes($rowItems, [
+            JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8,
+        ]);
+
+        return [
+            'label' => $label,
+            'amount_class' => $amountClass,
+            'invoice_class' => null,
+            'invoice_reason' => null,
+            'rule_period' => null,
+            'deduction_rate' => null,
+            'deduction_reason' => null,
+            'assumption_notes' => [],
+            'standard_rate' => [
+                'gross_amount' => $standardRateGross,
+                'tax_amount' => $standardRateTax,
+                'tax_amount_used' => null,
+            ],
+            'reduced_rate' => [
+                'gross_amount' => $reducedRateGross,
+                'tax_amount' => $reducedRateTax,
+                'tax_amount_used' => null,
+            ],
+            'gross_total' => (int) $rowItems->sum(fn (array $item): int => (int) ($item['signed_gross_amount'] ?? 0)),
+        ];
+    }
+
+    private function resolveAmountClassForJournalEntry(Transaction $transaction, JournalEntry $entry, string $category): ?string
+    {
+        if (! in_array($category, ['purchase', 'expense'], true)) {
+            return null;
+        }
+
+        if (! $this->isTaxablePurchaseTaxType($entry->tax_type)) {
+            return null;
+        }
+
+        return $this->classifySmallPurchaseAmount(
+            $this->resolveTaxablePurchaseGrossAmountForTransaction($transaction),
+        );
+    }
+
+    private function resolveAmountClassForFixedAsset(FixedAsset $fixedAsset): ?string
+    {
+        $taxType = $this->inferFixedAssetTaxType($fixedAsset);
+
+        if (! $this->isTaxablePurchaseTaxType($taxType)) {
+            return null;
+        }
+
+        return $this->classifySmallPurchaseAmount((int) $fixedAsset->acquisition_cost);
+    }
+
+    private function resolveTaxablePurchaseGrossAmountForTransaction(Transaction $transaction): int
+    {
+        return (int) $transaction->journalEntries
+            ->filter(function (JournalEntry $entry): bool {
+                if ($entry->type !== JournalEntry::TYPE_DEBIT) {
+                    return false;
+                }
+
+                if ($entry->subAccount->account->type !== Account::TYPE_EXPENSE) {
+                    return false;
+                }
+
+                if (in_array($entry->subAccount->account->name, [
+                    self::OPENING_INVENTORY_ACCOUNT_NAME,
+                    self::ENDING_INVENTORY_ACCOUNT_NAME,
+                ], true)) {
+                    return false;
+                }
+
+                return $this->isTaxablePurchaseTaxType($entry->tax_type);
+            })
+            ->sum(fn (JournalEntry $entry): int => (int) $entry->gross_amount);
+    }
+
+    private function classifySmallPurchaseAmount(int $grossAmount): string
+    {
+        return $grossAmount < self::SMALL_PURCHASE_THRESHOLD
+            ? self::AMOUNT_CLASS_BELOW_TEN_THOUSAND_YEN
+            : self::AMOUNT_CLASS_AT_OR_ABOVE_TEN_THOUSAND_YEN;
+    }
+
+    private function isTaxablePurchaseTaxType(?string $taxType): bool
+    {
+        return in_array($taxType, [
+            JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+            JournalEntry::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
+            JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8,
+        ], true);
     }
 
     private function inferFixedAssetTaxType(FixedAsset $fixedAsset): ?string

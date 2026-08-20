@@ -147,6 +147,69 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
     }
 
     #[Test]
+    public function 課税仕入れを税込一万円未満と以上に分類する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリ一万円分類テスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+
+        $this->registerPurchase($fiscalYear, 9900, '1万円未満の仕入', $user);
+        $this->registerPurchase($fiscalYear, 10000, '1万円以上の仕入', $user);
+
+        $summary = $fiscalYear->calculateConsumptionTaxSummary();
+        $items = $summary['purchases']['items'];
+        $rows = $summary['purchases']['matrix']['rows'];
+
+        $this->assertSame('below_ten_thousand_yen', $items[0]['amount_class']);
+        $this->assertSame('at_or_above_ten_thousand_yen', $items[1]['amount_class']);
+        $this->assertSame(9900, $rows['below_ten_thousand_yen']['standard_rate']['gross_amount']);
+        $this->assertSame(900, $rows['below_ten_thousand_yen']['standard_rate']['tax_amount']);
+        $this->assertSame(9900, $rows['below_ten_thousand_yen']['gross_total']);
+        $this->assertSame(10000, $rows['at_or_above_ten_thousand_yen']['standard_rate']['gross_amount']);
+        $this->assertSame(910, $rows['at_or_above_ten_thousand_yen']['standard_rate']['tax_amount']);
+        $this->assertSame(10000, $rows['at_or_above_ten_thousand_yen']['gross_total']);
+    }
+
+    #[Test]
+    public function 一万円判定は取引単位の課税仕入合計で行う(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリ取引単位テスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+
+        $fiscalYear->registerTransaction([
+            'date' => '2025-06-10',
+            'description' => '同一取引内の仕入と経費',
+        ], [
+            [
+                'sub_account_id' => $unit->getAccountByName('仕入金額')->subAccounts()->firstOrFail()->id,
+                'type' => JournalEntry::TYPE_DEBIT,
+                'gross_amount' => 5500,
+                'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+            ],
+            [
+                'sub_account_id' => $unit->getAccountByName('消耗品費')->subAccounts()->firstOrFail()->id,
+                'type' => JournalEntry::TYPE_DEBIT,
+                'gross_amount' => 5500,
+                'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+            ],
+            [
+                'sub_account_id' => $unit->getAccountByName('現金')->subAccounts()->firstOrFail()->id,
+                'type' => JournalEntry::TYPE_CREDIT,
+                'gross_amount' => 11000,
+                'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            ],
+        ], $user, new TransactionRegistrar);
+
+        $summary = $fiscalYear->calculateConsumptionTaxSummary();
+
+        $this->assertSame('at_or_above_ten_thousand_yen', $summary['purchases']['items'][0]['amount_class']);
+        $this->assertSame('at_or_above_ten_thousand_yen', $summary['expenses']['items'][0]['amount_class']);
+        $this->assertSame(5500, $summary['purchases']['matrix']['rows']['at_or_above_ten_thousand_yen']['gross_total']);
+        $this->assertSame(5500, $summary['expenses']['matrix']['rows']['at_or_above_ten_thousand_yen']['gross_total']);
+    }
+
+    #[Test]
     public function 棚卸振替は仕入経費マトリクスの両方から除外する(): void
     {
         $user = User::factory()->create();
@@ -205,6 +268,8 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
         $this->assertSame(10000, $matrix['standard_rate']['tax_amount']);
         $this->assertSame(110000, $matrix['total']['gross_amount']);
         $this->assertSame(10000, $matrix['total']['tax_amount']);
+        $this->assertSame(110000, $matrix['rows']['at_or_above_ten_thousand_yen']['standard_rate']['gross_amount']);
+        $this->assertSame(0, $matrix['rows']['below_ten_thousand_yen']['gross_total']);
     }
 
     #[Test]
