@@ -388,7 +388,7 @@ class CreditCardShow extends Component
         }
 
         $target = CarbonImmutable::parse($usedOn)->startOfDay();
-        $currentMonthEnd = $target->endOfMonth();
+        $defaultWindowEnd = $target->addMonth()->endOfMonth();
 
         $options = [];
 
@@ -419,7 +419,7 @@ class CreditCardShow extends Component
                     'period_label' => $plan->plannedPeriodLabel(Carbon::parse($plannedTransaction->date)),
                     'planned_date' => $plannedDate->toDateString(),
                     'matches_card' => $matchesCard,
-                    'is_default' => $plannedDate->lessThanOrEqualTo($currentMonthEnd),
+                    'is_default' => $plannedDate->lessThanOrEqualTo($defaultWindowEnd),
                 ];
             }
         }

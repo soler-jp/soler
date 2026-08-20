@@ -779,7 +779,7 @@ class CreditCardPagesTest extends TestCase
     }
 
     #[Test]
-    public function 固定費チップは過去月と当月だけデフォルト表示し展開で全月を出す(): void
+    public function 固定費チップは過去月と当月と翌月をデフォルト表示し展開で全月を出す(): void
     {
         $user = User::factory()->create();
         $unit = $user->createBusinessUnitWithDefaults(['name' => 'カード定期表示']);
@@ -835,6 +835,7 @@ class CreditCardPagesTest extends TestCase
             ->call('selectStatement', $statement->id)
             ->assertSee('月額SaaS 5月分')
             ->assertSee('月額SaaS 6月分')
+            ->assertSee('月額SaaS 7月分')
             ->assertDontSee('月額SaaS 8月分')
             ->assertDontSee('月額SaaS 12月分')
             ->call('toggleRecurringExpanded', $line->id)
