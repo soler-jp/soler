@@ -7,6 +7,7 @@ use App\Data\TransactionSearchFilters;
 use App\Services\BlueReturnInputRegistrar;
 use App\Services\BlueReturnPdf\BlueReturnStatementPdfGenerator;
 use App\Services\BlueReturnStatementCalculator;
+use App\Services\ConsumptionTaxSummaryCalculator;
 use App\Services\FiscalYearBalanceCalculator;
 use App\Services\FiscalYearCloser;
 use App\Services\FiscalYearRolloverDataCalculator;
@@ -129,6 +130,11 @@ class FiscalYear extends Model implements ResolvesBusinessUnit
     public function calculateSummary(): array
     {
         return app(FiscalYearSummaryCalculator::class)->calculate($this);
+    }
+
+    public function calculateConsumptionTaxSummary(): array
+    {
+        return app(ConsumptionTaxSummaryCalculator::class)->calculate($this);
     }
 
     /**
