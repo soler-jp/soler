@@ -5,6 +5,7 @@ namespace App\Livewire\Recurring;
 use App\Models\BusinessUnit;
 use App\Models\RecurringTransactionPlan;
 use App\Models\Transaction;
+use App\Services\RecurringExpenseRealizationService;
 use App\Support\PaymentSource\PaymentAccountGroup;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -39,15 +40,13 @@ class TabList extends Component
     {
         $actor = Auth::user();
         $unit = $actor->selectedBusinessUnitOrFail();
-        $fiscalYear = $unit->currentFiscalYear;
         $data = $this->inputs[$transactionId] ?? [];
-        $date = $data['date'] ?? null;
 
         $validated = validator($data, [
             'amount' => ['required', 'integer', 'min:1'],
             'business_ratio' => ['nullable', 'integer', 'min:1', 'max:100'],
             'credit_sub_account_id' => ['required', $unit->subAccountExistsRule()],
-            'date' => ['nullable', 'date'],
+            'date' => ['required', 'date'],
         ])->validate();
 
         $transaction = Transaction::query()
@@ -65,29 +64,32 @@ class TabList extends Component
             return;
         }
 
+        $serviceInput = [
+            'amount' => $validated['amount'],
+            'payment_date' => $validated['date'],
+            'payment_sub_account_id' => $validated['credit_sub_account_id'],
+        ];
+
+        if (array_key_exists('business_ratio', $validated) && $validated['business_ratio'] !== null) {
+            $serviceInput['business_ratio'] = $validated['business_ratio'];
+        }
+
         try {
-            $transaction = $plan->confirmTransaction($transactionId, $validated, $actor);
+            app(RecurringExpenseRealizationService::class)->realize($transaction, $serviceInput, $actor);
         } catch (ValidationException $e) {
             foreach ($e->errors() as $field => $messages) {
+                $inputField = match ($field) {
+                    'payment_date' => 'date',
+                    'payment_sub_account_id' => 'credit_sub_account_id',
+                    default => $field,
+                };
+
                 foreach ($messages as $message) {
-                    $this->addError("inputs.$transactionId.$field", $message);
+                    $this->addError("inputs.$transactionId.$inputField", $message);
                 }
             }
 
             return;
-        }
-
-        if (! $transaction) {
-            return;
-        }
-
-        if ($date !== null) {
-            Transaction::query()
-                ->whereKey($transactionId)
-                ->update([
-                    'date' => $date,
-                    'updated_at' => now(),
-                ]);
         }
 
         unset($this->inputs[$transactionId]);

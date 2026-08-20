@@ -91,7 +91,7 @@ class TabListTest extends TestCase
 
         Livewire::actingAs($user)
             ->test(TabList::class)
-            ->set("inputs.{$tx->id}.date", '2025-12-10')
+            ->set("inputs.{$tx->id}.date", '2025-01-15')
             ->set("inputs.{$tx->id}.amount", 1400)
             ->set("inputs.{$tx->id}.credit_sub_account_id", $newCreditSubAccount->id)
             ->call('confirm', $tx->id)
@@ -120,7 +120,7 @@ class TabListTest extends TestCase
 
         $tx->refresh();
 
-        $this->assertSame('2025-12-10', $tx->date->toDateString());
+        $this->assertSame('2025-01-15', $tx->date->toDateString());
     }
 
     #[Test]
