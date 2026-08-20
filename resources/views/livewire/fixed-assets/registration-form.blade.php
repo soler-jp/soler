@@ -130,7 +130,7 @@
                                             'bg-surface text-content border-line hover:bg-surface-muted' =>
                                                 $car_payment_sub_account_id !== $subAccount->id,
                                         ])>
-                                        {{ $subAccount->displayName() }}
+                                        {{ $subAccount->displayName }}
                                     </button>
                                 @endforeach
                             @endforeach
@@ -255,7 +255,7 @@
                                             'bg-surface text-content border-line hover:bg-surface-muted' =>
                                                 $adv_payment_sub_account_id !== $subAccount->id,
                                         ])>
-                                        {{ $subAccount->displayName() }}
+                                        {{ $subAccount->displayName }}
                                     </button>
                                 @endforeach
                             @endforeach

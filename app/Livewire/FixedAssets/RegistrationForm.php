@@ -9,6 +9,7 @@ use App\Models\FixedAsset;
 use App\Models\JournalEntry;
 use App\Models\SubAccount;
 use App\Services\DepreciationService;
+use App\Support\PaymentSource\PaymentAccountGroup;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
@@ -192,14 +193,14 @@ class RegistrationForm extends Component
     }
 
     /**
-     * @return Collection<int, Account>
+     * @return Collection<int, PaymentAccountGroup>
      */
     #[Computed]
     public function paymentAccounts(): Collection
     {
         $unit = auth()->user()->selectedBusinessUnitOrFail();
 
-        return $unit->paymentAccounts(BusinessUnit::PAYMENT_ACCOUNT_PRESET_PAYMENT);
+        return $unit->paymentSourceGroups(BusinessUnit::PAYMENT_ACCOUNT_PRESET_PAYMENT);
     }
 
     /**
@@ -584,7 +585,7 @@ class RegistrationForm extends Component
     private function allowedPaymentSubAccountIds(): array
     {
         return $this->paymentAccounts
-            ->flatMap(fn (Account $account) => $account->subAccounts->pluck('id'))
+            ->flatMap(fn (PaymentAccountGroup $group) => $group->subAccounts->pluck('id'))
             ->map(fn ($id) => (int) $id)
             ->values()
             ->all();

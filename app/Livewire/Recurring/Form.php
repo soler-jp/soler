@@ -7,6 +7,8 @@ use App\Models\BusinessUnit;
 use App\Models\JournalEntry;
 use App\Models\RecurringTransactionPlan;
 use App\Models\SubAccount;
+use App\Support\PaymentSource\PaymentAccountGroup;
+use App\Support\PaymentSource\PaymentSubAccountOption;
 use App\TodoHandlers\RecurringExpenseTodoHandler;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
@@ -40,8 +42,9 @@ class Form extends Component
 
     public bool $isTaxable = false;
 
-    // Livewire の hydrate で Model の setRelation/クロージャ eager load が失われるので、
-    // paymentAccounts() の返り値は毎リクエスト hydrate() で再構築する（ExpenseForm/Standard と同じ暫定対処）。
+    /**
+     * @var Collection<int, PaymentAccountGroup>
+     */
     public Collection $creditAccounts;
 
     /** @var array<int, string> */
@@ -87,14 +90,9 @@ class Form extends Component
             ->all();
     }
 
-    public function hydrate(): void
-    {
-        $this->loadAccountCollections(auth()->user()->selectedBusinessUnitOrFail());
-    }
-
     protected function loadAccountCollections(BusinessUnit $unit): void
     {
-        $this->creditAccounts = $unit->paymentAccounts(BusinessUnit::PAYMENT_ACCOUNT_PRESET_PAYMENT);
+        $this->creditAccounts = $unit->paymentSourceGroups(BusinessUnit::PAYMENT_ACCOUNT_PRESET_PAYMENT);
     }
 
     /**
@@ -103,8 +101,8 @@ class Form extends Component
     protected function flattenedCreditSubAccountIds(): array
     {
         return $this->creditAccounts
-            ->flatMap(fn (Account $account) => $account->subAccounts)
-            ->map(fn (SubAccount $subAccount): int => $subAccount->id)
+            ->flatMap(fn (PaymentAccountGroup $group) => $group->subAccounts)
+            ->map(fn (PaymentSubAccountOption $option): int => $option->id)
             ->values()
             ->all();
     }

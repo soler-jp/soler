@@ -276,7 +276,7 @@ class StandardTest extends TestCase
 
         $subAccountLabelsBefore = $component->instance()
             ->creditAccounts
-            ->flatMap(fn ($account) => $account->subAccounts->map(fn ($sub) => $sub->displayName()))
+            ->flatMap(fn ($account) => $account->subAccounts->map(fn ($sub) => $sub->displayName))
             ->values()
             ->all();
 
@@ -290,7 +290,7 @@ class StandardTest extends TestCase
 
         $subAccountLabelsAfter = $component->instance()
             ->creditAccounts
-            ->flatMap(fn ($account) => $account->subAccounts->map(fn ($sub) => $sub->displayName()))
+            ->flatMap(fn ($account) => $account->subAccounts->map(fn ($sub) => $sub->displayName))
             ->values()
             ->all();
 

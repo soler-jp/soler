@@ -8,6 +8,7 @@ use App\Models\FiscalYear;
 use App\Models\JournalEntry;
 use App\Models\SubAccount;
 use App\Services\TransactionRegistrar;
+use App\Support\PaymentSource\PaymentAccountGroup;
 use App\Support\TransactionEntryOptionFormatter;
 use Illuminate\Support\Collection;
 use Livewire\Component;
@@ -56,6 +57,9 @@ class Standard extends Component
 
     public Collection $expenseSubAccountsExpanded;
 
+    /**
+     * @var Collection<int, PaymentAccountGroup>
+     */
     public Collection $creditAccounts;
 
     /**
@@ -83,16 +87,6 @@ class Standard extends Component
         $this->loadAccountCollections($unit);
     }
 
-    // TODO: 暫定対処。`creditAccounts` などは Eloquent Model を含むため Livewire の
-    // hydrate 時に `BusinessUnit::paymentAccounts()` / `activeBankSubAccounts()` の
-    // setRelation とクロージャ eager load が失われる。ここでは毎リクエスト再構築で
-    // 逃げているが、本来は BusinessUnit 側で加工済み VO / 配列を返し、public プロパティ
-    // には Model を保持しない形に揃えるのが本筋。
-    public function hydrate(): void
-    {
-        $this->loadAccountCollections(auth()->user()->selectedBusinessUnitOrFail());
-    }
-
     protected function loadAccountCollections(BusinessUnit $unit): void
     {
         $expenseGroups = $unit->expenseSubAccountGroups();
@@ -100,7 +94,7 @@ class Standard extends Component
         $this->expenseSubAccountsUnclassified = $expenseGroups['unclassified'];
         $this->expenseSubAccountsExpanded = $expenseGroups['expanded'];
 
-        $this->creditAccounts = $unit->paymentAccounts(BusinessUnit::PAYMENT_ACCOUNT_PRESET_PAYMENT);
+        $this->creditAccounts = $unit->paymentSourceGroups(BusinessUnit::PAYMENT_ACCOUNT_PRESET_PAYMENT);
 
         $this->expenseAccountPickerRows = app(TransactionEntryOptionFormatter::class)
             ->expensePickerRows($unit->expensePickerAccounts());

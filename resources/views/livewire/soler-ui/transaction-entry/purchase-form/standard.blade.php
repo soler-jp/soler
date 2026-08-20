@@ -12,7 +12,7 @@
 
                 $paymentOptions = collect($creditAccounts)
                     ->flatMap(fn ($account) => $account->subAccounts)
-                    ->mapWithKeys(fn ($subAccount) => [$subAccount->id => $subAccount->displayName()])
+                    ->mapWithKeys(fn ($subAccount) => [$subAccount->id => $subAccount->displayName])
                     ->all();
             @endphp
 

@@ -5,6 +5,8 @@ namespace App\Livewire\Recurring;
 use App\Models\BusinessUnit;
 use App\Models\RecurringTransactionPlan;
 use App\Models\Transaction;
+use App\Support\PaymentSource\PaymentAccountGroup;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
@@ -15,17 +17,17 @@ class TabList extends Component
 
     public array $inputs = [];
 
-    // TODO: `paymentAccounts()` の setRelation / クロージャ eager load が Livewire の
-    // hydrate で失われる。ExpenseForm/Standard の hydrate() 回避策と同じ問題を抱えるので、
-    // BusinessUnit を VO / 配列返しに移したタイミングでこの public プロパティも整理する。
-    public $creditAccounts;
+    /**
+     * @var Collection<int, PaymentAccountGroup>
+     */
+    public Collection $creditAccounts;
 
     public function mount()
     {
         $user = Auth::user();
         $unit = $user->selectedBusinessUnitOrFail();
 
-        $this->creditAccounts = $unit->paymentAccounts(BusinessUnit::PAYMENT_ACCOUNT_PRESET_PAYMENT);
+        $this->creditAccounts = $unit->paymentSourceGroups(BusinessUnit::PAYMENT_ACCOUNT_PRESET_PAYMENT);
     }
 
     public function selectPlan(int $planId)

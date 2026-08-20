@@ -9,6 +9,7 @@ use App\Models\JournalEntry;
 use App\Models\SubAccount;
 use App\Models\Transaction;
 use App\Services\TransactionRevisor;
+use App\Support\PaymentSource\PaymentAccountGroup;
 use App\Support\TransactionEntryOptionFormatter;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
@@ -42,18 +43,18 @@ class Edit extends Component
 
     public bool $isTaxable = false;
 
-    // TODO: これらは Eloquent Model の Collection を public プロパティに保持しているため、
-    // Livewire の hydrate で `BusinessUnit::paymentAccounts()` / `activeBankSubAccounts()`
-    // 内の setRelation とクロージャ eager load が失われる。ExpenseForm/Standard で
-    // 発覚した「expand トグルで支払方法の選択肢が変わる」バグと同型の問題を抱える。
-    // BusinessUnit 側を VO / 配列返しに移したうえで、ここも public プロパティに
-    // Model を保持しない形へ揃える。
+    // TODO: これら SubAccount Collection は Eloquent Model のまま保持しているため、
+    // Livewire の hydrate で eager load 済みの `account` 関連が失われうる。
+    // creditAccounts は VO 化済み（ExpenseForm/Standard と同型）。
     public Collection $expenseSubAccountsStandard;
 
     public Collection $expenseSubAccountsUnclassified;
 
     public Collection $expenseSubAccountsExpanded;
 
+    /**
+     * @var Collection<int, PaymentAccountGroup>
+     */
     public Collection $creditAccounts;
 
     /**
@@ -212,7 +213,7 @@ class Edit extends Component
         $this->expenseSubAccountsUnclassified = $expenseGroups['unclassified'];
         $this->expenseSubAccountsExpanded = $expenseGroups['expanded'];
 
-        $this->creditAccounts = $unit->paymentAccounts(BusinessUnit::PAYMENT_ACCOUNT_PRESET_PAYMENT);
+        $this->creditAccounts = $unit->paymentSourceGroups(BusinessUnit::PAYMENT_ACCOUNT_PRESET_PAYMENT);
         $this->expenseAccountPickerRows = app(TransactionEntryOptionFormatter::class)
             ->expensePickerRows($unit->expensePickerAccounts());
     }

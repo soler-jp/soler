@@ -436,7 +436,7 @@ class BusinessUnitTest extends TestCase
             'name' => '支払元プリセット確認',
         ]);
 
-        $paymentNames = $unit->paymentAccounts(BusinessUnit::PAYMENT_ACCOUNT_PRESET_PAYMENT)
+        $paymentNames = $unit->paymentSourceGroups(BusinessUnit::PAYMENT_ACCOUNT_PRESET_PAYMENT)
             ->pluck('name')
             ->values()
             ->all();

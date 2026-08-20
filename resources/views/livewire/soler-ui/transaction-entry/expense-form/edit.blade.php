@@ -77,7 +77,7 @@
                                     'bg-surface text-content border-line hover:bg-surface-muted' =>
                                         $credit_sub_account_id !== $subAccount->id,
                                 ])>
-                                {{ $subAccount->displayName() }}
+                                {{ $subAccount->displayName }}
                             </button>
                         @endforeach
                     @endforeach

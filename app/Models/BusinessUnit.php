@@ -7,6 +7,8 @@ use App\Contracts\ResolvesBusinessUnit;
 use App\Exceptions\PhysicalDeletionNotAllowed;
 use App\Services\DepreciationService;
 use App\Services\TransactionRegistrar;
+use App\Support\PaymentSource\PaymentAccountGroup;
+use App\Support\PaymentSource\PaymentSubAccountOption;
 use DomainException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -872,15 +874,13 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
     /**
      * @return Collection<int, Account>
      *
-     * TODO: Livewire フォーム向けには加工済み VO / 配列を返す新メソッドに置き換える。
-     * 現状は (1) `with([... => fn])` のクロージャ eager load、(2) 'その他の預金' への
-     * `setRelation('subAccounts', $bankSubAccounts)` 差し替え、をやっており、
-     * Eloquent Model として public プロパティに保持すると Livewire の hydrate で
-     * どちらの加工も失われる（対処として ExpenseForm/Standard は hydrate() で
-     * 再構築している）。呼び出し側 (ExpenseForm/Edit, PurchaseForm/{Standard,Edit},
-     * Recurring/{Form,TabList}) を移し終えたら、このメソッドはドメイン層専用に絞る。
+     * ドメイン層専用。Livewire フォームなど public プロパティで保持したい呼び出し側は
+     * paymentSourceGroups() を使うこと（displayName まで解決済みの VO を返す）。
+     * 本メソッドは (1) `with([... => fn])` のクロージャ eager load、(2) 'その他の預金' への
+     * `setRelation('subAccounts', $bankSubAccounts)` 差し替え、を行うため、Model のまま
+     * Livewire の public プロパティに乗せると hydrate でこれらの加工が失われる。
      */
-    public function paymentAccounts(string $preset): Collection
+    protected function paymentAccounts(string $preset): Collection
     {
         $config = self::PAYMENT_ACCOUNT_PRESET_CONFIG[$preset] ?? null;
 
@@ -911,6 +911,31 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
 
             return $account;
         });
+    }
+
+    /**
+     * Livewire フォーム向けに、支払元選択肢を displayName まで解決済みの VO 群として返す。
+     * Eloquent Model を含まないため public プロパティにそのまま保持できる（hydrate で
+     * 加工が失われない）。
+     *
+     * @return Collection<int, PaymentAccountGroup>
+     */
+    public function paymentSourceGroups(string $preset): Collection
+    {
+        return $this->paymentAccounts($preset)
+            ->map(fn (Account $account): PaymentAccountGroup => new PaymentAccountGroup(
+                accountId: (int) $account->id,
+                name: (string) $account->name,
+                subAccounts: $account->subAccounts
+                    ->map(fn (SubAccount $subAccount): PaymentSubAccountOption => new PaymentSubAccountOption(
+                        id: (int) $subAccount->id,
+                        accountId: (int) $subAccount->account_id,
+                        name: (string) $subAccount->name,
+                        displayName: $subAccount->displayName(),
+                    ))
+                    ->values(),
+            ))
+            ->values();
     }
 
     /**

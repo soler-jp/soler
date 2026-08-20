@@ -8,6 +8,7 @@ use App\Models\FiscalYear;
 use App\Models\JournalEntry;
 use App\Models\Transaction;
 use App\Services\TransactionRevisor;
+use App\Support\PaymentSource\PaymentAccountGroup;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
@@ -38,9 +39,9 @@ class Edit extends Component
 
     public bool $isTaxable = false;
 
-    // TODO: `paymentAccounts()` の setRelation / クロージャ eager load が Livewire の
-    // hydrate で失われる。ExpenseForm/Standard の hydrate() 回避策と同じ問題を抱えるので、
-    // BusinessUnit を VO / 配列返しに移したタイミングでこの public プロパティも整理する。
+    /**
+     * @var Collection<int, PaymentAccountGroup>
+     */
     public Collection $creditAccounts;
 
     public function mount(int $transactionId): void
@@ -176,7 +177,7 @@ class Edit extends Component
         $this->fiscalYearYear = (int) $fiscalYear->year;
         $this->isTaxable = (bool) $fiscalYear->is_taxable;
 
-        $this->creditAccounts = $unit->paymentAccounts(BusinessUnit::PAYMENT_ACCOUNT_PRESET_PAYMENT);
+        $this->creditAccounts = $unit->paymentSourceGroups(BusinessUnit::PAYMENT_ACCOUNT_PRESET_PAYMENT);
     }
 
     protected function parseDateInput(string $input): array
