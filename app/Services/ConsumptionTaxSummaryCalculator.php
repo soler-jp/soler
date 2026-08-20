@@ -15,6 +15,8 @@ use Illuminate\Support\Collection;
 #[SkipActorGuard('read-only な消費税サマリ計算。呼び出し側で FiscalYear を actor でガードする前提。')]
 class ConsumptionTaxSummaryCalculator
 {
+    private const INVOICE_CLASS_NOT_APPLICABLE = 'not_applicable';
+
     private const INVOICE_CLASS_WITH_INVOICE = 'with_invoice';
 
     private const INVOICE_CLASS_WITHOUT_INVOICE = 'without_invoice';
@@ -24,6 +26,10 @@ class ConsumptionTaxSummaryCalculator
     private const INVOICE_REASON_DEFAULT_ASSUMPTION = 'default_assumption';
 
     private const INVOICE_REASON_EXPLICIT_NON_QUALIFIED = 'explicit_non_qualified';
+
+    private const DEDUCTION_REASON_PRE_INVOICE_SYSTEM = 'pre_invoice_system';
+
+    private const PRE_INVOICE_SYSTEM_ENDED_AT = '2023-10-01';
 
     private const AMOUNT_CLASS_BELOW_TEN_THOUSAND_YEN = 'below_ten_thousand_yen';
 
@@ -325,9 +331,13 @@ class ConsumptionTaxSummaryCalculator
                     'counterparty_qualification_status' => $this->resolveCounterpartyQualificationStatusForTransaction($transaction),
                     'invoice_class' => $this->resolveInvoiceClassForTransaction($transaction, $this->inferFixedAssetTaxType($fixedAsset)),
                     'invoice_reason' => $this->resolveInvoiceReasonForTransaction($transaction, $this->inferFixedAssetTaxType($fixedAsset)),
-                    'deduction_rate' => null,
-                    'deduction_reason' => null,
-                    'tax_amount_used' => null,
+                    'deduction_rate' => $this->resolveDeductionRateForTransaction($transaction, $this->inferFixedAssetTaxType($fixedAsset)),
+                    'deduction_reason' => $this->resolveDeductionReasonForTransaction($transaction, $this->inferFixedAssetTaxType($fixedAsset)),
+                    'tax_amount_used' => $this->resolveTaxAmountUsedForTaxablePurchase(
+                        $transaction,
+                        $this->inferFixedAssetTaxType($fixedAsset),
+                        (int) $fixedAsset->tax_amount,
+                    ),
                     'entry_type' => JournalEntry::TYPE_DEBIT,
                     'net_amount' => (int) $fixedAsset->taxable_amount,
                     'tax_amount' => (int) $fixedAsset->tax_amount,
@@ -457,9 +467,13 @@ class ConsumptionTaxSummaryCalculator
             'counterparty_qualification_status' => $this->resolveCounterpartyQualificationStatusForTransaction($transaction),
             'invoice_class' => $this->resolveInvoiceClassForTransaction($transaction, $entry->tax_type),
             'invoice_reason' => $this->resolveInvoiceReasonForTransaction($transaction, $entry->tax_type),
-            'deduction_rate' => null,
-            'deduction_reason' => null,
-            'tax_amount_used' => null,
+            'deduction_rate' => $this->resolveDeductionRateForTransaction($transaction, $entry->tax_type),
+            'deduction_reason' => $this->resolveDeductionReasonForTransaction($transaction, $entry->tax_type),
+            'tax_amount_used' => $this->resolveTaxAmountUsedForTaxablePurchase(
+                $transaction,
+                $entry->tax_type,
+                (int) ($entry->tax_amount ?? 0),
+            ),
             'entry_type' => $entry->type,
             'net_amount' => (int) $entry->net_amount,
             'tax_amount' => (int) ($entry->tax_amount ?? 0),
@@ -490,6 +504,22 @@ class ConsumptionTaxSummaryCalculator
         return (int) $items
             ->filter(fn (array $item): bool => in_array($item['tax_type'], $taxTypes, true))
             ->sum(fn (array $item): int => (int) ($item['signed_tax_amount'] ?? 0));
+    }
+
+    /**
+     * @param  Collection<int, array<string, int|string|null>>  $items
+     * @param  array<int, string|null>  $taxTypes
+     */
+    private function sumTaxAmountUsedByTaxTypes(Collection $items, array $taxTypes): ?int
+    {
+        $filtered = $items
+            ->filter(fn (array $item): bool => in_array($item['tax_type'], $taxTypes, true));
+
+        if ($filtered->isEmpty()) {
+            return null;
+        }
+
+        return (int) $filtered->sum(fn (array $item): int => (int) ($item['tax_amount_used'] ?? 0));
     }
 
     /**
@@ -529,14 +559,24 @@ class ConsumptionTaxSummaryCalculator
             'standard_rate' => [
                 'gross_amount' => $standardRateGross,
                 'tax_amount' => $standardRateTax,
-                'tax_amount_used' => null,
+                'tax_amount_used' => $this->sumTaxAmountUsedByTaxTypes($rowItems, [
+                    JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+                    JournalEntry::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
+                ]),
             ],
             'reduced_rate' => [
                 'gross_amount' => $reducedRateGross,
                 'tax_amount' => $reducedRateTax,
-                'tax_amount_used' => null,
+                'tax_amount_used' => $this->sumTaxAmountUsedByTaxTypes($rowItems, [
+                    JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8,
+                ]),
             ],
             'invoice_breakdown' => [
+                self::INVOICE_CLASS_NOT_APPLICABLE => $this->buildInvoiceClassRow(
+                    $rowItems,
+                    self::INVOICE_CLASS_NOT_APPLICABLE,
+                    '制度開始前',
+                ),
                 self::INVOICE_CLASS_WITH_INVOICE => $this->buildInvoiceClassRow(
                     $rowItems,
                     self::INVOICE_CLASS_WITH_INVOICE,
@@ -573,7 +613,10 @@ class ConsumptionTaxSummaryCalculator
                     JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
                     JournalEntry::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
                 ]),
-                'tax_amount_used' => null,
+                'tax_amount_used' => $this->sumTaxAmountUsedByTaxTypes($rowItems, [
+                    JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+                    JournalEntry::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
+                ]),
             ],
             'reduced_rate' => [
                 'gross_amount' => $this->sumGrossByTaxTypes($rowItems, [
@@ -582,7 +625,9 @@ class ConsumptionTaxSummaryCalculator
                 'tax_amount' => $this->sumTaxByTaxTypes($rowItems, [
                     JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8,
                 ]),
-                'tax_amount_used' => null,
+                'tax_amount_used' => $this->sumTaxAmountUsedByTaxTypes($rowItems, [
+                    JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8,
+                ]),
             ],
             'gross_total' => (int) $rowItems->sum(fn (array $item): int => (int) ($item['signed_gross_amount'] ?? 0)),
         ];
@@ -651,6 +696,10 @@ class ConsumptionTaxSummaryCalculator
             return null;
         }
 
+        if ($this->isBeforeInvoiceSystem($transaction)) {
+            return self::INVOICE_CLASS_NOT_APPLICABLE;
+        }
+
         return $this->resolveCounterpartyQualificationStatusForTransaction($transaction) === Counterparty::QUALIFICATION_STATUS_NON_QUALIFIED
             ? self::INVOICE_CLASS_WITHOUT_INVOICE
             : self::INVOICE_CLASS_WITH_INVOICE;
@@ -659,6 +708,10 @@ class ConsumptionTaxSummaryCalculator
     private function resolveInvoiceReasonForTransaction(Transaction $transaction, ?string $taxType): ?string
     {
         if (! $this->isTaxablePurchaseTaxType($taxType)) {
+            return null;
+        }
+
+        if ($this->isBeforeInvoiceSystem($transaction)) {
             return null;
         }
 
@@ -700,6 +753,40 @@ class ConsumptionTaxSummaryCalculator
             ->last();
 
         return $matchedEvent?->qualification_status ?? $knownEvents->first()->qualification_status;
+    }
+
+    private function resolveDeductionRateForTransaction(Transaction $transaction, ?string $taxType): ?int
+    {
+        if (! $this->isTaxablePurchaseTaxType($taxType)) {
+            return null;
+        }
+
+        return $this->isBeforeInvoiceSystem($transaction) ? 100 : null;
+    }
+
+    private function resolveDeductionReasonForTransaction(Transaction $transaction, ?string $taxType): ?string
+    {
+        if (! $this->isTaxablePurchaseTaxType($taxType)) {
+            return null;
+        }
+
+        return $this->isBeforeInvoiceSystem($transaction)
+            ? self::DEDUCTION_REASON_PRE_INVOICE_SYSTEM
+            : null;
+    }
+
+    private function resolveTaxAmountUsedForTaxablePurchase(Transaction $transaction, ?string $taxType, int $taxAmount): ?int
+    {
+        if (! $this->isTaxablePurchaseTaxType($taxType)) {
+            return null;
+        }
+
+        return $this->isBeforeInvoiceSystem($transaction) ? $taxAmount : null;
+    }
+
+    private function isBeforeInvoiceSystem(Transaction $transaction): bool
+    {
+        return $transaction->date->lt(Carbon::parse(self::PRE_INVOICE_SYSTEM_ENDED_AT));
     }
 
     private function isTaxablePurchaseTaxType(?string $taxType): bool

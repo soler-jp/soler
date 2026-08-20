@@ -287,6 +287,121 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
     }
 
     #[Test]
+    public function インボイス制度開始前の課税仕入れは判定対象外として全額控除扱いにする(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリ制度開始前テスト']);
+        $fiscalYear = $unit->createFiscalYear(2023, $user);
+        $counterparty = Counterparty::factory()->nonQualified()->create([
+            'business_unit_id' => $unit->id,
+            'name' => '制度前取引先',
+        ]);
+
+        $this->registerPurchase($fiscalYear, 11000, '制度開始前仕入', $user, date: '2023-09-30', counterpartyId: $counterparty->id);
+        $this->registerPurchase($fiscalYear, 11000, '制度開始後仕入', $user, date: '2023-10-01', counterpartyId: $counterparty->id);
+
+        $summary = $fiscalYear->calculateConsumptionTaxSummary();
+        $items = collect($summary['purchases']['items'])->keyBy('description');
+        $row = $summary['purchases']['matrix']['rows']['at_or_above_ten_thousand_yen'];
+
+        $this->assertSame('not_applicable', $items['制度開始前仕入']['invoice_class']);
+        $this->assertNull($items['制度開始前仕入']['invoice_reason']);
+        $this->assertSame(100, $items['制度開始前仕入']['deduction_rate']);
+        $this->assertSame('pre_invoice_system', $items['制度開始前仕入']['deduction_reason']);
+        $this->assertSame(1000, $items['制度開始前仕入']['tax_amount_used']);
+        $this->assertSame('without_invoice', $items['制度開始後仕入']['invoice_class']);
+        $this->assertNull($items['制度開始後仕入']['deduction_rate']);
+        $this->assertNull($items['制度開始後仕入']['deduction_reason']);
+        $this->assertNull($items['制度開始後仕入']['tax_amount_used']);
+        $this->assertSame(11000, $row['invoice_breakdown']['not_applicable']['gross_total']);
+        $this->assertSame(1000, $row['invoice_breakdown']['not_applicable']['standard_rate']['tax_amount_used']);
+        $this->assertSame(1000, $row['standard_rate']['tax_amount_used']);
+    }
+
+    #[Test]
+    public function インボイス制度開始前はqualified_unknown取引先なしでも全額控除扱いにする(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリ制度開始前分類網羅テスト']);
+        $fiscalYear = $unit->createFiscalYear(2023, $user);
+        $qualified = Counterparty::factory()->qualified()->create([
+            'business_unit_id' => $unit->id,
+            'name' => '適格先',
+        ]);
+        $unknown = Counterparty::factory()->create([
+            'business_unit_id' => $unit->id,
+            'name' => '不明先',
+        ]);
+
+        $this->registerPurchase($fiscalYear, 11000, '適格制度前仕入', $user, date: '2023-09-15', counterpartyId: $qualified->id);
+        $this->registerPurchase($fiscalYear, 11000, '不明制度前仕入', $user, date: '2023-09-16', counterpartyId: $unknown->id);
+        $this->registerPurchase($fiscalYear, 11000, '取引先なし制度前仕入', $user, date: '2023-09-17');
+
+        $items = collect($fiscalYear->calculateConsumptionTaxSummary()['purchases']['items'])->keyBy('description');
+
+        $this->assertSame('not_applicable', $items['適格制度前仕入']['invoice_class']);
+        $this->assertNull($items['適格制度前仕入']['invoice_reason']);
+        $this->assertSame(100, $items['適格制度前仕入']['deduction_rate']);
+        $this->assertSame('pre_invoice_system', $items['適格制度前仕入']['deduction_reason']);
+        $this->assertSame(1000, $items['適格制度前仕入']['tax_amount_used']);
+        $this->assertSame('not_applicable', $items['不明制度前仕入']['invoice_class']);
+        $this->assertNull($items['不明制度前仕入']['invoice_reason']);
+        $this->assertSame(1000, $items['不明制度前仕入']['tax_amount_used']);
+        $this->assertSame('not_applicable', $items['取引先なし制度前仕入']['invoice_class']);
+        $this->assertNull($items['取引先なし制度前仕入']['invoice_reason']);
+        $this->assertSame(1000, $items['取引先なし制度前仕入']['tax_amount_used']);
+    }
+
+    #[Test]
+    public function インボイス制度開始前の経費と固定資産も全額控除扱いにする(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリ制度開始前経費固定資産テスト']);
+        $fiscalYear = $unit->createFiscalYear(2023, $user);
+
+        $this->registerExpense($fiscalYear, 11000, '制度開始前経費', $user, date: '2023-09-20');
+        $this->registerFixedAsset($fiscalYear, $user, acquisitionDate: '2023-09-25');
+
+        $summary = $fiscalYear->calculateConsumptionTaxSummary();
+
+        $this->assertSame('not_applicable', $summary['expenses']['items'][0]['invoice_class']);
+        $this->assertSame(100, $summary['expenses']['items'][0]['deduction_rate']);
+        $this->assertSame('pre_invoice_system', $summary['expenses']['items'][0]['deduction_reason']);
+        $this->assertSame(1000, $summary['expenses']['items'][0]['tax_amount_used']);
+        $this->assertSame('not_applicable', $summary['fixed_assets']['items'][0]['invoice_class']);
+        $this->assertSame(100, $summary['fixed_assets']['items'][0]['deduction_rate']);
+        $this->assertSame('pre_invoice_system', $summary['fixed_assets']['items'][0]['deduction_reason']);
+        $this->assertSame(10000, $summary['fixed_assets']['items'][0]['tax_amount_used']);
+    }
+
+    #[Test]
+    public function インボイス制度開始前の八パーセント仕入れも全額控除扱いにする(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリ制度開始前八パーセントテスト']);
+        $fiscalYear = $unit->createFiscalYear(2023, $user);
+
+        $this->registerPurchase(
+            $fiscalYear,
+            1080,
+            '制度開始前8パーセント仕入',
+            $user,
+            JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8,
+            date: '2023-09-18',
+        );
+
+        $summary = $fiscalYear->calculateConsumptionTaxSummary();
+        $item = $summary['purchases']['items'][0];
+        $row = $summary['purchases']['matrix']['rows']['below_ten_thousand_yen'];
+
+        $this->assertSame('not_applicable', $item['invoice_class']);
+        $this->assertSame(80, $item['tax_amount_used']);
+        $this->assertSame(80, $row['reduced_rate']['tax_amount_used']);
+        $this->assertSame(1080, $row['invoice_breakdown']['not_applicable']['gross_total']);
+        $this->assertSame(80, $row['invoice_breakdown']['not_applicable']['reduced_rate']['tax_amount_used']);
+    }
+
+    #[Test]
     public function 棚卸振替は仕入経費マトリクスの両方から除外する(): void
     {
         $user = User::factory()->create();
@@ -530,7 +645,7 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
         ], $actor, new TransactionRegistrar);
     }
 
-    private function registerFixedAsset($fiscalYear, User $actor): void
+    private function registerFixedAsset($fiscalYear, User $actor, ?string $acquisitionDate = null): void
     {
         app(DepreciationService::class)->registerFixedAsset(
             $fiscalYear,
@@ -539,14 +654,14 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
             [
                 'name' => '営業車',
                 'asset_category' => '新車-普通車',
-                'acquisition_date' => '2025-04-10',
+                'acquisition_date' => $acquisitionDate ?? '2025-04-10',
                 'taxable_amount' => 100000,
                 'tax_amount' => 10000,
                 'useful_life' => 60,
                 'depreciation_method' => 'straight_line',
             ],
             [
-                'date' => '2025-04-10',
+                'date' => $acquisitionDate ?? '2025-04-10',
                 'description' => '営業車を購入',
             ],
             actor: $actor,
