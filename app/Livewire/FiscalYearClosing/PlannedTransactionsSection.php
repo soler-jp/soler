@@ -70,6 +70,7 @@ class PlannedTransactionsSection extends Component
             ->transactions()
             ->active()
             ->where('is_planned', true)
+            ->where('is_skipped', false)
             ->with('journalEntries')
             ->orderBy('date')
             ->orderBy('id')

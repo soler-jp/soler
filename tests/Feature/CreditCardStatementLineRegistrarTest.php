@@ -380,6 +380,43 @@ class CreditCardStatementLineRegistrarTest extends TestCase
     }
 
     #[Test]
+    public function スキップ済みの予定取引は紐付け対象にできない(): void
+    {
+        [$user, $line, $expenseSubAccount] = $this->createRegisterableLine([
+            'used_on' => '2025-03-11',
+            'amount' => 4_400,
+        ]);
+
+        $businessUnit = $line->statement->creditCard->businessUnit;
+        $fiscalYear = $businessUnit->fiscalYears()->where('year', 2025)->firstOrFail();
+        $originalCreditSubAccount = $this->planCreditSubAccountFor($businessUnit);
+
+        $plan = $businessUnit->createRecurringTransactionPlan([
+            'name' => 'サブスクA',
+            'interval' => 'monthly',
+            'day_of_month' => 20,
+            'type' => RecurringTransactionPlan::TYPE_EXPENSE,
+            'debit_sub_account_id' => $expenseSubAccount->id,
+            'credit_sub_account_id' => $originalCreditSubAccount->id,
+            'amount' => 5_000,
+            'tax_amount' => 0,
+        ], $user);
+
+        $plannedTransactions = $businessUnit->generatePlannedTransactionsForPlan($plan, $fiscalYear, $user);
+        $marchPlanned = $plannedTransactions->first(fn ($tx) => (int) $tx->date->month === 3);
+
+        $plan->skipPlannedTransaction($marchPlanned->id, $user);
+        $marchPlanned->refresh();
+
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('選択した予定取引はスキップされています。');
+
+        $line->registerTransactionAsRecurring($marchPlanned, [
+            'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+        ], $user);
+    }
+
+    #[Test]
     public function 収入計画の予定取引は紐付け対象にできない(): void
     {
         [$user, $line] = $this->createRegisterableLine();

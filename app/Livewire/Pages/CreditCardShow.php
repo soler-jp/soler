@@ -183,6 +183,7 @@ class CreditCardShow extends Component
             $plannedTransaction = Transaction::query()
                 ->where('is_planned', true)
                 ->where('is_active', true)
+                ->where('is_skipped', false)
                 ->whereHas('recurringTransactionPlan', function ($query) {
                     $query->where('business_unit_id', auth()->user()->selectedBusinessUnitOrFail()->id)
                         ->where('type', RecurringTransactionPlan::TYPE_EXPENSE)
@@ -366,6 +367,7 @@ class CreditCardShow extends Component
             ->load(['transactions' => function ($query): void {
                 $query->where('is_planned', true)
                     ->where('is_active', true)
+                    ->where('is_skipped', false)
                     ->with('fiscalYear');
             }]);
     }

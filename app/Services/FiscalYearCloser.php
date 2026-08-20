@@ -34,6 +34,7 @@ class FiscalYearCloser
         $plannedTransactionsRemaining = $fiscalYear->transactions()
             ->active()
             ->where('is_planned', true)
+            ->where('is_skipped', false)
             ->count();
 
         if ($plannedTransactionsRemaining > 0) {

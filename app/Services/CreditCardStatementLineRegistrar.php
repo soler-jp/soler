@@ -204,6 +204,12 @@ class CreditCardStatementLineRegistrar
             ]);
         }
 
+        if ($plannedTransaction->is_skipped) {
+            throw ValidationException::withMessages([
+                'planned_transaction' => ['選択した予定取引はスキップされています。'],
+            ]);
+        }
+
         $fiscalYear = $plannedTransaction->fiscalYear;
         $usedOn = $line->used_on;
 
