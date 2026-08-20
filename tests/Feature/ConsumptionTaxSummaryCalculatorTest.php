@@ -123,6 +123,145 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
         );
     }
 
+    #[Test]
+    public function 仕入の基本マトリクスを作る(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリ仕入マトリクステスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+
+        $this->registerPurchase($fiscalYear, 5500, '10パーセント仕入', $user);
+        $this->registerPurchase($fiscalYear, 1080, '8パーセント仕入', $user, JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8);
+        $this->registerPurchase($fiscalYear, 2000, '非課税仕入', $user, JournalEntry::TAX_TYPE_EXEMPT);
+        $this->registerPurchase($fiscalYear, 3000, '不課税仕入', $user, JournalEntry::TAX_TYPE_OUT_OF_SCOPE);
+
+        $matrix = $fiscalYear->calculateConsumptionTaxSummary()['purchases']['matrix'];
+
+        $this->assertSame(5500, $matrix['standard_rate']['gross_amount']);
+        $this->assertSame(500, $matrix['standard_rate']['tax_amount']);
+        $this->assertSame(1080, $matrix['reduced_rate']['gross_amount']);
+        $this->assertSame(80, $matrix['reduced_rate']['tax_amount']);
+        $this->assertSame(0, $matrix['tax_exempt']['gross_amount']);
+        $this->assertSame(2000, $matrix['non_taxable']['gross_amount']);
+        $this->assertSame(3000, $matrix['out_of_scope']['gross_amount']);
+    }
+
+    #[Test]
+    public function 棚卸振替は仕入経費マトリクスの両方から除外する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリ棚卸除外テスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+
+        $this->registerPurchase($fiscalYear, 77338, '仕入', $user, JournalEntry::TAX_TYPE_OUT_OF_SCOPE);
+        $this->registerExpense($fiscalYear, 4011539, '経費', $user, JournalEntry::TAX_TYPE_OUT_OF_SCOPE);
+        $this->registerOpeningInventoryAdjustment($fiscalYear, 27000, $user);
+        $this->registerClosingInventoryAdjustment($fiscalYear, 9000, $user);
+
+        $summary = $fiscalYear->calculateConsumptionTaxSummary();
+
+        $this->assertSame(77338, $summary['purchases']['matrix']['out_of_scope']['gross_amount']);
+        $this->assertSame(77338, $summary['purchases']['matrix']['total']['gross_amount']);
+        $this->assertSame(4011539, $summary['expenses']['matrix']['out_of_scope']['gross_amount']);
+        $this->assertSame(4011539, $summary['expenses']['matrix']['total']['gross_amount']);
+        $this->assertCount(1, $summary['purchases']['items']);
+        $this->assertCount(1, $summary['expenses']['items']);
+    }
+
+    #[Test]
+    public function 経費の基本マトリクスを作る(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリ経費マトリクステスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+
+        $this->registerExpense($fiscalYear, 3300, '10パーセント経費', $user);
+        $this->registerExpense($fiscalYear, 1080, '8パーセント経費', $user, JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8);
+        $this->registerExpense($fiscalYear, 2000, '免税経費', $user, JournalEntry::TAX_TYPE_ZERO_RATED);
+        $this->registerExpense($fiscalYear, 3000, '不課税経費', $user, JournalEntry::TAX_TYPE_OUT_OF_SCOPE);
+
+        $matrix = $fiscalYear->calculateConsumptionTaxSummary()['expenses']['matrix'];
+
+        $this->assertSame(3300, $matrix['standard_rate']['gross_amount']);
+        $this->assertSame(300, $matrix['standard_rate']['tax_amount']);
+        $this->assertSame(1080, $matrix['reduced_rate']['gross_amount']);
+        $this->assertSame(80, $matrix['reduced_rate']['tax_amount']);
+        $this->assertSame(2000, $matrix['tax_exempt']['gross_amount']);
+        $this->assertSame(3000, $matrix['out_of_scope']['gross_amount']);
+    }
+
+    #[Test]
+    public function 固定資産の基本マトリクスを作る(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリ固定資産マトリクステスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+
+        $this->registerFixedAsset($fiscalYear, $user);
+
+        $matrix = $fiscalYear->calculateConsumptionTaxSummary()['fixed_assets']['matrix'];
+
+        $this->assertSame(110000, $matrix['standard_rate']['gross_amount']);
+        $this->assertSame(10000, $matrix['standard_rate']['tax_amount']);
+        $this->assertSame(110000, $matrix['total']['gross_amount']);
+        $this->assertSame(10000, $matrix['total']['tax_amount']);
+    }
+
+    #[Test]
+    public function 仕入経費固定資産のマトリクス合計は帳簿合計と一致する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリマトリクス合計テスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+
+        $this->registerPurchase($fiscalYear, 5500, '仕入', $user);
+        $this->registerExpense($fiscalYear, 3300, '経費', $user);
+        $this->registerFixedAsset($fiscalYear, $user);
+
+        $summary = $fiscalYear->calculateConsumptionTaxSummary();
+
+        $this->assertSame(5500, $summary['purchases']['matrix']['total']['gross_amount']);
+        $this->assertSame(3300, $summary['expenses']['matrix']['total']['gross_amount']);
+        $this->assertSame(110000, $summary['fixed_assets']['matrix']['total']['gross_amount']);
+        $this->assertSame(500, $summary['purchases']['matrix']['total']['tax_amount']);
+        $this->assertSame(300, $summary['expenses']['matrix']['total']['tax_amount']);
+        $this->assertSame(10000, $summary['fixed_assets']['matrix']['total']['tax_amount']);
+    }
+
+    #[Test]
+    public function 家事按分済み取引は事業部分だけを経費マトリクスに集計する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリ按分テスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+
+        $fiscalYear->registerTransaction([
+            'date' => '2025-05-10',
+            'description' => '按分経費',
+        ], [
+            [
+                'sub_account_id' => $unit->getAccountByName('消耗品費')->subAccounts()->firstOrFail()->id,
+                'type' => JournalEntry::TYPE_DEBIT,
+                'gross_amount' => 10000,
+                'business_ratio' => 60,
+                'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+            ],
+            [
+                'sub_account_id' => $unit->getAccountByName('現金')->subAccounts()->firstOrFail()->id,
+                'type' => JournalEntry::TYPE_CREDIT,
+                'gross_amount' => 10000,
+                'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            ],
+        ], $user, new TransactionRegistrar);
+
+        $matrix = $fiscalYear->calculateConsumptionTaxSummary()['expenses']['matrix'];
+
+        $this->assertSame(6000, $matrix['standard_rate']['gross_amount']);
+        $this->assertSame(546, $matrix['standard_rate']['tax_amount']);
+        $this->assertSame(6000, $matrix['total']['gross_amount']);
+        $this->assertSame(546, $matrix['total']['tax_amount']);
+    }
+
     private function registerRevenue(
         $fiscalYear,
         int $grossAmount,
@@ -149,8 +288,13 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
         ], $actor, new TransactionRegistrar);
     }
 
-    private function registerPurchase($fiscalYear, int $grossAmount, string $description, User $actor)
-    {
+    private function registerPurchase(
+        $fiscalYear,
+        int $grossAmount,
+        string $description,
+        User $actor,
+        string $taxType = JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+    ) {
         return $fiscalYear->registerTransaction([
             'date' => '2025-02-10',
             'description' => $description,
@@ -159,7 +303,7 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
                 'sub_account_id' => $fiscalYear->businessUnit->getAccountByName('仕入金額')->subAccounts()->firstOrFail()->id,
                 'type' => JournalEntry::TYPE_DEBIT,
                 'gross_amount' => $grossAmount,
-                'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+                'tax_type' => $taxType,
             ],
             [
                 'sub_account_id' => $fiscalYear->businessUnit->getAccountByName('現金')->subAccounts()->firstOrFail()->id,
@@ -170,8 +314,13 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
         ], $actor, new TransactionRegistrar);
     }
 
-    private function registerExpense($fiscalYear, int $grossAmount, string $description, User $actor)
-    {
+    private function registerExpense(
+        $fiscalYear,
+        int $grossAmount,
+        string $description,
+        User $actor,
+        string $taxType = JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+    ) {
         return $fiscalYear->registerTransaction([
             'date' => '2025-03-10',
             'description' => $description,
@@ -180,12 +329,54 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
                 'sub_account_id' => $fiscalYear->businessUnit->getAccountByName('消耗品費')->subAccounts()->firstOrFail()->id,
                 'type' => JournalEntry::TYPE_DEBIT,
                 'gross_amount' => $grossAmount,
-                'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+                'tax_type' => $taxType,
             ],
             [
                 'sub_account_id' => $fiscalYear->businessUnit->getAccountByName('現金')->subAccounts()->firstOrFail()->id,
                 'type' => JournalEntry::TYPE_CREDIT,
                 'gross_amount' => $grossAmount,
+                'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            ],
+        ], $actor, new TransactionRegistrar);
+    }
+
+    private function registerOpeningInventoryAdjustment($fiscalYear, int $amount, User $actor): void
+    {
+        $fiscalYear->registerTransaction([
+            'date' => '2025-12-31',
+            'description' => '期首棚卸',
+        ], [
+            [
+                'sub_account_id' => $fiscalYear->businessUnit->getAccountByName('期首商品（棚卸高）')->subAccounts()->firstOrFail()->id,
+                'type' => JournalEntry::TYPE_DEBIT,
+                'gross_amount' => $amount,
+                'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            ],
+            [
+                'sub_account_id' => $fiscalYear->businessUnit->getAccountByName('棚卸資産')->subAccounts()->firstOrFail()->id,
+                'type' => JournalEntry::TYPE_CREDIT,
+                'gross_amount' => $amount,
+                'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            ],
+        ], $actor, new TransactionRegistrar);
+    }
+
+    private function registerClosingInventoryAdjustment($fiscalYear, int $amount, User $actor): void
+    {
+        $fiscalYear->registerTransaction([
+            'date' => '2025-12-31',
+            'description' => '期末棚卸',
+        ], [
+            [
+                'sub_account_id' => $fiscalYear->businessUnit->getAccountByName('棚卸資産')->subAccounts()->firstOrFail()->id,
+                'type' => JournalEntry::TYPE_DEBIT,
+                'gross_amount' => $amount,
+                'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            ],
+            [
+                'sub_account_id' => $fiscalYear->businessUnit->getAccountByName('期末商品（棚卸高）')->subAccounts()->firstOrFail()->id,
+                'type' => JournalEntry::TYPE_CREDIT,
+                'gross_amount' => $amount,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
         ], $actor, new TransactionRegistrar);

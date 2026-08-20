@@ -13,7 +13,11 @@ use Illuminate\Support\Collection;
 #[SkipActorGuard('read-only な消費税サマリ計算。呼び出し側で FiscalYear を actor でガードする前提。')]
 class ConsumptionTaxSummaryCalculator
 {
+    private const OPENING_INVENTORY_ACCOUNT_NAME = '期首商品（棚卸高）';
+
     private const PURCHASE_ACCOUNT_NAME = '仕入金額';
+
+    private const ENDING_INVENTORY_ACCOUNT_NAME = '期末商品（棚卸高）';
 
     /**
      * @return array{
@@ -30,9 +34,39 @@ class ConsumptionTaxSummaryCalculator
      *         }
      *     },
      *     sales_tax_calculation: array{method: null, sales_tax_amount: null},
-     *     purchases: array{items: array<int, array<string, int|string|null>>},
-     *     expenses: array{items: array<int, array<string, int|string|null>>},
-     *     fixed_assets: array{items: array<int, array<string, int|string|null>>},
+     *     purchases: array{
+     *         items: array<int, array<string, int|string|null>>,
+     *         matrix: array{
+     *             standard_rate: array{label: string, gross_amount: int, tax_amount: int|null},
+     *             reduced_rate: array{label: string, gross_amount: int, tax_amount: int|null},
+     *             tax_exempt: array{label: string, gross_amount: int, tax_amount: int|null},
+     *             non_taxable: array{label: string, gross_amount: int, tax_amount: int|null},
+     *             out_of_scope: array{label: string, gross_amount: int, tax_amount: int|null},
+     *             total: array{label: string, gross_amount: int, tax_amount: int}
+     *         }
+     *     },
+     *     expenses: array{
+     *         items: array<int, array<string, int|string|null>>,
+     *         matrix: array{
+     *             standard_rate: array{label: string, gross_amount: int, tax_amount: int|null},
+     *             reduced_rate: array{label: string, gross_amount: int, tax_amount: int|null},
+     *             tax_exempt: array{label: string, gross_amount: int, tax_amount: int|null},
+     *             non_taxable: array{label: string, gross_amount: int, tax_amount: int|null},
+     *             out_of_scope: array{label: string, gross_amount: int, tax_amount: int|null},
+     *             total: array{label: string, gross_amount: int, tax_amount: int}
+     *         }
+     *     },
+     *     fixed_assets: array{
+     *         items: array<int, array<string, int|string|null>>,
+     *         matrix: array{
+     *             standard_rate: array{label: string, gross_amount: int, tax_amount: int|null},
+     *             reduced_rate: array{label: string, gross_amount: int, tax_amount: int|null},
+     *             tax_exempt: array{label: string, gross_amount: int, tax_amount: int|null},
+     *             non_taxable: array{label: string, gross_amount: int, tax_amount: int|null},
+     *             out_of_scope: array{label: string, gross_amount: int, tax_amount: int|null},
+     *             total: array{label: string, gross_amount: int, tax_amount: int}
+     *         }
+     *     },
      *     payment_calculations: array{
      *         general: null,
      *         simplified: null,
@@ -45,6 +79,9 @@ class ConsumptionTaxSummaryCalculator
     {
         $transactions = $this->loadActualTransactions($fiscalYear);
         $salesItems = $this->buildSalesItems($transactions);
+        $purchaseItems = $this->buildExpenseItems($transactions, purchasesOnly: true);
+        $expenseItems = $this->buildExpenseItems($transactions, purchasesOnly: false);
+        $fixedAssetItems = $this->buildFixedAssetItems($transactions);
 
         return [
             'applicability' => [
@@ -59,13 +96,16 @@ class ConsumptionTaxSummaryCalculator
                 'sales_tax_amount' => null,
             ],
             'purchases' => [
-                'items' => $this->buildExpenseItems($transactions, purchasesOnly: true),
+                'items' => $purchaseItems,
+                'matrix' => $this->buildInputTaxMatrix($purchaseItems),
             ],
             'expenses' => [
-                'items' => $this->buildExpenseItems($transactions, purchasesOnly: false),
+                'items' => $expenseItems,
+                'matrix' => $this->buildInputTaxMatrix($expenseItems),
             ],
             'fixed_assets' => [
-                'items' => $this->buildFixedAssetItems($transactions),
+                'items' => $fixedAssetItems,
+                'matrix' => $this->buildInputTaxMatrix($fixedAssetItems),
             ],
             'payment_calculations' => [
                 'general' => null,
@@ -203,7 +243,16 @@ class ConsumptionTaxSummaryCalculator
                             return false;
                         }
 
-                        $isPurchase = $entry->subAccount->account->name === self::PURCHASE_ACCOUNT_NAME;
+                        $accountName = $entry->subAccount->account->name;
+
+                        if (in_array($accountName, [
+                            self::OPENING_INVENTORY_ACCOUNT_NAME,
+                            self::ENDING_INVENTORY_ACCOUNT_NAME,
+                        ], true)) {
+                            return false;
+                        }
+
+                        $isPurchase = $accountName === self::PURCHASE_ACCOUNT_NAME;
 
                         return $purchasesOnly ? $isPurchase : ! $isPurchase;
                     })
@@ -238,7 +287,7 @@ class ConsumptionTaxSummaryCalculator
                     'date' => $transaction->date->format('Y-m-d'),
                     'description' => $transaction->description,
                     'account_name' => $fixedAsset->account->name,
-                    'tax_type' => null,
+                    'tax_type' => $this->inferFixedAssetTaxType($fixedAsset),
                     'entry_type' => JournalEntry::TYPE_DEBIT,
                     'net_amount' => (int) $fixedAsset->taxable_amount,
                     'tax_amount' => (int) $fixedAsset->tax_amount,
@@ -250,6 +299,80 @@ class ConsumptionTaxSummaryCalculator
             })
             ->values()
             ->all();
+    }
+
+    /**
+     * @param  array<int, array<string, int|string|null>>  $items
+     * @return array{
+     *     standard_rate: array{label: string, gross_amount: int, tax_amount: int|null},
+     *     reduced_rate: array{label: string, gross_amount: int, tax_amount: int|null},
+     *     tax_exempt: array{label: string, gross_amount: int, tax_amount: int|null},
+     *     non_taxable: array{label: string, gross_amount: int, tax_amount: int|null},
+     *     out_of_scope: array{label: string, gross_amount: int, tax_amount: int|null},
+     *     total: array{label: string, gross_amount: int, tax_amount: int}
+     * }
+     */
+    private function buildInputTaxMatrix(array $items): array
+    {
+        $collection = collect($items);
+
+        $standardRateGross = $this->sumGrossByTaxTypes($collection, [
+            JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+            JournalEntry::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
+        ]);
+        $standardRateTax = $this->sumTaxByTaxTypes($collection, [
+            JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+            JournalEntry::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
+        ]);
+        $reducedRateGross = $this->sumGrossByTaxTypes($collection, [
+            JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8,
+        ]);
+        $reducedRateTax = $this->sumTaxByTaxTypes($collection, [
+            JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8,
+        ]);
+        $taxExemptGross = $this->sumGrossByTaxTypes($collection, [
+            JournalEntry::TAX_TYPE_ZERO_RATED,
+        ]);
+        $nonTaxableGross = $this->sumGrossByTaxTypes($collection, [
+            JournalEntry::TAX_TYPE_EXEMPT,
+        ]);
+        $outOfScopeGross = $this->sumGrossByTaxTypes($collection, [
+            JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            null,
+        ]);
+
+        return [
+            'standard_rate' => [
+                'label' => '10%',
+                'gross_amount' => $standardRateGross,
+                'tax_amount' => $standardRateTax,
+            ],
+            'reduced_rate' => [
+                'label' => '8%',
+                'gross_amount' => $reducedRateGross,
+                'tax_amount' => $reducedRateTax,
+            ],
+            'tax_exempt' => [
+                'label' => '免税取引',
+                'gross_amount' => $taxExemptGross,
+                'tax_amount' => null,
+            ],
+            'non_taxable' => [
+                'label' => '非課税取引',
+                'gross_amount' => $nonTaxableGross,
+                'tax_amount' => null,
+            ],
+            'out_of_scope' => [
+                'label' => '不課税取引',
+                'gross_amount' => $outOfScopeGross,
+                'tax_amount' => null,
+            ],
+            'total' => [
+                'label' => '合計',
+                'gross_amount' => $standardRateGross + $reducedRateGross + $taxExemptGross + $nonTaxableGross + $outOfScopeGross,
+                'tax_amount' => $standardRateTax + $reducedRateTax,
+            ],
+        ];
     }
 
     /**
@@ -302,5 +425,25 @@ class ConsumptionTaxSummaryCalculator
         return (int) $items
             ->filter(fn (array $item): bool => in_array($item['tax_type'], $taxTypes, true))
             ->sum(fn (array $item): int => (int) ($item['signed_tax_amount'] ?? 0));
+    }
+
+    private function inferFixedAssetTaxType(FixedAsset $fixedAsset): ?string
+    {
+        $grossAmount = (int) $fixedAsset->acquisition_cost;
+        $taxAmount = (int) $fixedAsset->tax_amount;
+
+        if ($taxAmount === 0) {
+            return JournalEntry::TAX_TYPE_OUT_OF_SCOPE;
+        }
+
+        if ($grossAmount - intdiv($grossAmount * 100, 110) === $taxAmount) {
+            return JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10;
+        }
+
+        if ($grossAmount - intdiv($grossAmount * 100, 108) === $taxAmount) {
+            return JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8;
+        }
+
+        return JournalEntry::TAX_TYPE_OUT_OF_SCOPE;
     }
 }
