@@ -1,19 +1,21 @@
 <?php
 
 return [
-    'revenue' => '売上の登録・確認',
-    'expense' => '経費の登録・確認',
-    'purchase' => '仕入の登録・確認',
-    'other' => 'お金の移動の登録・確認',
 
-    'section_review' => '確認する',
+    'section_transactions' => '記録',   
+    'revenue' => '売上',
+    'expense' => '経費',
+    'purchase' => '仕入',
+    'other' => 'お金の移動',
+
+    'section_review' => '確認',
     'expense_by_type' => '経費の種類別一覧',
     'journal' => '仕訳帳一覧',
     'account_summary' => '勘定科目集計',
     'audit_logs' => 'ログを確認',
 
-    'fixed_expenses' => '固定費を登録',
-    'recurring_incomes' => '定期収入を管理',
+    'fixed_expenses' => '固定費',
+    'recurring_incomes' => '定期収入',
 
     'section_other' => 'その他',
     'fixed_assets' => '固定資産',
