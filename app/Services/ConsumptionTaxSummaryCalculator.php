@@ -18,7 +18,17 @@ class ConsumptionTaxSummaryCalculator
     /**
      * @return array{
      *     applicability: array{status: 'applicable'|'simulation_exempt'},
-     *     sales: array{items: array<int, array<string, int|string|null>>},
+     *     sales: array{
+     *         items: array<int, array<string, int|string|null>>,
+     *         summary: array{
+     *             standard_rate: array{label: string, gross_amount: int, tax_amount: int},
+     *             reduced_rate: array{label: string, gross_amount: int, tax_amount: int},
+     *             tax_exempt: array{label: string, gross_amount: int, tax_amount: null},
+     *             non_taxable: array{label: string, gross_amount: int, tax_amount: null},
+     *             out_of_scope: array{label: string, gross_amount: int, tax_amount: null},
+     *             total: array{label: string, gross_amount: int, tax_amount: int}
+     *         }
+     *     },
      *     sales_tax_calculation: array{method: null, sales_tax_amount: null},
      *     purchases: array{items: array<int, array<string, int|string|null>>},
      *     expenses: array{items: array<int, array<string, int|string|null>>},
@@ -34,13 +44,15 @@ class ConsumptionTaxSummaryCalculator
     public function calculate(FiscalYear $fiscalYear): array
     {
         $transactions = $this->loadActualTransactions($fiscalYear);
+        $salesItems = $this->buildSalesItems($transactions);
 
         return [
             'applicability' => [
                 'status' => $fiscalYear->is_taxable ? 'applicable' : 'simulation_exempt',
             ],
             'sales' => [
-                'items' => $this->buildSalesItems($transactions),
+                'items' => $salesItems,
+                'summary' => $this->buildSalesSummary($salesItems),
             ],
             'sales_tax_calculation' => [
                 'method' => null,
@@ -101,6 +113,80 @@ class ConsumptionTaxSummaryCalculator
             })
             ->values()
             ->all();
+    }
+
+    /**
+     * @param  array<int, array<string, int|string|null>>  $salesItems
+     * @return array{
+     *     standard_rate: array{label: string, gross_amount: int, tax_amount: int},
+     *     reduced_rate: array{label: string, gross_amount: int, tax_amount: int},
+     *     tax_exempt: array{label: string, gross_amount: int, tax_amount: null},
+     *     non_taxable: array{label: string, gross_amount: int, tax_amount: null},
+     *     out_of_scope: array{label: string, gross_amount: int, tax_amount: null},
+     *     total: array{label: string, gross_amount: int, tax_amount: int}
+     * }
+     */
+    private function buildSalesSummary(array $salesItems): array
+    {
+        $items = collect($salesItems);
+
+        $standardRateGross = $this->sumGrossByTaxTypes($items, [
+            JournalEntry::TAX_TYPE_TAXABLE_SALES_10,
+            JournalEntry::TAX_TYPE_DEEMED_TAXABLE_SALES_10,
+        ]);
+        $standardRateTax = $this->sumTaxByTaxTypes($items, [
+            JournalEntry::TAX_TYPE_TAXABLE_SALES_10,
+            JournalEntry::TAX_TYPE_DEEMED_TAXABLE_SALES_10,
+        ]);
+        $reducedRateGross = $this->sumGrossByTaxTypes($items, [
+            JournalEntry::TAX_TYPE_TAXABLE_SALES_8,
+        ]);
+        $reducedRateTax = $this->sumTaxByTaxTypes($items, [
+            JournalEntry::TAX_TYPE_TAXABLE_SALES_8,
+        ]);
+        $taxExemptGross = $this->sumGrossByTaxTypes($items, [
+            JournalEntry::TAX_TYPE_ZERO_RATED,
+        ]);
+        $nonTaxableGross = $this->sumGrossByTaxTypes($items, [
+            JournalEntry::TAX_TYPE_EXEMPT,
+        ]);
+        $outOfScopeGross = $this->sumGrossByTaxTypes($items, [
+            JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            null,
+        ]);
+
+        return [
+            'standard_rate' => [
+                'label' => '10%',
+                'gross_amount' => $standardRateGross,
+                'tax_amount' => $standardRateTax,
+            ],
+            'reduced_rate' => [
+                'label' => '8%',
+                'gross_amount' => $reducedRateGross,
+                'tax_amount' => $reducedRateTax,
+            ],
+            'tax_exempt' => [
+                'label' => '免税取引',
+                'gross_amount' => $taxExemptGross,
+                'tax_amount' => null,
+            ],
+            'non_taxable' => [
+                'label' => '非課税取引',
+                'gross_amount' => $nonTaxableGross,
+                'tax_amount' => null,
+            ],
+            'out_of_scope' => [
+                'label' => '不課税取引',
+                'gross_amount' => $outOfScopeGross,
+                'tax_amount' => null,
+            ],
+            'total' => [
+                'label' => '合計',
+                'gross_amount' => $standardRateGross + $reducedRateGross + $taxExemptGross + $nonTaxableGross + $outOfScopeGross,
+                'tax_amount' => $standardRateTax + $reducedRateTax,
+            ],
+        ];
     }
 
     /**
@@ -194,5 +280,27 @@ class ConsumptionTaxSummaryCalculator
             'signed_tax_amount' => (int) ($entry->tax_amount ?? 0) * $sign,
             'signed_gross_amount' => (int) $entry->gross_amount * $sign,
         ];
+    }
+
+    /**
+     * @param  Collection<int, array<string, int|string|null>>  $items
+     * @param  array<int, string|null>  $taxTypes
+     */
+    private function sumGrossByTaxTypes(Collection $items, array $taxTypes): int
+    {
+        return (int) $items
+            ->filter(fn (array $item): bool => in_array($item['tax_type'], $taxTypes, true))
+            ->sum(fn (array $item): int => (int) ($item['signed_gross_amount'] ?? 0));
+    }
+
+    /**
+     * @param  Collection<int, array<string, int|string|null>>  $items
+     * @param  array<int, string|null>  $taxTypes
+     */
+    private function sumTaxByTaxTypes(Collection $items, array $taxTypes): int
+    {
+        return (int) $items
+            ->filter(fn (array $item): bool => in_array($item['tax_type'], $taxTypes, true))
+            ->sum(fn (array $item): int => (int) ($item['signed_tax_amount'] ?? 0));
     }
 }

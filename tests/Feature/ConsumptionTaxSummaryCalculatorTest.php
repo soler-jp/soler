@@ -69,8 +69,67 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
         $this->assertSame(10000, $summary['fixed_assets']['items'][0]['tax_amount']);
     }
 
-    private function registerRevenue($fiscalYear, int $grossAmount, string $description, User $actor)
+    #[Test]
+    public function 売上を税区分ごとに集計する(): void
     {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリ売上集計テスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+
+        $this->registerRevenue($fiscalYear, 11000, '10パーセント売上', $user);
+        $this->registerRevenue($fiscalYear, 10800, '8パーセント売上', $user, JournalEntry::TAX_TYPE_TAXABLE_SALES_8);
+        $this->registerRevenue($fiscalYear, 7000, '免税取引売上', $user, JournalEntry::TAX_TYPE_ZERO_RATED);
+        $this->registerRevenue($fiscalYear, 5000, '非課税売上', $user, JournalEntry::TAX_TYPE_EXEMPT);
+        $this->registerRevenue($fiscalYear, 3000, '不課税売上', $user, JournalEntry::TAX_TYPE_OUT_OF_SCOPE);
+
+        $summary = $fiscalYear->calculateConsumptionTaxSummary()['sales']['summary'];
+
+        $this->assertSame(11000, $summary['standard_rate']['gross_amount']);
+        $this->assertSame(1000, $summary['standard_rate']['tax_amount']);
+        $this->assertSame(10800, $summary['reduced_rate']['gross_amount']);
+        $this->assertSame(800, $summary['reduced_rate']['tax_amount']);
+        $this->assertSame(7000, $summary['tax_exempt']['gross_amount']);
+        $this->assertNull($summary['tax_exempt']['tax_amount']);
+        $this->assertSame(5000, $summary['non_taxable']['gross_amount']);
+        $this->assertNull($summary['non_taxable']['tax_amount']);
+        $this->assertSame(3000, $summary['out_of_scope']['gross_amount']);
+        $this->assertNull($summary['out_of_scope']['tax_amount']);
+    }
+
+    #[Test]
+    public function 売上集計の合計は帳簿合計と一致する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリ売上合計テスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+
+        $this->registerRevenue($fiscalYear, 11000, '10パーセント売上', $user);
+        $this->registerRevenue($fiscalYear, 10800, '8パーセント売上', $user, JournalEntry::TAX_TYPE_TAXABLE_SALES_8);
+        $this->registerRevenue($fiscalYear, 7000, '免税取引売上', $user, JournalEntry::TAX_TYPE_ZERO_RATED);
+        $this->registerRevenue($fiscalYear, 5000, '非課税売上', $user, JournalEntry::TAX_TYPE_EXEMPT);
+        $this->registerRevenue($fiscalYear, 3000, '不課税売上', $user, JournalEntry::TAX_TYPE_OUT_OF_SCOPE);
+
+        $summary = $fiscalYear->calculateConsumptionTaxSummary()['sales']['summary'];
+
+        $this->assertSame(36800, $summary['total']['gross_amount']);
+        $this->assertSame(1800, $summary['total']['tax_amount']);
+        $this->assertSame(
+            $summary['standard_rate']['gross_amount']
+            + $summary['reduced_rate']['gross_amount']
+            + $summary['tax_exempt']['gross_amount']
+            + $summary['non_taxable']['gross_amount']
+            + $summary['out_of_scope']['gross_amount'],
+            $summary['total']['gross_amount'],
+        );
+    }
+
+    private function registerRevenue(
+        $fiscalYear,
+        int $grossAmount,
+        string $description,
+        User $actor,
+        string $taxType = JournalEntry::TAX_TYPE_TAXABLE_SALES_10,
+    ) {
         return $fiscalYear->registerTransaction([
             'date' => '2025-01-10',
             'description' => $description,
@@ -85,7 +144,7 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
                 'sub_account_id' => $fiscalYear->businessUnit->getAccountByName('売上高')->subAccounts()->firstOrFail()->id,
                 'type' => JournalEntry::TYPE_CREDIT,
                 'gross_amount' => $grossAmount,
-                'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_SALES_10,
+                'tax_type' => $taxType,
             ],
         ], $actor, new TransactionRegistrar);
     }
