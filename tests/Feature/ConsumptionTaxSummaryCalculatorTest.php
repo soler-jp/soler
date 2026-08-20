@@ -2,10 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Models\Counterparty;
 use App\Models\JournalEntry;
 use App\Models\User;
 use App\Services\DepreciationService;
 use App\Services\TransactionRegistrar;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -210,6 +212,81 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
     }
 
     #[Test]
+    public function 課税仕入れをinvoiceありなしに分類する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリinvoice分類テスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+        $qualified = Counterparty::factory()->qualified()->create([
+            'business_unit_id' => $unit->id,
+            'name' => '適格先',
+        ]);
+        $nonQualified = Counterparty::factory()->nonQualified()->create([
+            'business_unit_id' => $unit->id,
+            'name' => '非適格先',
+        ]);
+        $unknown = Counterparty::factory()->create([
+            'business_unit_id' => $unit->id,
+            'name' => '不明先',
+        ]);
+
+        $this->registerPurchase($fiscalYear, 11000, '適格仕入', $user, counterpartyId: $qualified->id);
+        $this->registerPurchase($fiscalYear, 7700, '非適格仕入', $user, counterpartyId: $nonQualified->id);
+        $this->registerPurchase($fiscalYear, 6600, '不明仕入', $user, counterpartyId: $unknown->id);
+        $this->registerPurchase($fiscalYear, 5500, '取引先なし仕入', $user);
+
+        $summary = $fiscalYear->calculateConsumptionTaxSummary();
+        $items = collect($summary['purchases']['items'])->keyBy('description');
+        $atOrAboveRow = $summary['purchases']['matrix']['rows']['at_or_above_ten_thousand_yen'];
+        $belowRow = $summary['purchases']['matrix']['rows']['below_ten_thousand_yen'];
+
+        $this->assertSame('with_invoice', $items['適格仕入']['invoice_class']);
+        $this->assertSame('explicit_qualified', $items['適格仕入']['invoice_reason']);
+        $this->assertSame('without_invoice', $items['非適格仕入']['invoice_class']);
+        $this->assertSame('explicit_non_qualified', $items['非適格仕入']['invoice_reason']);
+        $this->assertSame('with_invoice', $items['不明仕入']['invoice_class']);
+        $this->assertSame('default_assumption', $items['不明仕入']['invoice_reason']);
+        $this->assertSame('with_invoice', $items['取引先なし仕入']['invoice_class']);
+        $this->assertSame('default_assumption', $items['取引先なし仕入']['invoice_reason']);
+        $this->assertSame(11000, $atOrAboveRow['invoice_breakdown']['with_invoice']['gross_total']);
+        $this->assertSame(6600 + 5500, $belowRow['invoice_breakdown']['with_invoice']['gross_total']);
+        $this->assertSame(7700, $belowRow['invoice_breakdown']['without_invoice']['gross_total']);
+    }
+
+    #[Test]
+    public function 年度途中で状態変更した取引先は取引日時点のinvoice状態で分類する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリinvoice履歴テスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+        $counterparty = Counterparty::factory()->create([
+            'business_unit_id' => $unit->id,
+            'name' => '切替先',
+        ]);
+
+        $counterparty->setQualificationStatus(
+            Counterparty::QUALIFICATION_STATUS_NON_QUALIFIED,
+            $user,
+            new Carbon('2025-01-01'),
+        );
+        $counterparty->setQualificationStatus(
+            Counterparty::QUALIFICATION_STATUS_QUALIFIED,
+            $user,
+            new Carbon('2025-07-01'),
+        );
+
+        $this->registerPurchase($fiscalYear, 11000, '前半仕入', $user, date: '2025-03-10', counterpartyId: $counterparty->id);
+        $this->registerPurchase($fiscalYear, 11000, '後半仕入', $user, date: '2025-08-10', counterpartyId: $counterparty->id);
+
+        $items = collect($fiscalYear->calculateConsumptionTaxSummary()['purchases']['items'])->keyBy('description');
+
+        $this->assertSame('without_invoice', $items['前半仕入']['invoice_class']);
+        $this->assertSame('explicit_non_qualified', $items['前半仕入']['invoice_reason']);
+        $this->assertSame('with_invoice', $items['後半仕入']['invoice_class']);
+        $this->assertSame('explicit_qualified', $items['後半仕入']['invoice_reason']);
+    }
+
+    #[Test]
     public function 棚卸振替は仕入経費マトリクスの両方から除外する(): void
     {
         $user = User::factory()->create();
@@ -359,10 +436,13 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
         string $description,
         User $actor,
         string $taxType = JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+        string $date = '2025-02-10',
+        ?int $counterpartyId = null,
     ) {
         return $fiscalYear->registerTransaction([
-            'date' => '2025-02-10',
+            'date' => $date,
             'description' => $description,
+            'counterparty_id' => $counterpartyId,
         ], [
             [
                 'sub_account_id' => $fiscalYear->businessUnit->getAccountByName('仕入金額')->subAccounts()->firstOrFail()->id,
@@ -385,10 +465,13 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
         string $description,
         User $actor,
         string $taxType = JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+        string $date = '2025-03-10',
+        ?int $counterpartyId = null,
     ) {
         return $fiscalYear->registerTransaction([
-            'date' => '2025-03-10',
+            'date' => $date,
             'description' => $description,
+            'counterparty_id' => $counterpartyId,
         ], [
             [
                 'sub_account_id' => $fiscalYear->businessUnit->getAccountByName('消耗品費')->subAccounts()->firstOrFail()->id,

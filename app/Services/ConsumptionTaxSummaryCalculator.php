@@ -4,15 +4,27 @@ namespace App\Services;
 
 use App\Concerns\SkipActorGuard;
 use App\Models\Account;
+use App\Models\Counterparty;
 use App\Models\FiscalYear;
 use App\Models\FixedAsset;
 use App\Models\JournalEntry;
 use App\Models\Transaction;
+use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
 #[SkipActorGuard('read-only な消費税サマリ計算。呼び出し側で FiscalYear を actor でガードする前提。')]
 class ConsumptionTaxSummaryCalculator
 {
+    private const INVOICE_CLASS_WITH_INVOICE = 'with_invoice';
+
+    private const INVOICE_CLASS_WITHOUT_INVOICE = 'without_invoice';
+
+    private const INVOICE_REASON_EXPLICIT_QUALIFIED = 'explicit_qualified';
+
+    private const INVOICE_REASON_DEFAULT_ASSUMPTION = 'default_assumption';
+
+    private const INVOICE_REASON_EXPLICIT_NON_QUALIFIED = 'explicit_non_qualified';
+
     private const AMOUNT_CLASS_BELOW_TEN_THOUSAND_YEN = 'below_ten_thousand_yen';
 
     private const AMOUNT_CLASS_AT_OR_ABOVE_TEN_THOUSAND_YEN = 'at_or_above_ten_thousand_yen';
@@ -143,6 +155,7 @@ class ConsumptionTaxSummaryCalculator
             ->with([
                 'journalEntries.subAccount.account:id,name,type',
                 'acquiredFixedAsset.account:id,name',
+                'counterparty.qualificationEvents',
             ])
             ->whereBelongsTo($fiscalYear)
             ->where('is_active', true)
@@ -307,6 +320,14 @@ class ConsumptionTaxSummaryCalculator
                     'account_name' => $fixedAsset->account->name,
                     'tax_type' => $this->inferFixedAssetTaxType($fixedAsset),
                     'amount_class' => $this->resolveAmountClassForFixedAsset($fixedAsset),
+                    'counterparty_id' => $transaction->counterparty_id,
+                    'counterparty_name' => $transaction->counterparty?->name,
+                    'counterparty_qualification_status' => $this->resolveCounterpartyQualificationStatusForTransaction($transaction),
+                    'invoice_class' => $this->resolveInvoiceClassForTransaction($transaction, $this->inferFixedAssetTaxType($fixedAsset)),
+                    'invoice_reason' => $this->resolveInvoiceReasonForTransaction($transaction, $this->inferFixedAssetTaxType($fixedAsset)),
+                    'deduction_rate' => null,
+                    'deduction_reason' => null,
+                    'tax_amount_used' => null,
                     'entry_type' => JournalEntry::TYPE_DEBIT,
                     'net_amount' => (int) $fixedAsset->taxable_amount,
                     'tax_amount' => (int) $fixedAsset->tax_amount,
@@ -431,6 +452,14 @@ class ConsumptionTaxSummaryCalculator
             'account_name' => $entry->subAccount->account->name,
             'tax_type' => $entry->tax_type,
             'amount_class' => $this->resolveAmountClassForJournalEntry($transaction, $entry, $category),
+            'counterparty_id' => $transaction->counterparty_id,
+            'counterparty_name' => $transaction->counterparty?->name,
+            'counterparty_qualification_status' => $this->resolveCounterpartyQualificationStatusForTransaction($transaction),
+            'invoice_class' => $this->resolveInvoiceClassForTransaction($transaction, $entry->tax_type),
+            'invoice_reason' => $this->resolveInvoiceReasonForTransaction($transaction, $entry->tax_type),
+            'deduction_rate' => null,
+            'deduction_reason' => null,
+            'tax_amount_used' => null,
             'entry_type' => $entry->type,
             'net_amount' => (int) $entry->net_amount,
             'tax_amount' => (int) ($entry->tax_amount ?? 0),
@@ -507,6 +536,54 @@ class ConsumptionTaxSummaryCalculator
                 'tax_amount' => $reducedRateTax,
                 'tax_amount_used' => null,
             ],
+            'invoice_breakdown' => [
+                self::INVOICE_CLASS_WITH_INVOICE => $this->buildInvoiceClassRow(
+                    $rowItems,
+                    self::INVOICE_CLASS_WITH_INVOICE,
+                    'Invoiceあり',
+                ),
+                self::INVOICE_CLASS_WITHOUT_INVOICE => $this->buildInvoiceClassRow(
+                    $rowItems,
+                    self::INVOICE_CLASS_WITHOUT_INVOICE,
+                    'Invoiceなし',
+                ),
+            ],
+            'gross_total' => (int) $rowItems->sum(fn (array $item): int => (int) ($item['signed_gross_amount'] ?? 0)),
+        ];
+    }
+
+    /**
+     * @param  Collection<int, array<string, int|string|null>>  $items
+     * @return array<string, mixed>
+     */
+    private function buildInvoiceClassRow(Collection $items, string $invoiceClass, string $label): array
+    {
+        $rowItems = $items
+            ->filter(fn (array $item): bool => $item['invoice_class'] === $invoiceClass);
+
+        return [
+            'label' => $label,
+            'invoice_class' => $invoiceClass,
+            'standard_rate' => [
+                'gross_amount' => $this->sumGrossByTaxTypes($rowItems, [
+                    JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+                    JournalEntry::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
+                ]),
+                'tax_amount' => $this->sumTaxByTaxTypes($rowItems, [
+                    JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+                    JournalEntry::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
+                ]),
+                'tax_amount_used' => null,
+            ],
+            'reduced_rate' => [
+                'gross_amount' => $this->sumGrossByTaxTypes($rowItems, [
+                    JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8,
+                ]),
+                'tax_amount' => $this->sumTaxByTaxTypes($rowItems, [
+                    JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8,
+                ]),
+                'tax_amount_used' => null,
+            ],
             'gross_total' => (int) $rowItems->sum(fn (array $item): int => (int) ($item['signed_gross_amount'] ?? 0)),
         ];
     }
@@ -566,6 +643,63 @@ class ConsumptionTaxSummaryCalculator
         return $grossAmount < self::SMALL_PURCHASE_THRESHOLD
             ? self::AMOUNT_CLASS_BELOW_TEN_THOUSAND_YEN
             : self::AMOUNT_CLASS_AT_OR_ABOVE_TEN_THOUSAND_YEN;
+    }
+
+    private function resolveInvoiceClassForTransaction(Transaction $transaction, ?string $taxType): ?string
+    {
+        if (! $this->isTaxablePurchaseTaxType($taxType)) {
+            return null;
+        }
+
+        return $this->resolveCounterpartyQualificationStatusForTransaction($transaction) === Counterparty::QUALIFICATION_STATUS_NON_QUALIFIED
+            ? self::INVOICE_CLASS_WITHOUT_INVOICE
+            : self::INVOICE_CLASS_WITH_INVOICE;
+    }
+
+    private function resolveInvoiceReasonForTransaction(Transaction $transaction, ?string $taxType): ?string
+    {
+        if (! $this->isTaxablePurchaseTaxType($taxType)) {
+            return null;
+        }
+
+        return match ($this->resolveCounterpartyQualificationStatusForTransaction($transaction)) {
+            Counterparty::QUALIFICATION_STATUS_QUALIFIED => self::INVOICE_REASON_EXPLICIT_QUALIFIED,
+            Counterparty::QUALIFICATION_STATUS_NON_QUALIFIED => self::INVOICE_REASON_EXPLICIT_NON_QUALIFIED,
+            default => self::INVOICE_REASON_DEFAULT_ASSUMPTION,
+        };
+    }
+
+    private function resolveCounterpartyQualificationStatusForTransaction(Transaction $transaction): ?string
+    {
+        $counterparty = $transaction->counterparty;
+
+        if ($counterparty === null) {
+            return null;
+        }
+
+        $effectiveDate = Carbon::parse($transaction->date);
+        $events = $counterparty->relationLoaded('qualificationEvents')
+            ? $counterparty->qualificationEvents
+            : $counterparty->qualificationEvents()->get();
+
+        $knownEvents = $events
+            ->filter(fn ($event): bool => $event->qualification_status !== Counterparty::QUALIFICATION_STATUS_UNKNOWN)
+            ->sortBy([
+                ['effective_from', 'asc'],
+                ['recorded_at', 'asc'],
+                ['id', 'asc'],
+            ])
+            ->values();
+
+        if ($knownEvents->isEmpty()) {
+            return Counterparty::QUALIFICATION_STATUS_UNKNOWN;
+        }
+
+        $matchedEvent = $knownEvents
+            ->filter(fn ($event): bool => $event->effective_from->lte($effectiveDate))
+            ->last();
+
+        return $matchedEvent?->qualification_status ?? $knownEvents->first()->qualification_status;
     }
 
     private function isTaxablePurchaseTaxType(?string $taxType): bool
