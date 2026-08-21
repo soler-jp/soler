@@ -242,15 +242,30 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
 
         $this->assertSame('with_invoice', $items['適格仕入']['invoice_class']);
         $this->assertSame('explicit_qualified', $items['適格仕入']['invoice_reason']);
+        $this->assertSame(100, $items['適格仕入']['deduction_rate']);
+        $this->assertSame('invoice_class_full_deduction', $items['適格仕入']['deduction_reason']);
+        $this->assertSame(1000, $items['適格仕入']['tax_amount_used']);
         $this->assertSame('without_invoice', $items['非適格仕入']['invoice_class']);
         $this->assertSame('explicit_non_qualified', $items['非適格仕入']['invoice_reason']);
+        $this->assertNull($items['非適格仕入']['deduction_rate']);
+        $this->assertNull($items['非適格仕入']['deduction_reason']);
+        $this->assertNull($items['非適格仕入']['tax_amount_used']);
         $this->assertSame('with_invoice', $items['不明仕入']['invoice_class']);
         $this->assertSame('default_assumption', $items['不明仕入']['invoice_reason']);
+        $this->assertSame(100, $items['不明仕入']['deduction_rate']);
+        $this->assertSame('invoice_class_full_deduction', $items['不明仕入']['deduction_reason']);
+        $this->assertSame(600, $items['不明仕入']['tax_amount_used']);
         $this->assertSame('with_invoice', $items['取引先なし仕入']['invoice_class']);
         $this->assertSame('default_assumption', $items['取引先なし仕入']['invoice_reason']);
+        $this->assertSame(100, $items['取引先なし仕入']['deduction_rate']);
+        $this->assertSame('invoice_class_full_deduction', $items['取引先なし仕入']['deduction_reason']);
+        $this->assertSame(500, $items['取引先なし仕入']['tax_amount_used']);
         $this->assertSame(11000, $atOrAboveRow['invoice_breakdown']['with_invoice']['gross_total']);
         $this->assertSame(6600 + 5500, $belowRow['invoice_breakdown']['with_invoice']['gross_total']);
         $this->assertSame(7700, $belowRow['invoice_breakdown']['without_invoice']['gross_total']);
+        $this->assertSame(1000, $atOrAboveRow['invoice_breakdown']['with_invoice']['standard_rate']['tax_amount_used']);
+        $this->assertSame(600 + 500, $belowRow['invoice_breakdown']['with_invoice']['standard_rate']['tax_amount_used']);
+        $this->assertNull($belowRow['invoice_breakdown']['without_invoice']['standard_rate']['tax_amount_used']);
     }
 
     #[Test]
@@ -282,8 +297,14 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
 
         $this->assertSame('without_invoice', $items['前半仕入']['invoice_class']);
         $this->assertSame('explicit_non_qualified', $items['前半仕入']['invoice_reason']);
+        $this->assertNull($items['前半仕入']['deduction_rate']);
+        $this->assertNull($items['前半仕入']['deduction_reason']);
+        $this->assertNull($items['前半仕入']['tax_amount_used']);
         $this->assertSame('with_invoice', $items['後半仕入']['invoice_class']);
         $this->assertSame('explicit_qualified', $items['後半仕入']['invoice_reason']);
+        $this->assertSame(100, $items['後半仕入']['deduction_rate']);
+        $this->assertSame('invoice_class_full_deduction', $items['後半仕入']['deduction_reason']);
+        $this->assertSame(1000, $items['後半仕入']['tax_amount_used']);
     }
 
     #[Test]
@@ -454,7 +475,9 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
 
         $this->registerFixedAsset($fiscalYear, $user);
 
-        $matrix = $fiscalYear->calculateConsumptionTaxSummary()['fixed_assets']['matrix'];
+        $summary = $fiscalYear->calculateConsumptionTaxSummary();
+        $matrix = $summary['fixed_assets']['matrix'];
+        $item = $summary['fixed_assets']['items'][0];
 
         $this->assertSame(110000, $matrix['standard_rate']['gross_amount']);
         $this->assertSame(10000, $matrix['standard_rate']['tax_amount']);
@@ -462,6 +485,12 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
         $this->assertSame(10000, $matrix['total']['tax_amount']);
         $this->assertSame(110000, $matrix['rows']['at_or_above_ten_thousand_yen']['standard_rate']['gross_amount']);
         $this->assertSame(0, $matrix['rows']['below_ten_thousand_yen']['gross_total']);
+        $this->assertSame('with_invoice', $item['invoice_class']);
+        $this->assertSame('default_assumption', $item['invoice_reason']);
+        $this->assertSame(100, $item['deduction_rate']);
+        $this->assertSame('invoice_class_full_deduction', $item['deduction_reason']);
+        $this->assertSame(10000, $item['tax_amount_used']);
+        $this->assertSame(10000, $matrix['rows']['at_or_above_ten_thousand_yen']['invoice_breakdown']['with_invoice']['standard_rate']['tax_amount_used']);
     }
 
     #[Test]

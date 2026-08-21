@@ -27,6 +27,8 @@ class ConsumptionTaxSummaryCalculator
 
     private const INVOICE_REASON_EXPLICIT_NON_QUALIFIED = 'explicit_non_qualified';
 
+    private const DEDUCTION_REASON_INVOICE_CLASS_FULL_DEDUCTION = 'invoice_class_full_deduction';
+
     private const DEDUCTION_REASON_PRE_INVOICE_SYSTEM = 'pre_invoice_system';
 
     private const PRE_INVOICE_SYSTEM_ENDED_AT = '2023-10-01';
@@ -519,6 +521,10 @@ class ConsumptionTaxSummaryCalculator
             return null;
         }
 
+        if ($filtered->every(fn (array $item): bool => $item['tax_amount_used'] === null)) {
+            return null;
+        }
+
         return (int) $filtered->sum(fn (array $item): int => (int) ($item['tax_amount_used'] ?? 0));
     }
 
@@ -761,7 +767,13 @@ class ConsumptionTaxSummaryCalculator
             return null;
         }
 
-        return $this->isBeforeInvoiceSystem($transaction) ? 100 : null;
+        if ($this->isBeforeInvoiceSystem($transaction)) {
+            return 100;
+        }
+
+        return $this->resolveInvoiceClassForTransaction($transaction, $taxType) === self::INVOICE_CLASS_WITH_INVOICE
+            ? 100
+            : null;
     }
 
     private function resolveDeductionReasonForTransaction(Transaction $transaction, ?string $taxType): ?string
@@ -770,8 +782,12 @@ class ConsumptionTaxSummaryCalculator
             return null;
         }
 
-        return $this->isBeforeInvoiceSystem($transaction)
-            ? self::DEDUCTION_REASON_PRE_INVOICE_SYSTEM
+        if ($this->isBeforeInvoiceSystem($transaction)) {
+            return self::DEDUCTION_REASON_PRE_INVOICE_SYSTEM;
+        }
+
+        return $this->resolveInvoiceClassForTransaction($transaction, $taxType) === self::INVOICE_CLASS_WITH_INVOICE
+            ? self::DEDUCTION_REASON_INVOICE_CLASS_FULL_DEDUCTION
             : null;
     }
 
@@ -781,7 +797,13 @@ class ConsumptionTaxSummaryCalculator
             return null;
         }
 
-        return $this->isBeforeInvoiceSystem($transaction) ? $taxAmount : null;
+        if ($this->isBeforeInvoiceSystem($transaction)) {
+            return $taxAmount;
+        }
+
+        return $this->resolveInvoiceClassForTransaction($transaction, $taxType) === self::INVOICE_CLASS_WITH_INVOICE
+            ? $taxAmount
+            : null;
     }
 
     private function isBeforeInvoiceSystem(Transaction $transaction): bool
