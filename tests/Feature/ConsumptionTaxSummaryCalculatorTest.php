@@ -126,6 +126,96 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
     }
 
     #[Test]
+    public function 売上税額を割戻し計算で算出する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリ売上税額割戻しテスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+
+        $this->registerRevenue($fiscalYear, 11000, '10パーセント売上', $user);
+        $this->registerRevenue($fiscalYear, 10800, '8パーセント売上', $user, JournalEntry::TAX_TYPE_TAXABLE_SALES_8);
+        $this->registerRevenue($fiscalYear, 7000, '免税売上', $user, JournalEntry::TAX_TYPE_ZERO_RATED);
+
+        $salesTaxCalculation = $fiscalYear->calculateConsumptionTaxSummary()['sales_tax_calculation'];
+        $standardRate = collect($salesTaxCalculation['rates'])->firstWhere('tax_type', JournalEntry::TAX_TYPE_TAXABLE_SALES_10);
+        $reducedRate = collect($salesTaxCalculation['rates'])->firstWhere('tax_type', JournalEntry::TAX_TYPE_TAXABLE_SALES_8);
+
+        $this->assertSame('reverse', $salesTaxCalculation['method']);
+        $this->assertSame(11000, $standardRate['gross_amount']);
+        $this->assertSame(10000, $standardRate['tax_base_amount']);
+        $this->assertSame(780, $standardRate['national_tax_amount']);
+        $this->assertSame(220, $standardRate['local_tax_amount']);
+        $this->assertSame(1000, $standardRate['sales_tax_amount']);
+        $this->assertSame(10800, $reducedRate['gross_amount']);
+        $this->assertSame(10000, $reducedRate['tax_base_amount']);
+        $this->assertSame(624, $reducedRate['national_tax_amount']);
+        $this->assertSame(176, $reducedRate['local_tax_amount']);
+        $this->assertSame(800, $reducedRate['sales_tax_amount']);
+        $this->assertSame(21800, $salesTaxCalculation['total']['gross_amount']);
+        $this->assertSame(20000, $salesTaxCalculation['total']['tax_base_amount']);
+        $this->assertSame(1404, $salesTaxCalculation['total']['national_tax_amount']);
+        $this->assertSame(396, $salesTaxCalculation['total']['local_tax_amount']);
+        $this->assertSame(1800, $salesTaxCalculation['total']['sales_tax_amount']);
+    }
+
+    #[Test]
+    public function 売上税額計算は帳簿tax_amount合計をそのまま使わない(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリ売上税額分離テスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+
+        $transaction = $this->registerRevenue($fiscalYear, 11000, '帳簿税額を崩した売上', $user);
+        $transaction->journalEntries()
+            ->where('type', JournalEntry::TYPE_CREDIT)
+            ->firstOrFail()
+            ->forceFill([
+                'net_amount' => 10001,
+                'tax_amount' => 999,
+            ])
+            ->save();
+
+        $summary = $fiscalYear->calculateConsumptionTaxSummary();
+
+        $this->assertSame(999, $summary['sales']['summary']['standard_rate']['tax_amount']);
+        $this->assertSame('reverse', $summary['sales_tax_calculation']['method']);
+        $this->assertSame(10000, $summary['sales_tax_calculation']['total']['tax_base_amount']);
+        $this->assertSame(780, $summary['sales_tax_calculation']['total']['national_tax_amount']);
+        $this->assertSame(220, $summary['sales_tax_calculation']['total']['local_tax_amount']);
+        $this->assertSame(1000, $summary['sales_tax_calculation']['total']['sales_tax_amount']);
+    }
+
+    #[Test]
+    public function 売上税額計算は課税標準額の1000円未満を切り捨てる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリ課税標準額端数テスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+
+        $this->registerRevenue($fiscalYear, 11055, '端数あり10パーセント売上', $user);
+        $this->registerRevenue($fiscalYear, 10855, '端数あり8パーセント売上', $user, JournalEntry::TAX_TYPE_TAXABLE_SALES_8);
+
+        $salesTaxCalculation = $fiscalYear->calculateConsumptionTaxSummary()['sales_tax_calculation'];
+        $standardRate = collect($salesTaxCalculation['rates'])->firstWhere('tax_type', JournalEntry::TAX_TYPE_TAXABLE_SALES_10);
+        $reducedRate = collect($salesTaxCalculation['rates'])->firstWhere('tax_type', JournalEntry::TAX_TYPE_TAXABLE_SALES_8);
+
+        $this->assertSame(11055, $standardRate['gross_amount']);
+        $this->assertSame(10000, $standardRate['tax_base_amount']);
+        $this->assertSame(780, $standardRate['national_tax_amount']);
+        $this->assertSame(220, $standardRate['local_tax_amount']);
+        $this->assertSame(1000, $standardRate['sales_tax_amount']);
+        $this->assertSame(10855, $reducedRate['gross_amount']);
+        $this->assertSame(10000, $reducedRate['tax_base_amount']);
+        $this->assertSame(624, $reducedRate['national_tax_amount']);
+        $this->assertSame(176, $reducedRate['local_tax_amount']);
+        $this->assertSame(800, $reducedRate['sales_tax_amount']);
+        $this->assertSame(20000, $salesTaxCalculation['total']['tax_base_amount']);
+        $this->assertSame(1404, $salesTaxCalculation['total']['national_tax_amount']);
+        $this->assertSame(396, $salesTaxCalculation['total']['local_tax_amount']);
+        $this->assertSame(1800, $salesTaxCalculation['total']['sales_tax_amount']);
+    }
+
+    #[Test]
     public function 仕入の基本マトリクスを作る(): void
     {
         $user = User::factory()->create();

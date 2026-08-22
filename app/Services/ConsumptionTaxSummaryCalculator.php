@@ -15,6 +15,38 @@ use Illuminate\Support\Collection;
 #[SkipActorGuard('read-only な消費税サマリ計算。呼び出し側で FiscalYear を actor でガードする前提。')]
 class ConsumptionTaxSummaryCalculator
 {
+    private const SALES_TAX_CALCULATION_METHOD_REVERSE = 'reverse';
+
+    private const SALES_TAX_NATIONAL_RATE_STANDARD = '7.8%';
+
+    private const SALES_TAX_LOCAL_RATE_STANDARD = '2.2%';
+
+    private const SALES_TAX_NATIONAL_RATE_REDUCED = '6.24%';
+
+    private const SALES_TAX_LOCAL_RATE_REDUCED = '1.76%';
+
+    private const STANDARD_RATE_GROSS_DIVISOR = 110;
+
+    private const REDUCED_RATE_GROSS_DIVISOR = 108;
+
+    private const TAX_BASE_TRUNCATION_UNIT = 1000;
+
+    private const STANDARD_RATE_NATIONAL_TAX_NUMERATOR = 78;
+
+    private const STANDARD_RATE_NATIONAL_TAX_DENOMINATOR = 1000;
+
+    private const STANDARD_RATE_LOCAL_TAX_NUMERATOR = 22;
+
+    private const STANDARD_RATE_LOCAL_TAX_DENOMINATOR = 1000;
+
+    private const REDUCED_RATE_NATIONAL_TAX_NUMERATOR = 624;
+
+    private const REDUCED_RATE_NATIONAL_TAX_DENOMINATOR = 10000;
+
+    private const REDUCED_RATE_LOCAL_TAX_NUMERATOR = 176;
+
+    private const REDUCED_RATE_LOCAL_TAX_DENOMINATOR = 10000;
+
     private const INVOICE_CLASS_NOT_APPLICABLE = 'not_applicable';
 
     private const INVOICE_CLASS_WITH_INVOICE = 'with_invoice';
@@ -87,7 +119,27 @@ class ConsumptionTaxSummaryCalculator
      *             total: array{label: string, gross_amount: int, tax_amount: int}
      *         }
      *     },
-     *     sales_tax_calculation: array{method: null, sales_tax_amount: null},
+     *     sales_tax_calculation: array{
+     *         method: string|null,
+     *         rates: array<int, array{
+     *             tax_type: string,
+     *             label: string,
+     *             gross_amount: int,
+     *             tax_base_amount: int,
+     *             national_tax_rate: string,
+     *             national_tax_amount: int,
+     *             local_tax_rate: string,
+     *             local_tax_amount: int,
+     *             sales_tax_amount: int
+     *         }>,
+     *         total: array{
+     *             gross_amount: int,
+     *             tax_base_amount: int,
+     *             national_tax_amount: int,
+     *             local_tax_amount: int,
+     *             sales_tax_amount: int
+     *         }
+     *     },
      *     purchases: array{
      *         items: array<int, array<string, int|string|null>>,
      *         matrix: array{
@@ -158,8 +210,7 @@ class ConsumptionTaxSummaryCalculator
                 'summary' => $this->buildSalesSummary($salesItems),
             ],
             'sales_tax_calculation' => [
-                'method' => null,
-                'sales_tax_amount' => null,
+                ...$this->buildSalesTaxCalculation($salesItems),
             ],
             'purchases' => [
                 'items' => $purchaseItems,
@@ -294,6 +345,135 @@ class ConsumptionTaxSummaryCalculator
                 'tax_amount' => $standardRateTax + $reducedRateTax,
             ],
         ];
+    }
+
+    /**
+     * @param  array<int, array<string, int|string|null>>  $salesItems
+     * @return array{
+     *     method: string|null,
+     *     rates: array<int, array{
+     *         tax_type: string,
+     *         label: string,
+     *         gross_amount: int,
+     *         tax_base_amount: int,
+     *         national_tax_rate: string,
+     *         national_tax_amount: int,
+     *         local_tax_rate: string,
+     *         local_tax_amount: int,
+     *         sales_tax_amount: int
+     *     }>,
+     *     total: array{
+     *         gross_amount: int,
+     *         tax_base_amount: int,
+     *         national_tax_amount: int,
+     *         local_tax_amount: int,
+     *         sales_tax_amount: int
+     *     }
+     * }
+     */
+    private function buildSalesTaxCalculation(array $salesItems): array
+    {
+        $items = collect($salesItems);
+
+        $rates = array_values(array_filter([
+            $this->buildSalesTaxRateRow(
+                $items,
+                [JournalEntry::TAX_TYPE_TAXABLE_SALES_10, JournalEntry::TAX_TYPE_DEEMED_TAXABLE_SALES_10],
+                JournalEntry::TAX_TYPE_TAXABLE_SALES_10,
+                '10%',
+                self::STANDARD_RATE_GROSS_DIVISOR,
+                self::STANDARD_RATE_NATIONAL_TAX_NUMERATOR,
+                self::STANDARD_RATE_NATIONAL_TAX_DENOMINATOR,
+                self::STANDARD_RATE_LOCAL_TAX_NUMERATOR,
+                self::STANDARD_RATE_LOCAL_TAX_DENOMINATOR,
+                self::SALES_TAX_NATIONAL_RATE_STANDARD,
+                self::SALES_TAX_LOCAL_RATE_STANDARD,
+            ),
+            $this->buildSalesTaxRateRow(
+                $items,
+                [JournalEntry::TAX_TYPE_TAXABLE_SALES_8],
+                JournalEntry::TAX_TYPE_TAXABLE_SALES_8,
+                '8%',
+                self::REDUCED_RATE_GROSS_DIVISOR,
+                self::REDUCED_RATE_NATIONAL_TAX_NUMERATOR,
+                self::REDUCED_RATE_NATIONAL_TAX_DENOMINATOR,
+                self::REDUCED_RATE_LOCAL_TAX_NUMERATOR,
+                self::REDUCED_RATE_LOCAL_TAX_DENOMINATOR,
+                self::SALES_TAX_NATIONAL_RATE_REDUCED,
+                self::SALES_TAX_LOCAL_RATE_REDUCED,
+            ),
+        ]));
+
+        return [
+            'method' => self::SALES_TAX_CALCULATION_METHOD_REVERSE,
+            'rates' => $rates,
+            'total' => [
+                'gross_amount' => (int) collect($rates)->sum('gross_amount'),
+                'tax_base_amount' => (int) collect($rates)->sum('tax_base_amount'),
+                'national_tax_amount' => (int) collect($rates)->sum('national_tax_amount'),
+                'local_tax_amount' => (int) collect($rates)->sum('local_tax_amount'),
+                'sales_tax_amount' => (int) collect($rates)->sum('sales_tax_amount'),
+            ],
+        ];
+    }
+
+    /**
+     * @param  Collection<int, array<string, int|string|null>>  $items
+     * @param  array<int, string>  $taxTypes
+     * @return array{
+     *     tax_type: string,
+     *     label: string,
+     *     gross_amount: int,
+     *     tax_base_amount: int,
+     *     national_tax_rate: string,
+     *     national_tax_amount: int,
+     *     local_tax_rate: string,
+     *     local_tax_amount: int,
+     *     sales_tax_amount: int
+     * }|null
+     */
+    private function buildSalesTaxRateRow(
+        Collection $items,
+        array $taxTypes,
+        string $taxType,
+        string $label,
+        int $taxIncludedDivisor,
+        int $nationalTaxNumerator,
+        int $nationalTaxDenominator,
+        int $localTaxNumerator,
+        int $localTaxDenominator,
+        string $nationalTaxRate,
+        string $localTaxRate,
+    ): ?array {
+        $grossAmount = $this->sumGrossByTaxTypes($items, $taxTypes);
+
+        if ($grossAmount === 0) {
+            return null;
+        }
+
+        $taxBaseAmount = $this->truncateToTaxBaseUnit(
+            intdiv($grossAmount * 100, $taxIncludedDivisor),
+        );
+        $nationalTaxAmount = intdiv($taxBaseAmount * $nationalTaxNumerator, $nationalTaxDenominator);
+        $localTaxAmount = intdiv($taxBaseAmount * $localTaxNumerator, $localTaxDenominator);
+        $salesTaxAmount = $nationalTaxAmount + $localTaxAmount;
+
+        return [
+            'tax_type' => $taxType,
+            'label' => $label,
+            'gross_amount' => $grossAmount,
+            'tax_base_amount' => $taxBaseAmount,
+            'national_tax_rate' => $nationalTaxRate,
+            'national_tax_amount' => $nationalTaxAmount,
+            'local_tax_rate' => $localTaxRate,
+            'local_tax_amount' => $localTaxAmount,
+            'sales_tax_amount' => $salesTaxAmount,
+        ];
+    }
+
+    private function truncateToTaxBaseUnit(int $amount): int
+    {
+        return intdiv($amount, self::TAX_BASE_TRUNCATION_UNIT) * self::TAX_BASE_TRUNCATION_UNIT;
     }
 
     /**
@@ -519,6 +699,17 @@ class ConsumptionTaxSummaryCalculator
         return (int) $items
             ->filter(fn (array $item): bool => in_array($item['tax_type'], $taxTypes, true))
             ->sum(fn (array $item): int => (int) ($item['signed_gross_amount'] ?? 0));
+    }
+
+    /**
+     * @param  Collection<int, array<string, int|string|null>>  $items
+     * @param  array<int, string|null>  $taxTypes
+     */
+    private function sumNetByTaxTypes(Collection $items, array $taxTypes): int
+    {
+        return (int) $items
+            ->filter(fn (array $item): bool => in_array($item['tax_type'], $taxTypes, true))
+            ->sum(fn (array $item): int => (int) ($item['signed_net_amount'] ?? 0));
     }
 
     /**
