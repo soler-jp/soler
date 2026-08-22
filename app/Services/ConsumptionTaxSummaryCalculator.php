@@ -31,7 +31,27 @@ class ConsumptionTaxSummaryCalculator
 
     private const DEDUCTION_REASON_PRE_INVOICE_SYSTEM = 'pre_invoice_system';
 
+    private const DEDUCTION_REASON_TRANSITIONAL_MEASURE = 'transitional_measure';
+
+    private const DEDUCTION_REASON_NO_DEDUCTION = 'no_deduction';
+
     private const PRE_INVOICE_SYSTEM_ENDED_AT = '2023-10-01';
+
+    private const RULE_PERIOD_TRANSITIONAL_80 = '2023-10-01_to_2026-09-30';
+
+    private const RULE_PERIOD_TRANSITIONAL_70 = '2026-10-01_to_2028-09-30';
+
+    private const RULE_PERIOD_TRANSITIONAL_50 = '2028-10-01_to_2030-09-30';
+
+    private const RULE_PERIOD_TRANSITIONAL_30 = '2030-10-01_to_2031-09-30';
+
+    private const RULE_PERIOD_NO_DEDUCTION = '2031-10-01_or_later';
+
+    private const ASSUMPTION_NOTE_TRANSITIONAL_ANNUAL_CAP = 'transitional_annual_cap';
+
+    private const TRANSITIONAL_CAP_TEN_BILLION_YEN = 1000000000;
+
+    private const TRANSITIONAL_CAP_ONE_BILLION_YEN = 100000000;
 
     private const AMOUNT_CLASS_BELOW_TEN_THOUSAND_YEN = 'below_ten_thousand_yen';
 
@@ -135,15 +155,15 @@ class ConsumptionTaxSummaryCalculator
             ],
             'purchases' => [
                 'items' => $purchaseItems,
-                'matrix' => $this->buildInputTaxMatrix($purchaseItems),
+                'matrix' => $this->buildInputTaxMatrix($fiscalYear, $purchaseItems),
             ],
             'expenses' => [
                 'items' => $expenseItems,
-                'matrix' => $this->buildInputTaxMatrix($expenseItems),
+                'matrix' => $this->buildInputTaxMatrix($fiscalYear, $expenseItems),
             ],
             'fixed_assets' => [
                 'items' => $fixedAssetItems,
-                'matrix' => $this->buildInputTaxMatrix($fixedAssetItems),
+                'matrix' => $this->buildInputTaxMatrix($fiscalYear, $fixedAssetItems),
             ],
             'payment_calculations' => [
                 'general' => null,
@@ -317,6 +337,7 @@ class ConsumptionTaxSummaryCalculator
             ->map(function (Transaction $transaction): array {
                 /** @var FixedAsset $fixedAsset */
                 $fixedAsset = $transaction->acquiredFixedAsset;
+                $taxType = $this->inferFixedAssetTaxType($fixedAsset);
 
                 return [
                     'category' => 'fixed_asset',
@@ -326,18 +347,19 @@ class ConsumptionTaxSummaryCalculator
                     'date' => $transaction->date->format('Y-m-d'),
                     'description' => $transaction->description,
                     'account_name' => $fixedAsset->account->name,
-                    'tax_type' => $this->inferFixedAssetTaxType($fixedAsset),
+                    'tax_type' => $taxType,
                     'amount_class' => $this->resolveAmountClassForFixedAsset($fixedAsset),
                     'counterparty_id' => $transaction->counterparty_id,
                     'counterparty_name' => $transaction->counterparty?->name,
                     'counterparty_qualification_status' => $this->resolveCounterpartyQualificationStatusForTransaction($transaction),
-                    'invoice_class' => $this->resolveInvoiceClassForTransaction($transaction, $this->inferFixedAssetTaxType($fixedAsset)),
-                    'invoice_reason' => $this->resolveInvoiceReasonForTransaction($transaction, $this->inferFixedAssetTaxType($fixedAsset)),
-                    'deduction_rate' => $this->resolveDeductionRateForTransaction($transaction, $this->inferFixedAssetTaxType($fixedAsset)),
-                    'deduction_reason' => $this->resolveDeductionReasonForTransaction($transaction, $this->inferFixedAssetTaxType($fixedAsset)),
+                    'invoice_class' => $this->resolveInvoiceClassForTransaction($transaction, $taxType),
+                    'invoice_reason' => $this->resolveInvoiceReasonForTransaction($transaction, $taxType),
+                    'rule_period' => $this->resolveRulePeriodForTransaction($transaction, $taxType),
+                    'deduction_rate' => $this->resolveDeductionRateForTransaction($transaction, $taxType),
+                    'deduction_reason' => $this->resolveDeductionReasonForTransaction($transaction, $taxType),
                     'tax_amount_used' => $this->resolveTaxAmountUsedForTaxablePurchase(
                         $transaction,
-                        $this->inferFixedAssetTaxType($fixedAsset),
+                        $taxType,
                         (int) $fixedAsset->tax_amount,
                     ),
                     'entry_type' => JournalEntry::TYPE_DEBIT,
@@ -368,7 +390,7 @@ class ConsumptionTaxSummaryCalculator
      *     total: array{label: string, gross_amount: int, tax_amount: int}
      * }
      */
-    private function buildInputTaxMatrix(array $items): array
+    private function buildInputTaxMatrix(FiscalYear $fiscalYear, array $items): array
     {
         $collection = collect($items);
 
@@ -398,18 +420,7 @@ class ConsumptionTaxSummaryCalculator
         ]);
 
         return [
-            'rows' => [
-                self::AMOUNT_CLASS_BELOW_TEN_THOUSAND_YEN => $this->buildAmountClassRow(
-                    $collection,
-                    self::AMOUNT_CLASS_BELOW_TEN_THOUSAND_YEN,
-                    '1万円未満',
-                ),
-                self::AMOUNT_CLASS_AT_OR_ABOVE_TEN_THOUSAND_YEN => $this->buildAmountClassRow(
-                    $collection,
-                    self::AMOUNT_CLASS_AT_OR_ABOVE_TEN_THOUSAND_YEN,
-                    '1万円以上',
-                ),
-            ],
+            'rows' => $this->buildInputTaxRows($fiscalYear, $collection),
             'standard_rate' => [
                 'label' => '10%',
                 'gross_amount' => $standardRateGross,
@@ -469,6 +480,7 @@ class ConsumptionTaxSummaryCalculator
             'counterparty_qualification_status' => $this->resolveCounterpartyQualificationStatusForTransaction($transaction),
             'invoice_class' => $this->resolveInvoiceClassForTransaction($transaction, $entry->tax_type),
             'invoice_reason' => $this->resolveInvoiceReasonForTransaction($transaction, $entry->tax_type),
+            'rule_period' => $this->resolveRulePeriodForTransaction($transaction, $entry->tax_type),
             'deduction_rate' => $this->resolveDeductionRateForTransaction($transaction, $entry->tax_type),
             'deduction_reason' => $this->resolveDeductionReasonForTransaction($transaction, $entry->tax_type),
             'tax_amount_used' => $this->resolveTaxAmountUsedForTaxablePurchase(
@@ -532,111 +544,106 @@ class ConsumptionTaxSummaryCalculator
      * @param  Collection<int, array<string, int|string|null>>  $items
      * @return array<string, mixed>
      */
-    private function buildAmountClassRow(Collection $items, string $amountClass, string $label): array
+    private function buildInputTaxRows(FiscalYear $fiscalYear, Collection $items): array
     {
-        $rowItems = $items
-            ->filter(fn (array $item): bool => $item['amount_class'] === $amountClass)
-            ->filter(fn (array $item): bool => $this->isTaxablePurchaseTaxType($item['tax_type']));
+        return $items
+            ->filter(fn (array $item): bool => $this->isTaxablePurchaseTaxType($item['tax_type']))
+            ->groupBy(fn (array $item): string => $this->buildInputTaxRowKey($item))
+            ->map(fn (Collection $rowItems): array => $this->buildInputTaxRow($fiscalYear, $rowItems))
+            ->sortBy([
+                ['sort_amount_class', 'asc'],
+                ['sort_invoice_class', 'asc'],
+                ['sort_invoice_reason', 'asc'],
+                ['sort_rule_period', 'asc'],
+            ])
+            ->values()
+            ->map(function (array $row): array {
+                unset(
+                    $row['sort_amount_class'],
+                    $row['sort_invoice_class'],
+                    $row['sort_invoice_reason'],
+                    $row['sort_rule_period'],
+                );
 
-        $standardRateGross = $this->sumGrossByTaxTypes($rowItems, [
-            JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
-            JournalEntry::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
-        ]);
-        $standardRateTax = $this->sumTaxByTaxTypes($rowItems, [
-            JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
-            JournalEntry::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
-        ]);
-        $reducedRateGross = $this->sumGrossByTaxTypes($rowItems, [
-            JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8,
-        ]);
-        $reducedRateTax = $this->sumTaxByTaxTypes($rowItems, [
-            JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8,
-        ]);
-
-        return [
-            'label' => $label,
-            'amount_class' => $amountClass,
-            'invoice_class' => null,
-            'invoice_reason' => null,
-            'rule_period' => null,
-            'deduction_rate' => null,
-            'deduction_reason' => null,
-            'assumption_notes' => [],
-            'standard_rate' => [
-                'gross_amount' => $standardRateGross,
-                'tax_amount' => $standardRateTax,
-                'tax_amount_used' => $this->sumTaxAmountUsedByTaxTypes($rowItems, [
-                    JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
-                    JournalEntry::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
-                ]),
-            ],
-            'reduced_rate' => [
-                'gross_amount' => $reducedRateGross,
-                'tax_amount' => $reducedRateTax,
-                'tax_amount_used' => $this->sumTaxAmountUsedByTaxTypes($rowItems, [
-                    JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8,
-                ]),
-            ],
-            'invoice_breakdown' => [
-                self::INVOICE_CLASS_NOT_APPLICABLE => $this->buildInvoiceClassRow(
-                    $rowItems,
-                    self::INVOICE_CLASS_NOT_APPLICABLE,
-                    '制度開始前',
-                ),
-                self::INVOICE_CLASS_WITH_INVOICE => $this->buildInvoiceClassRow(
-                    $rowItems,
-                    self::INVOICE_CLASS_WITH_INVOICE,
-                    'Invoiceあり',
-                ),
-                self::INVOICE_CLASS_WITHOUT_INVOICE => $this->buildInvoiceClassRow(
-                    $rowItems,
-                    self::INVOICE_CLASS_WITHOUT_INVOICE,
-                    'Invoiceなし',
-                ),
-            ],
-            'gross_total' => (int) $rowItems->sum(fn (array $item): int => (int) ($item['signed_gross_amount'] ?? 0)),
-        ];
+                return $row;
+            })
+            ->all();
     }
 
     /**
      * @param  Collection<int, array<string, int|string|null>>  $items
      * @return array<string, mixed>
      */
-    private function buildInvoiceClassRow(Collection $items, string $invoiceClass, string $label): array
+    private function buildInputTaxRow(FiscalYear $fiscalYear, Collection $items): array
     {
-        $rowItems = $items
-            ->filter(fn (array $item): bool => $item['invoice_class'] === $invoiceClass);
+        /** @var array<string, int|string|null> $firstItem */
+        $firstItem = $items->first();
+        $amountClass = (string) $firstItem['amount_class'];
+        $invoiceClass = (string) $firstItem['invoice_class'];
+        $invoiceReason = $firstItem['invoice_reason'];
+        $rulePeriod = $firstItem['rule_period'];
+        $deductionRate = $firstItem['deduction_rate'];
+        $deductionReason = $firstItem['deduction_reason'];
 
         return [
-            'label' => $label,
+            'label' => $this->labelForAmountClass($amountClass),
+            'amount_class' => $amountClass,
+            'amount_class_label' => $this->labelForAmountClass($amountClass),
             'invoice_class' => $invoiceClass,
+            'invoice_class_label' => $this->labelForInvoiceClass($invoiceClass),
+            'invoice_reason' => $invoiceReason,
+            'rule_period' => $rulePeriod,
+            'rule_period_label' => $this->labelForRulePeriod($rulePeriod),
+            'deduction_rate' => $deductionRate,
+            'deduction_reason' => $deductionReason,
+            'assumption_notes' => $this->resolveAssumptionNotesForRow($fiscalYear, $invoiceClass, $deductionReason),
+            'transitional_annual_cap' => $this->resolveTransitionalAnnualCapForRow($fiscalYear, $invoiceClass, $deductionReason),
+            'sort_amount_class' => $this->sortOrderForAmountClass($amountClass),
+            'sort_invoice_class' => $this->sortOrderForInvoiceClass($invoiceClass),
+            'sort_invoice_reason' => $this->sortOrderForInvoiceReason($invoiceReason),
+            'sort_rule_period' => $this->sortOrderForRulePeriod($rulePeriod),
             'standard_rate' => [
-                'gross_amount' => $this->sumGrossByTaxTypes($rowItems, [
+                'gross_amount' => $this->sumGrossByTaxTypes($items, [
                     JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
                     JournalEntry::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
                 ]),
-                'tax_amount' => $this->sumTaxByTaxTypes($rowItems, [
+                'tax_amount' => $this->sumTaxByTaxTypes($items, [
                     JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
                     JournalEntry::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
                 ]),
-                'tax_amount_used' => $this->sumTaxAmountUsedByTaxTypes($rowItems, [
+                'tax_amount_used' => $this->sumTaxAmountUsedByTaxTypes($items, [
                     JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
                     JournalEntry::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
                 ]),
             ],
             'reduced_rate' => [
-                'gross_amount' => $this->sumGrossByTaxTypes($rowItems, [
+                'gross_amount' => $this->sumGrossByTaxTypes($items, [
                     JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8,
                 ]),
-                'tax_amount' => $this->sumTaxByTaxTypes($rowItems, [
+                'tax_amount' => $this->sumTaxByTaxTypes($items, [
                     JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8,
                 ]),
-                'tax_amount_used' => $this->sumTaxAmountUsedByTaxTypes($rowItems, [
+                'tax_amount_used' => $this->sumTaxAmountUsedByTaxTypes($items, [
                     JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8,
                 ]),
             ],
-            'gross_total' => (int) $rowItems->sum(fn (array $item): int => (int) ($item['signed_gross_amount'] ?? 0)),
+            'gross_total' => (int) $items->sum(fn (array $item): int => (int) ($item['signed_gross_amount'] ?? 0)),
         ];
+    }
+
+    /**
+     * @param  array<string, int|string|null>  $item
+     */
+    private function buildInputTaxRowKey(array $item): string
+    {
+        return implode('|', [
+            (string) ($item['amount_class'] ?? ''),
+            (string) ($item['invoice_class'] ?? ''),
+            (string) ($item['invoice_reason'] ?? ''),
+            (string) ($item['rule_period'] ?? ''),
+            (string) ($item['deduction_rate'] ?? ''),
+            (string) ($item['deduction_reason'] ?? ''),
+        ]);
     }
 
     private function resolveAmountClassForJournalEntry(Transaction $transaction, JournalEntry $entry, string $category): ?string
@@ -728,6 +735,31 @@ class ConsumptionTaxSummaryCalculator
         };
     }
 
+    private function resolveRulePeriodForTransaction(Transaction $transaction, ?string $taxType): ?string
+    {
+        if (! $this->isTaxablePurchaseTaxType($taxType)) {
+            return null;
+        }
+
+        if ($this->isBeforeInvoiceSystem($transaction)) {
+            return null;
+        }
+
+        if ($this->resolveInvoiceClassForTransaction($transaction, $taxType) !== self::INVOICE_CLASS_WITHOUT_INVOICE) {
+            return null;
+        }
+
+        $transactionDate = Carbon::parse($transaction->date);
+
+        return match (true) {
+            $transactionDate->lt(Carbon::parse('2026-10-01')) => self::RULE_PERIOD_TRANSITIONAL_80,
+            $transactionDate->lt(Carbon::parse('2028-10-01')) => self::RULE_PERIOD_TRANSITIONAL_70,
+            $transactionDate->lt(Carbon::parse('2030-10-01')) => self::RULE_PERIOD_TRANSITIONAL_50,
+            $transactionDate->lt(Carbon::parse('2031-10-01')) => self::RULE_PERIOD_TRANSITIONAL_30,
+            default => self::RULE_PERIOD_NO_DEDUCTION,
+        };
+    }
+
     private function resolveCounterpartyQualificationStatusForTransaction(Transaction $transaction): ?string
     {
         $counterparty = $transaction->counterparty;
@@ -771,9 +803,24 @@ class ConsumptionTaxSummaryCalculator
             return 100;
         }
 
-        return $this->resolveInvoiceClassForTransaction($transaction, $taxType) === self::INVOICE_CLASS_WITH_INVOICE
-            ? 100
-            : null;
+        $invoiceClass = $this->resolveInvoiceClassForTransaction($transaction, $taxType);
+
+        if ($invoiceClass === self::INVOICE_CLASS_WITH_INVOICE) {
+            return 100;
+        }
+
+        if ($invoiceClass !== self::INVOICE_CLASS_WITHOUT_INVOICE) {
+            return null;
+        }
+
+        return match ($this->resolveRulePeriodForTransaction($transaction, $taxType)) {
+            self::RULE_PERIOD_TRANSITIONAL_80 => 80,
+            self::RULE_PERIOD_TRANSITIONAL_70 => 70,
+            self::RULE_PERIOD_TRANSITIONAL_50 => 50,
+            self::RULE_PERIOD_TRANSITIONAL_30 => 30,
+            self::RULE_PERIOD_NO_DEDUCTION => 0,
+            default => null,
+        };
     }
 
     private function resolveDeductionReasonForTransaction(Transaction $transaction, ?string $taxType): ?string
@@ -786,9 +833,19 @@ class ConsumptionTaxSummaryCalculator
             return self::DEDUCTION_REASON_PRE_INVOICE_SYSTEM;
         }
 
-        return $this->resolveInvoiceClassForTransaction($transaction, $taxType) === self::INVOICE_CLASS_WITH_INVOICE
-            ? self::DEDUCTION_REASON_INVOICE_CLASS_FULL_DEDUCTION
-            : null;
+        $invoiceClass = $this->resolveInvoiceClassForTransaction($transaction, $taxType);
+
+        if ($invoiceClass === self::INVOICE_CLASS_WITH_INVOICE) {
+            return self::DEDUCTION_REASON_INVOICE_CLASS_FULL_DEDUCTION;
+        }
+
+        if ($invoiceClass !== self::INVOICE_CLASS_WITHOUT_INVOICE) {
+            return null;
+        }
+
+        return $this->resolveRulePeriodForTransaction($transaction, $taxType) === self::RULE_PERIOD_NO_DEDUCTION
+            ? self::DEDUCTION_REASON_NO_DEDUCTION
+            : self::DEDUCTION_REASON_TRANSITIONAL_MEASURE;
     }
 
     private function resolveTaxAmountUsedForTaxablePurchase(Transaction $transaction, ?string $taxType, int $taxAmount): ?int
@@ -801,14 +858,146 @@ class ConsumptionTaxSummaryCalculator
             return $taxAmount;
         }
 
-        return $this->resolveInvoiceClassForTransaction($transaction, $taxType) === self::INVOICE_CLASS_WITH_INVOICE
-            ? $taxAmount
-            : null;
+        $invoiceClass = $this->resolveInvoiceClassForTransaction($transaction, $taxType);
+
+        if ($invoiceClass === self::INVOICE_CLASS_WITH_INVOICE) {
+            return $taxAmount;
+        }
+
+        if ($invoiceClass !== self::INVOICE_CLASS_WITHOUT_INVOICE) {
+            return null;
+        }
+
+        $deductionRate = $this->resolveDeductionRateForTransaction($transaction, $taxType);
+
+        if ($deductionRate === null) {
+            return null;
+        }
+
+        return intdiv($taxAmount * $deductionRate, 100);
     }
 
     private function isBeforeInvoiceSystem(Transaction $transaction): bool
     {
         return $transaction->date->lt(Carbon::parse(self::PRE_INVOICE_SYSTEM_ENDED_AT));
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function resolveAssumptionNotesForRow(FiscalYear $fiscalYear, string $invoiceClass, ?string $deductionReason): array
+    {
+        if ($invoiceClass !== self::INVOICE_CLASS_WITHOUT_INVOICE) {
+            return [];
+        }
+
+        if ($deductionReason !== self::DEDUCTION_REASON_TRANSITIONAL_MEASURE) {
+            return [];
+        }
+
+        if ($this->resolveTransitionalAnnualCapForFiscalYear($fiscalYear) === null) {
+            return [];
+        }
+
+        return [self::ASSUMPTION_NOTE_TRANSITIONAL_ANNUAL_CAP];
+    }
+
+    private function resolveTransitionalAnnualCapForRow(FiscalYear $fiscalYear, string $invoiceClass, ?string $deductionReason): ?int
+    {
+        if ($invoiceClass !== self::INVOICE_CLASS_WITHOUT_INVOICE) {
+            return null;
+        }
+
+        if ($deductionReason !== self::DEDUCTION_REASON_TRANSITIONAL_MEASURE) {
+            return null;
+        }
+
+        return $this->resolveTransitionalAnnualCapForFiscalYear($fiscalYear);
+    }
+
+    private function resolveTransitionalAnnualCapForFiscalYear(FiscalYear $fiscalYear): ?int
+    {
+        $taxPeriodStart = Carbon::parse($fiscalYear->start_date);
+
+        return match (true) {
+            $taxPeriodStart->lt(Carbon::parse('2024-10-01')) => null,
+            $taxPeriodStart->lt(Carbon::parse('2026-10-01')) => self::TRANSITIONAL_CAP_TEN_BILLION_YEN,
+            default => self::TRANSITIONAL_CAP_ONE_BILLION_YEN,
+        };
+    }
+
+    private function labelForAmountClass(string $amountClass): string
+    {
+        return match ($amountClass) {
+            self::AMOUNT_CLASS_BELOW_TEN_THOUSAND_YEN => '1万円未満',
+            self::AMOUNT_CLASS_AT_OR_ABOVE_TEN_THOUSAND_YEN => '1万円以上',
+            default => $amountClass,
+        };
+    }
+
+    private function labelForInvoiceClass(string $invoiceClass): string
+    {
+        return match ($invoiceClass) {
+            self::INVOICE_CLASS_NOT_APPLICABLE => '制度開始前',
+            self::INVOICE_CLASS_WITH_INVOICE => 'Invoiceあり',
+            self::INVOICE_CLASS_WITHOUT_INVOICE => 'Invoiceなし',
+            default => $invoiceClass,
+        };
+    }
+
+    private function labelForRulePeriod(?string $rulePeriod): ?string
+    {
+        return match ($rulePeriod) {
+            self::RULE_PERIOD_TRANSITIONAL_80 => '2023-10-01〜2026-09-30',
+            self::RULE_PERIOD_TRANSITIONAL_70 => '2026-10-01〜2028-09-30',
+            self::RULE_PERIOD_TRANSITIONAL_50 => '2028-10-01〜2030-09-30',
+            self::RULE_PERIOD_TRANSITIONAL_30 => '2030-10-01〜2031-09-30',
+            self::RULE_PERIOD_NO_DEDUCTION => '2031-10-01以降',
+            default => null,
+        };
+    }
+
+    private function sortOrderForAmountClass(string $amountClass): int
+    {
+        return match ($amountClass) {
+            self::AMOUNT_CLASS_BELOW_TEN_THOUSAND_YEN => 10,
+            self::AMOUNT_CLASS_AT_OR_ABOVE_TEN_THOUSAND_YEN => 20,
+            default => 99,
+        };
+    }
+
+    private function sortOrderForInvoiceClass(string $invoiceClass): int
+    {
+        return match ($invoiceClass) {
+            self::INVOICE_CLASS_NOT_APPLICABLE => 10,
+            self::INVOICE_CLASS_WITH_INVOICE => 20,
+            self::INVOICE_CLASS_WITHOUT_INVOICE => 30,
+            default => 99,
+        };
+    }
+
+    private function sortOrderForInvoiceReason(?string $invoiceReason): int
+    {
+        return match ($invoiceReason) {
+            null => 10,
+            self::INVOICE_REASON_EXPLICIT_QUALIFIED => 20,
+            self::INVOICE_REASON_DEFAULT_ASSUMPTION => 30,
+            self::INVOICE_REASON_EXPLICIT_NON_QUALIFIED => 40,
+            default => 99,
+        };
+    }
+
+    private function sortOrderForRulePeriod(?string $rulePeriod): int
+    {
+        return match ($rulePeriod) {
+            null => 10,
+            self::RULE_PERIOD_TRANSITIONAL_80 => 20,
+            self::RULE_PERIOD_TRANSITIONAL_70 => 30,
+            self::RULE_PERIOD_TRANSITIONAL_50 => 40,
+            self::RULE_PERIOD_TRANSITIONAL_30 => 50,
+            self::RULE_PERIOD_NO_DEDUCTION => 60,
+            default => 99,
+        };
     }
 
     private function isTaxablePurchaseTaxType(?string $taxType): bool
