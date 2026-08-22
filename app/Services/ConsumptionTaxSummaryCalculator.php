@@ -31,11 +31,17 @@ class ConsumptionTaxSummaryCalculator
 
     private const DEDUCTION_REASON_PRE_INVOICE_SYSTEM = 'pre_invoice_system';
 
+    private const DEDUCTION_REASON_SMALL_PURCHASE_SPECIAL = 'small_purchase_special';
+
     private const DEDUCTION_REASON_TRANSITIONAL_MEASURE = 'transitional_measure';
 
     private const DEDUCTION_REASON_NO_DEDUCTION = 'no_deduction';
 
     private const PRE_INVOICE_SYSTEM_ENDED_AT = '2023-10-01';
+
+    private const SMALL_PURCHASE_SPECIAL_STARTED_AT = '2023-10-01';
+
+    private const SMALL_PURCHASE_SPECIAL_ENDED_AT = '2029-10-01';
 
     private const RULE_PERIOD_TRANSITIONAL_80 = '2023-10-01_to_2026-09-30';
 
@@ -48,6 +54,8 @@ class ConsumptionTaxSummaryCalculator
     private const RULE_PERIOD_NO_DEDUCTION = '2031-10-01_or_later';
 
     private const ASSUMPTION_NOTE_TRANSITIONAL_ANNUAL_CAP = 'transitional_annual_cap';
+
+    private const ASSUMPTION_NOTE_SMALL_PURCHASE_BUSINESS_REQUIREMENT = 'small_purchase_business_requirement';
 
     private const TRANSITIONAL_CAP_TEN_BILLION_YEN = 1000000000;
 
@@ -352,6 +360,8 @@ class ConsumptionTaxSummaryCalculator
                     'counterparty_id' => $transaction->counterparty_id,
                     'counterparty_name' => $transaction->counterparty?->name,
                     'counterparty_qualification_status' => $this->resolveCounterpartyQualificationStatusForTransaction($transaction),
+                    'source_invoice_class' => $this->resolveUnderlyingInvoiceClassForTransaction($transaction, $taxType),
+                    'source_invoice_reason' => $this->resolveUnderlyingInvoiceReasonForTransaction($transaction, $taxType),
                     'invoice_class' => $this->resolveInvoiceClassForTransaction($transaction, $taxType),
                     'invoice_reason' => $this->resolveInvoiceReasonForTransaction($transaction, $taxType),
                     'rule_period' => $this->resolveRulePeriodForTransaction($transaction, $taxType),
@@ -478,6 +488,8 @@ class ConsumptionTaxSummaryCalculator
             'counterparty_id' => $transaction->counterparty_id,
             'counterparty_name' => $transaction->counterparty?->name,
             'counterparty_qualification_status' => $this->resolveCounterpartyQualificationStatusForTransaction($transaction),
+            'source_invoice_class' => $this->resolveUnderlyingInvoiceClassForTransaction($transaction, $entry->tax_type),
+            'source_invoice_reason' => $this->resolveUnderlyingInvoiceReasonForTransaction($transaction, $entry->tax_type),
             'invoice_class' => $this->resolveInvoiceClassForTransaction($transaction, $entry->tax_type),
             'invoice_reason' => $this->resolveInvoiceReasonForTransaction($transaction, $entry->tax_type),
             'rule_period' => $this->resolveRulePeriodForTransaction($transaction, $entry->tax_type),
@@ -554,6 +566,7 @@ class ConsumptionTaxSummaryCalculator
                 ['sort_amount_class', 'asc'],
                 ['sort_invoice_class', 'asc'],
                 ['sort_invoice_reason', 'asc'],
+                ['sort_deduction_reason', 'asc'],
                 ['sort_rule_period', 'asc'],
             ])
             ->values()
@@ -562,6 +575,7 @@ class ConsumptionTaxSummaryCalculator
                     $row['sort_amount_class'],
                     $row['sort_invoice_class'],
                     $row['sort_invoice_reason'],
+                    $row['sort_deduction_reason'],
                     $row['sort_rule_period'],
                 );
 
@@ -590,10 +604,10 @@ class ConsumptionTaxSummaryCalculator
             'amount_class' => $amountClass,
             'amount_class_label' => $this->labelForAmountClass($amountClass),
             'invoice_class' => $invoiceClass,
-            'invoice_class_label' => $this->labelForInvoiceClass($invoiceClass),
+            'invoice_class_label' => $this->labelForInvoiceClass($invoiceClass, $deductionReason),
             'invoice_reason' => $invoiceReason,
             'rule_period' => $rulePeriod,
-            'rule_period_label' => $this->labelForRulePeriod($rulePeriod),
+            'rule_period_label' => $this->labelForRulePeriod($rulePeriod, $deductionReason),
             'deduction_rate' => $deductionRate,
             'deduction_reason' => $deductionReason,
             'assumption_notes' => $this->resolveAssumptionNotesForRow($fiscalYear, $invoiceClass, $deductionReason),
@@ -601,6 +615,7 @@ class ConsumptionTaxSummaryCalculator
             'sort_amount_class' => $this->sortOrderForAmountClass($amountClass),
             'sort_invoice_class' => $this->sortOrderForInvoiceClass($invoiceClass),
             'sort_invoice_reason' => $this->sortOrderForInvoiceReason($invoiceReason),
+            'sort_deduction_reason' => $this->sortOrderForDeductionReason($deductionReason),
             'sort_rule_period' => $this->sortOrderForRulePeriod($rulePeriod),
             'standard_rate' => [
                 'gross_amount' => $this->sumGrossByTaxTypes($items, [
@@ -703,7 +718,7 @@ class ConsumptionTaxSummaryCalculator
             : self::AMOUNT_CLASS_AT_OR_ABOVE_TEN_THOUSAND_YEN;
     }
 
-    private function resolveInvoiceClassForTransaction(Transaction $transaction, ?string $taxType): ?string
+    private function resolveUnderlyingInvoiceClassForTransaction(Transaction $transaction, ?string $taxType): ?string
     {
         if (! $this->isTaxablePurchaseTaxType($taxType)) {
             return null;
@@ -718,7 +733,24 @@ class ConsumptionTaxSummaryCalculator
             : self::INVOICE_CLASS_WITH_INVOICE;
     }
 
-    private function resolveInvoiceReasonForTransaction(Transaction $transaction, ?string $taxType): ?string
+    private function resolveInvoiceClassForTransaction(Transaction $transaction, ?string $taxType): ?string
+    {
+        if (! $this->isTaxablePurchaseTaxType($taxType)) {
+            return null;
+        }
+
+        if ($this->isBeforeInvoiceSystem($transaction)) {
+            return self::INVOICE_CLASS_NOT_APPLICABLE;
+        }
+
+        if ($this->isEligibleForSmallPurchaseSpecial($transaction, $taxType)) {
+            return self::INVOICE_CLASS_NOT_APPLICABLE;
+        }
+
+        return $this->resolveUnderlyingInvoiceClassForTransaction($transaction, $taxType);
+    }
+
+    private function resolveUnderlyingInvoiceReasonForTransaction(Transaction $transaction, ?string $taxType): ?string
     {
         if (! $this->isTaxablePurchaseTaxType($taxType)) {
             return null;
@@ -735,6 +767,23 @@ class ConsumptionTaxSummaryCalculator
         };
     }
 
+    private function resolveInvoiceReasonForTransaction(Transaction $transaction, ?string $taxType): ?string
+    {
+        if (! $this->isTaxablePurchaseTaxType($taxType)) {
+            return null;
+        }
+
+        if ($this->isBeforeInvoiceSystem($transaction)) {
+            return null;
+        }
+
+        if ($this->isEligibleForSmallPurchaseSpecial($transaction, $taxType)) {
+            return null;
+        }
+
+        return $this->resolveUnderlyingInvoiceReasonForTransaction($transaction, $taxType);
+    }
+
     private function resolveRulePeriodForTransaction(Transaction $transaction, ?string $taxType): ?string
     {
         if (! $this->isTaxablePurchaseTaxType($taxType)) {
@@ -742,6 +791,10 @@ class ConsumptionTaxSummaryCalculator
         }
 
         if ($this->isBeforeInvoiceSystem($transaction)) {
+            return null;
+        }
+
+        if ($this->isEligibleForSmallPurchaseSpecial($transaction, $taxType)) {
             return null;
         }
 
@@ -803,6 +856,10 @@ class ConsumptionTaxSummaryCalculator
             return 100;
         }
 
+        if ($this->isEligibleForSmallPurchaseSpecial($transaction, $taxType)) {
+            return 100;
+        }
+
         $invoiceClass = $this->resolveInvoiceClassForTransaction($transaction, $taxType);
 
         if ($invoiceClass === self::INVOICE_CLASS_WITH_INVOICE) {
@@ -833,6 +890,10 @@ class ConsumptionTaxSummaryCalculator
             return self::DEDUCTION_REASON_PRE_INVOICE_SYSTEM;
         }
 
+        if ($this->isEligibleForSmallPurchaseSpecial($transaction, $taxType)) {
+            return self::DEDUCTION_REASON_SMALL_PURCHASE_SPECIAL;
+        }
+
         $invoiceClass = $this->resolveInvoiceClassForTransaction($transaction, $taxType);
 
         if ($invoiceClass === self::INVOICE_CLASS_WITH_INVOICE) {
@@ -855,6 +916,10 @@ class ConsumptionTaxSummaryCalculator
         }
 
         if ($this->isBeforeInvoiceSystem($transaction)) {
+            return $taxAmount;
+        }
+
+        if ($this->isEligibleForSmallPurchaseSpecial($transaction, $taxType)) {
             return $taxAmount;
         }
 
@@ -882,11 +947,49 @@ class ConsumptionTaxSummaryCalculator
         return $transaction->date->lt(Carbon::parse(self::PRE_INVOICE_SYSTEM_ENDED_AT));
     }
 
+    private function isEligibleForSmallPurchaseSpecial(Transaction $transaction, ?string $taxType): bool
+    {
+        if (! $this->isTaxablePurchaseTaxType($taxType)) {
+            return false;
+        }
+
+        if ($this->resolveAmountClassForSmallPurchaseSpecial($transaction, $taxType)
+            !== self::AMOUNT_CLASS_BELOW_TEN_THOUSAND_YEN) {
+            return false;
+        }
+
+        $transactionDate = Carbon::parse($transaction->date);
+
+        return $transactionDate->gte(Carbon::parse(self::SMALL_PURCHASE_SPECIAL_STARTED_AT))
+            && $transactionDate->lt(Carbon::parse(self::SMALL_PURCHASE_SPECIAL_ENDED_AT));
+    }
+
+    private function resolveAmountClassForSmallPurchaseSpecial(Transaction $transaction, ?string $taxType): ?string
+    {
+        if (! $this->isTaxablePurchaseTaxType($taxType)) {
+            return null;
+        }
+
+        $fixedAsset = $transaction->acquiredFixedAsset;
+
+        if ($fixedAsset !== null && $this->resolveTaxablePurchaseGrossAmountForTransaction($transaction) === 0) {
+            return $this->resolveAmountClassForFixedAsset($fixedAsset);
+        }
+
+        return $this->classifySmallPurchaseAmount(
+            $this->resolveTaxablePurchaseGrossAmountForTransaction($transaction),
+        );
+    }
+
     /**
      * @return array<int, string>
      */
     private function resolveAssumptionNotesForRow(FiscalYear $fiscalYear, string $invoiceClass, ?string $deductionReason): array
     {
+        if ($deductionReason === self::DEDUCTION_REASON_SMALL_PURCHASE_SPECIAL) {
+            return [self::ASSUMPTION_NOTE_SMALL_PURCHASE_BUSINESS_REQUIREMENT];
+        }
+
         if ($invoiceClass !== self::INVOICE_CLASS_WITHOUT_INVOICE) {
             return [];
         }
@@ -935,8 +1038,12 @@ class ConsumptionTaxSummaryCalculator
         };
     }
 
-    private function labelForInvoiceClass(string $invoiceClass): string
+    private function labelForInvoiceClass(string $invoiceClass, ?string $deductionReason): string
     {
+        if ($deductionReason === self::DEDUCTION_REASON_SMALL_PURCHASE_SPECIAL) {
+            return '-';
+        }
+
         return match ($invoiceClass) {
             self::INVOICE_CLASS_NOT_APPLICABLE => '制度開始前',
             self::INVOICE_CLASS_WITH_INVOICE => 'Invoiceあり',
@@ -945,8 +1052,12 @@ class ConsumptionTaxSummaryCalculator
         };
     }
 
-    private function labelForRulePeriod(?string $rulePeriod): ?string
+    private function labelForRulePeriod(?string $rulePeriod, ?string $deductionReason): ?string
     {
+        if ($deductionReason === self::DEDUCTION_REASON_SMALL_PURCHASE_SPECIAL) {
+            return '少額特例';
+        }
+
         return match ($rulePeriod) {
             self::RULE_PERIOD_TRANSITIONAL_80 => '2023-10-01〜2026-09-30',
             self::RULE_PERIOD_TRANSITIONAL_70 => '2026-10-01〜2028-09-30',
@@ -983,6 +1094,18 @@ class ConsumptionTaxSummaryCalculator
             self::INVOICE_REASON_EXPLICIT_QUALIFIED => 20,
             self::INVOICE_REASON_DEFAULT_ASSUMPTION => 30,
             self::INVOICE_REASON_EXPLICIT_NON_QUALIFIED => 40,
+            default => 99,
+        };
+    }
+
+    private function sortOrderForDeductionReason(?string $deductionReason): int
+    {
+        return match ($deductionReason) {
+            self::DEDUCTION_REASON_PRE_INVOICE_SYSTEM => 10,
+            self::DEDUCTION_REASON_SMALL_PURCHASE_SPECIAL => 20,
+            self::DEDUCTION_REASON_INVOICE_CLASS_FULL_DEDUCTION => 30,
+            self::DEDUCTION_REASON_TRANSITIONAL_MEASURE => 40,
+            self::DEDUCTION_REASON_NO_DEDUCTION => 50,
             default => 99,
         };
     }

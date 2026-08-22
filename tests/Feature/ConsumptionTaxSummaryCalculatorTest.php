@@ -161,14 +161,30 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
         $summary = $fiscalYear->calculateConsumptionTaxSummary();
         $items = $summary['purchases']['items'];
         $matrix = $summary['purchases']['matrix'];
-        $belowRow = $this->findMatrixRow($matrix, 'below_ten_thousand_yen', 'with_invoice', null, 'default_assumption');
+        $belowRow = $this->findMatrixRow(
+            $matrix,
+            'below_ten_thousand_yen',
+            'not_applicable',
+            null,
+            null,
+            'small_purchase_special',
+        );
         $atOrAboveRow = $this->findMatrixRow($matrix, 'at_or_above_ten_thousand_yen', 'with_invoice', null, 'default_assumption');
 
         $this->assertSame('below_ten_thousand_yen', $items[0]['amount_class']);
         $this->assertSame('at_or_above_ten_thousand_yen', $items[1]['amount_class']);
+        $this->assertSame('not_applicable', $items[0]['invoice_class']);
+        $this->assertNull($items[0]['invoice_reason']);
+        $this->assertSame('with_invoice', $items[0]['source_invoice_class']);
+        $this->assertSame('default_assumption', $items[0]['source_invoice_reason']);
+        $this->assertSame(100, $items[0]['deduction_rate']);
+        $this->assertSame('small_purchase_special', $items[0]['deduction_reason']);
+        $this->assertSame(900, $items[0]['tax_amount_used']);
         $this->assertSame(9900, $belowRow['standard_rate']['gross_amount']);
         $this->assertSame(900, $belowRow['standard_rate']['tax_amount']);
+        $this->assertSame(900, $belowRow['standard_rate']['tax_amount_used']);
         $this->assertSame(9900, $belowRow['gross_total']);
+        $this->assertSame(['small_purchase_business_requirement'], $belowRow['assumption_notes']);
         $this->assertSame(10000, $atOrAboveRow['standard_rate']['gross_amount']);
         $this->assertSame(910, $atOrAboveRow['standard_rate']['tax_amount']);
         $this->assertSame(10000, $atOrAboveRow['gross_total']);
@@ -246,13 +262,13 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
         $summary = $fiscalYear->calculateConsumptionTaxSummary();
         $items = collect($summary['purchases']['items'])->keyBy('description');
         $qualifiedRow = $this->findMatrixRow($summary['purchases']['matrix'], 'at_or_above_ten_thousand_yen', 'with_invoice', null, 'explicit_qualified');
-        $defaultAssumptionRow = $this->findMatrixRow($summary['purchases']['matrix'], 'below_ten_thousand_yen', 'with_invoice', null, 'default_assumption');
-        $nonQualifiedRow = $this->findMatrixRow(
+        $smallPurchaseRow = $this->findMatrixRow(
             $summary['purchases']['matrix'],
             'below_ten_thousand_yen',
-            'without_invoice',
-            '2023-10-01_to_2026-09-30',
-            'explicit_non_qualified',
+            'not_applicable',
+            null,
+            null,
+            'small_purchase_special',
         );
 
         $this->assertSame('with_invoice', $items['適格仕入']['invoice_class']);
@@ -260,28 +276,33 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
         $this->assertSame(100, $items['適格仕入']['deduction_rate']);
         $this->assertSame('invoice_class_full_deduction', $items['適格仕入']['deduction_reason']);
         $this->assertSame(1000, $items['適格仕入']['tax_amount_used']);
-        $this->assertSame('without_invoice', $items['非適格仕入']['invoice_class']);
-        $this->assertSame('explicit_non_qualified', $items['非適格仕入']['invoice_reason']);
-        $this->assertSame('2023-10-01_to_2026-09-30', $items['非適格仕入']['rule_period']);
-        $this->assertSame(80, $items['非適格仕入']['deduction_rate']);
-        $this->assertSame('transitional_measure', $items['非適格仕入']['deduction_reason']);
-        $this->assertSame(560, $items['非適格仕入']['tax_amount_used']);
-        $this->assertSame('with_invoice', $items['不明仕入']['invoice_class']);
-        $this->assertSame('default_assumption', $items['不明仕入']['invoice_reason']);
+        $this->assertSame('not_applicable', $items['非適格仕入']['invoice_class']);
+        $this->assertNull($items['非適格仕入']['invoice_reason']);
+        $this->assertSame('without_invoice', $items['非適格仕入']['source_invoice_class']);
+        $this->assertSame('explicit_non_qualified', $items['非適格仕入']['source_invoice_reason']);
+        $this->assertNull($items['非適格仕入']['rule_period']);
+        $this->assertSame(100, $items['非適格仕入']['deduction_rate']);
+        $this->assertSame('small_purchase_special', $items['非適格仕入']['deduction_reason']);
+        $this->assertSame(700, $items['非適格仕入']['tax_amount_used']);
+        $this->assertSame('not_applicable', $items['不明仕入']['invoice_class']);
+        $this->assertNull($items['不明仕入']['invoice_reason']);
+        $this->assertSame('with_invoice', $items['不明仕入']['source_invoice_class']);
+        $this->assertSame('default_assumption', $items['不明仕入']['source_invoice_reason']);
         $this->assertSame(100, $items['不明仕入']['deduction_rate']);
-        $this->assertSame('invoice_class_full_deduction', $items['不明仕入']['deduction_reason']);
+        $this->assertSame('small_purchase_special', $items['不明仕入']['deduction_reason']);
         $this->assertSame(600, $items['不明仕入']['tax_amount_used']);
-        $this->assertSame('with_invoice', $items['取引先なし仕入']['invoice_class']);
-        $this->assertSame('default_assumption', $items['取引先なし仕入']['invoice_reason']);
+        $this->assertSame('not_applicable', $items['取引先なし仕入']['invoice_class']);
+        $this->assertNull($items['取引先なし仕入']['invoice_reason']);
+        $this->assertSame('with_invoice', $items['取引先なし仕入']['source_invoice_class']);
+        $this->assertSame('default_assumption', $items['取引先なし仕入']['source_invoice_reason']);
         $this->assertSame(100, $items['取引先なし仕入']['deduction_rate']);
-        $this->assertSame('invoice_class_full_deduction', $items['取引先なし仕入']['deduction_reason']);
+        $this->assertSame('small_purchase_special', $items['取引先なし仕入']['deduction_reason']);
         $this->assertSame(500, $items['取引先なし仕入']['tax_amount_used']);
         $this->assertSame(11000, $qualifiedRow['gross_total']);
-        $this->assertSame(6600 + 5500, $defaultAssumptionRow['gross_total']);
-        $this->assertSame(7700, $nonQualifiedRow['gross_total']);
+        $this->assertSame(7700 + 6600 + 5500, $smallPurchaseRow['gross_total']);
         $this->assertSame(1000, $qualifiedRow['standard_rate']['tax_amount_used']);
-        $this->assertSame(600 + 500, $defaultAssumptionRow['standard_rate']['tax_amount_used']);
-        $this->assertSame(560, $nonQualifiedRow['standard_rate']['tax_amount_used']);
+        $this->assertSame(700 + 600 + 500, $smallPurchaseRow['standard_rate']['tax_amount_used']);
+        $this->assertSame(['small_purchase_business_requirement'], $smallPurchaseRow['assumption_notes']);
     }
 
     #[Test]
@@ -493,6 +514,78 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
         $this->assertSame(0, $items['終了後期間']['deduction_rate']);
         $this->assertSame('no_deduction', $items['終了後期間']['deduction_reason']);
         $this->assertSame(0, $items['終了後期間']['tax_amount_used']);
+    }
+
+    #[Test]
+    public function 少額特例はinvoice判定より前に適用し元のinvoice状態を保持する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリ少額特例テスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+        $counterparty = Counterparty::factory()->nonQualified()->create([
+            'business_unit_id' => $unit->id,
+            'name' => '非適格先',
+        ]);
+
+        $this->registerPurchase($fiscalYear, 7700, '少額特例仕入', $user, date: '2025-04-10', counterpartyId: $counterparty->id);
+
+        $summary = $fiscalYear->calculateConsumptionTaxSummary();
+        $item = $summary['purchases']['items'][0];
+        $row = $this->findMatrixRow(
+            $summary['purchases']['matrix'],
+            'below_ten_thousand_yen',
+            'not_applicable',
+            null,
+            null,
+            'small_purchase_special',
+        );
+
+        $this->assertSame('not_applicable', $item['invoice_class']);
+        $this->assertNull($item['invoice_reason']);
+        $this->assertSame('without_invoice', $item['source_invoice_class']);
+        $this->assertSame('explicit_non_qualified', $item['source_invoice_reason']);
+        $this->assertNull($item['rule_period']);
+        $this->assertSame(100, $item['deduction_rate']);
+        $this->assertSame('small_purchase_special', $item['deduction_reason']);
+        $this->assertSame(700, $item['tax_amount_used']);
+        $this->assertSame('-', $row['invoice_class_label']);
+        $this->assertSame('少額特例', $row['rule_period_label']);
+        $this->assertSame(['small_purchase_business_requirement'], $row['assumption_notes']);
+    }
+
+    #[Test]
+    public function 少額特例は対象期間外には適用しない(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリ少額特例期間外テスト']);
+        $fiscalYear = $unit->createFiscalYear(2029, $user);
+        $counterparty = Counterparty::factory()->nonQualified()->create([
+            'business_unit_id' => $unit->id,
+            'name' => '非適格先',
+        ]);
+
+        $this->registerPurchase($fiscalYear, 7700, '対象期間外仕入', $user, date: '2029-10-01', counterpartyId: $counterparty->id);
+
+        $summary = $fiscalYear->calculateConsumptionTaxSummary();
+        $item = $summary['purchases']['items'][0];
+        $row = $this->findMatrixRow(
+            $summary['purchases']['matrix'],
+            'below_ten_thousand_yen',
+            'without_invoice',
+            '2028-10-01_to_2030-09-30',
+            'explicit_non_qualified',
+            'transitional_measure',
+        );
+
+        $this->assertSame('without_invoice', $item['invoice_class']);
+        $this->assertSame('explicit_non_qualified', $item['invoice_reason']);
+        $this->assertSame('without_invoice', $item['source_invoice_class']);
+        $this->assertSame('explicit_non_qualified', $item['source_invoice_reason']);
+        $this->assertSame('2028-10-01_to_2030-09-30', $item['rule_period']);
+        $this->assertSame(50, $item['deduction_rate']);
+        $this->assertSame('transitional_measure', $item['deduction_reason']);
+        $this->assertSame(350, $item['tax_amount_used']);
+        $this->assertSame(['transitional_annual_cap'], $row['assumption_notes']);
     }
 
     #[Test]
@@ -739,9 +832,10 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
         string $invoiceClass,
         ?string $rulePeriod = null,
         ?string $invoiceReason = null,
+        ?string $deductionReason = null,
     ): array {
         /** @var array<string, mixed>|null $row */
-        $row = collect($matrix['rows'])->first(function (array $row) use ($amountClass, $invoiceClass, $rulePeriod, $invoiceReason): bool {
+        $row = collect($matrix['rows'])->first(function (array $row) use ($amountClass, $invoiceClass, $rulePeriod, $invoiceReason, $deductionReason): bool {
             if ($row['amount_class'] !== $amountClass) {
                 return false;
             }
@@ -758,15 +852,20 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
                 return false;
             }
 
+            if ($deductionReason !== null && $row['deduction_reason'] !== $deductionReason) {
+                return false;
+            }
+
             return true;
         });
 
         $this->assertNotNull($row, sprintf(
-            'Matrix row not found: amount_class=%s invoice_class=%s rule_period=%s invoice_reason=%s',
+            'Matrix row not found: amount_class=%s invoice_class=%s rule_period=%s invoice_reason=%s deduction_reason=%s',
             $amountClass,
             $invoiceClass,
             $rulePeriod ?? 'null',
             $invoiceReason ?? 'null',
+            $deductionReason ?? 'null',
         ));
 
         return $row;
