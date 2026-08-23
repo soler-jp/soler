@@ -126,7 +126,7 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
     }
 
     #[Test]
-    public function 売上の消費税内訳を税率ごとに返す(): void
+    public function 売上の申告用内訳を税率ごとに返す(): void
     {
         $user = User::factory()->create();
         $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリ売上消費税内訳テスト']);
@@ -135,49 +135,44 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
         $this->registerRevenue($fiscalYear, 11000, '10パーセント売上', $user);
         $this->registerRevenue($fiscalYear, 10800, '8パーセント売上', $user, JournalEntry::TAX_TYPE_TAXABLE_SALES_8);
 
-        $salesTaxBreakdown = $fiscalYear->calculateConsumptionTaxSummary()['sales_tax_breakdown'];
-        $standardRate = collect($salesTaxBreakdown['rates'])->firstWhere('key', 'standard');
-        $reducedRate = collect($salesTaxBreakdown['rates'])->firstWhere('key', 'reduced');
+        $salesTaxCalculation = $fiscalYear->calculateConsumptionTaxSummary()['sales_tax_calculation'];
+        $standardRate = collect($salesTaxCalculation['rates'])->firstWhere('tax_type', JournalEntry::TAX_TYPE_TAXABLE_SALES_10);
+        $reducedRate = collect($salesTaxCalculation['rates'])->firstWhere('tax_type', JournalEntry::TAX_TYPE_TAXABLE_SALES_8);
 
-        $this->assertSame('reverse', $salesTaxBreakdown['method']);
-        $this->assertSame('10%', $standardRate['sales_rate_label']);
-        $this->assertSame('7.8%', $standardRate['consumption_tax_rate']);
+        $this->assertSame('reverse', $salesTaxCalculation['method']);
+        $this->assertSame('10%', $standardRate['label']);
+        $this->assertSame(11000, $standardRate['gross_amount']);
         $this->assertSame(10000, $standardRate['taxable_transfer_amount']);
         $this->assertSame(10000, $standardRate['tax_base_amount']);
-        $this->assertSame(780, $standardRate['consumption_tax_amount']);
-        $this->assertSame('8%', $reducedRate['sales_rate_label']);
-        $this->assertSame('6.24%', $reducedRate['consumption_tax_rate']);
+        $this->assertSame(780, $standardRate['national_tax_amount']);
+        $this->assertSame(1000, $standardRate['sales_tax_amount']);
+        $this->assertSame('8%', $reducedRate['label']);
+        $this->assertSame(10800, $reducedRate['gross_amount']);
         $this->assertSame(10000, $reducedRate['taxable_transfer_amount']);
         $this->assertSame(10000, $reducedRate['tax_base_amount']);
-        $this->assertSame(624, $reducedRate['consumption_tax_amount']);
-        $this->assertSame(20000, $salesTaxBreakdown['total']['taxable_transfer_amount']);
-        $this->assertSame(20000, $salesTaxBreakdown['total']['tax_base_amount']);
-        $this->assertSame(1404, $salesTaxBreakdown['total']['consumption_tax_amount']);
+        $this->assertSame(624, $reducedRate['national_tax_amount']);
+        $this->assertSame(800, $reducedRate['sales_tax_amount']);
+        $this->assertSame(21800, $salesTaxCalculation['total']['gross_amount']);
+        $this->assertSame(20000, $salesTaxCalculation['total']['taxable_transfer_amount']);
+        $this->assertSame(20000, $salesTaxCalculation['total']['tax_base_amount']);
+        $this->assertSame(1404, $salesTaxCalculation['total']['national_tax_amount']);
+        $this->assertSame(1800, $salesTaxCalculation['total']['sales_tax_amount']);
     }
 
     #[Test]
-    public function 売上の消費税内訳は課税標準額の1000円未満を切り捨てる(): void
+    public function 売上税額計算では課税標準額の1000円未満切り捨てを内部計算に使う(): void
     {
         $user = User::factory()->create();
         $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリ売上消費税端数テスト']);
         $fiscalYear = $unit->createFiscalYear(2025, $user);
+        $fiscalYear->forceFill(['is_taxable' => true])->save();
 
         $this->registerRevenue($fiscalYear, 11055, '端数あり10パーセント売上', $user);
         $this->registerRevenue($fiscalYear, 10855, '端数あり8パーセント売上', $user, JournalEntry::TAX_TYPE_TAXABLE_SALES_8);
 
-        $salesTaxBreakdown = $fiscalYear->calculateConsumptionTaxSummary()['sales_tax_breakdown'];
-        $standardRate = collect($salesTaxBreakdown['rates'])->firstWhere('key', 'standard');
-        $reducedRate = collect($salesTaxBreakdown['rates'])->firstWhere('key', 'reduced');
+        $generalPaymentCalculation = $fiscalYear->calculateConsumptionTaxSummary()['payment_calculations']['general'];
 
-        $this->assertSame(10050, $standardRate['taxable_transfer_amount']);
-        $this->assertSame(10000, $standardRate['tax_base_amount']);
-        $this->assertSame(780, $standardRate['consumption_tax_amount']);
-        $this->assertSame(10050, $reducedRate['taxable_transfer_amount']);
-        $this->assertSame(10000, $reducedRate['tax_base_amount']);
-        $this->assertSame(624, $reducedRate['consumption_tax_amount']);
-        $this->assertSame(20100, $salesTaxBreakdown['total']['taxable_transfer_amount']);
-        $this->assertSame(20000, $salesTaxBreakdown['total']['tax_base_amount']);
-        $this->assertSame(1404, $salesTaxBreakdown['total']['consumption_tax_amount']);
+        $this->assertSame(1800, $generalPaymentCalculation['sales_tax_amount']);
     }
 
     #[Test]
