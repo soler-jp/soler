@@ -176,6 +176,55 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
     }
 
     #[Test]
+    public function 本則課税は差引税額と地方消費税を100円未満切捨てで計算する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '本則課税納付額計算テスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+        $fiscalYear->forceFill(['is_taxable' => true])->save();
+
+        $this->registerRevenue($fiscalYear, 3_300_000, '売上', $user);
+        $this->registerPurchase($fiscalYear, 5_555, '少額仕入', $user);
+
+        $general = $fiscalYear->calculateConsumptionTaxSummary()['payment_calculations']['general'];
+
+        $this->assertSame(300_000, $general['sales_tax_amount']);
+        $this->assertSame(505, $general['input_tax_amount']);
+        $this->assertSame(234_000, $general['national_tax']['sales_tax_amount']);
+        $this->assertSame(393, $general['national_tax']['input_tax_amount']);
+        $this->assertSame(233_600, $general['national_tax']['payable']);
+        $this->assertSame(0, $general['national_tax']['refund']);
+        $this->assertSame(65_800, $general['local_tax']['payable']);
+        $this->assertSame(0, $general['local_tax']['refund']);
+        $this->assertSame(299_400, $general['total_payable']);
+        $this->assertSame(0, $general['total_refund']);
+    }
+
+    #[Test]
+    public function 本則課税は控除不足のとき国税と地方消費税の還付額を円単位で返す(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '本則課税還付額計算テスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+        $fiscalYear->forceFill(['is_taxable' => true])->save();
+
+        $this->registerPurchase($fiscalYear, 5_555, '少額仕入', $user);
+
+        $general = $fiscalYear->calculateConsumptionTaxSummary()['payment_calculations']['general'];
+
+        $this->assertSame(0, $general['sales_tax_amount']);
+        $this->assertSame(505, $general['input_tax_amount']);
+        $this->assertSame(0, $general['national_tax']['sales_tax_amount']);
+        $this->assertSame(393, $general['national_tax']['input_tax_amount']);
+        $this->assertSame(0, $general['national_tax']['payable']);
+        $this->assertSame(393, $general['national_tax']['refund']);
+        $this->assertSame(0, $general['local_tax']['payable']);
+        $this->assertSame(110, $general['local_tax']['refund']);
+        $this->assertSame(0, $general['total_payable']);
+        $this->assertSame(503, $general['total_refund']);
+    }
+
+    #[Test]
     public function 仕入税額を積上げ計算で税率ごとに算出する(): void
     {
         $user = User::factory()->create();

@@ -31,6 +31,12 @@ class ConsumptionTaxSummaryCalculator
 
     private const TAX_BASE_TRUNCATION_UNIT = 1000;
 
+    private const PAYMENT_TAX_TRUNCATION_UNIT = 100;
+
+    private const LOCAL_TAX_NUMERATOR = 22;
+
+    private const LOCAL_TAX_DENOMINATOR = 78;
+
     private const STANDARD_RATE_NATIONAL_TAX_NUMERATOR = 78;
 
     private const STANDARD_RATE_NATIONAL_TAX_DENOMINATOR = 1000;
@@ -199,6 +205,15 @@ class ConsumptionTaxSummaryCalculator
      *             sales_tax_amount: int,
      *             input_tax_amount: int,
      *             amount: int,
+     *             national_tax: array{
+     *                 sales_tax_amount: int,
+     *                 input_tax_amount: int,
+     *                 payable: int,
+     *                 refund: int
+     *             },
+     *             local_tax: array{payable: int, refund: int},
+     *             total_payable: int,
+     *             total_refund: int,
      *             assumption_notes: array<int, string>
      *         },
      *         simplified: null,
@@ -477,6 +492,11 @@ class ConsumptionTaxSummaryCalculator
         return intdiv($amount, self::TAX_BASE_TRUNCATION_UNIT) * self::TAX_BASE_TRUNCATION_UNIT;
     }
 
+    private function truncateToPaymentUnit(int $amount): int
+    {
+        return intdiv($amount, self::PAYMENT_TAX_TRUNCATION_UNIT) * self::PAYMENT_TAX_TRUNCATION_UNIT;
+    }
+
     /**
      * @param  array<int, array<string, int|string|null>>  $inputTaxItems
      * @return array{
@@ -750,6 +770,15 @@ class ConsumptionTaxSummaryCalculator
      *         sales_tax_amount: int,
      *         input_tax_amount: int,
      *         amount: int,
+     *         national_tax: array{
+     *             sales_tax_amount: int,
+     *             input_tax_amount: int,
+     *             payable: int,
+     *             refund: int
+     *         },
+     *         local_tax: array{payable: int, refund: int},
+     *         total_payable: int,
+     *         total_refund: int,
      *         assumption_notes: array<int, string>
      *     },
      *     simplified: null,
@@ -813,25 +842,70 @@ class ConsumptionTaxSummaryCalculator
      *     sales_tax_amount: int,
      *     input_tax_amount: int,
      *     amount: int,
+     *     national_tax: array{
+     *         sales_tax_amount: int,
+     *         input_tax_amount: int,
+     *         payable: int,
+     *         refund: int
+     *     },
+     *     local_tax: array{payable: int, refund: int},
+     *     total_payable: int,
+     *     total_refund: int,
      *     assumption_notes: array<int, string>
      * }
      */
     private function buildGeneralPaymentCalculation(FiscalYear $fiscalYear, array $salesTaxCalculation, array $inputTaxDeduction, array $inputTaxMatrices): array
     {
-        $salesTaxAmount = (int) $salesTaxCalculation['total']['sales_tax_amount'];
-        $inputTaxAmount = (int) $inputTaxDeduction['total']['tax_amount'];
+        $salesTaxAmountTotal = (int) $salesTaxCalculation['total']['sales_tax_amount'];
+        $salesTaxNationalAmount = (int) $salesTaxCalculation['total']['national_tax_amount'];
+        $inputTaxAmountTotal = (int) $inputTaxDeduction['total']['tax_amount'];
+        $inputTaxNationalAmount = intdiv(
+            $inputTaxAmountTotal * self::STANDARD_RATE_NATIONAL_TAX_NUMERATOR,
+            self::PAYMENT_TAX_TRUNCATION_UNIT,
+        );
         $assumptionNotes = $this->collectAssumptionNotesFromMatrices($inputTaxMatrices);
         $status = ! $fiscalYear->is_taxable || $assumptionNotes !== []
             ? self::PAYMENT_CALCULATION_STATUS_REFERENCE_ONLY
             : self::PAYMENT_CALCULATION_STATUS_AVAILABLE;
 
+        $preRoundedNationalDifference = $salesTaxNationalAmount - $inputTaxNationalAmount;
+
+        if ($preRoundedNationalDifference >= 0) {
+            $nationalTaxPayable = $this->truncateToPaymentUnit($preRoundedNationalDifference);
+            $nationalTaxRefund = 0;
+        } else {
+            $nationalTaxPayable = 0;
+            $nationalTaxRefund = -$preRoundedNationalDifference;
+        }
+
+        $localTaxPayable = $nationalTaxPayable > 0
+            ? $this->truncateToPaymentUnit(
+                intdiv($nationalTaxPayable * self::LOCAL_TAX_NUMERATOR, self::LOCAL_TAX_DENOMINATOR),
+            )
+            : 0;
+        $localTaxRefund = $nationalTaxRefund > 0
+            ? intdiv($nationalTaxRefund * self::LOCAL_TAX_NUMERATOR, self::LOCAL_TAX_DENOMINATOR)
+            : 0;
+
         return [
             'type' => self::PAYMENT_CALCULATION_TYPE_GENERAL,
             'status' => $status,
             'input_tax_calculation_method' => self::INPUT_TAX_CALCULATION_METHOD_ITEMIZED,
-            'sales_tax_amount' => $salesTaxAmount,
-            'input_tax_amount' => $inputTaxAmount,
-            'amount' => $salesTaxAmount - $inputTaxAmount,
+            'sales_tax_amount' => $salesTaxAmountTotal,
+            'input_tax_amount' => $inputTaxAmountTotal,
+            'amount' => $salesTaxAmountTotal - $inputTaxAmountTotal,
+            'national_tax' => [
+                'sales_tax_amount' => $salesTaxNationalAmount,
+                'input_tax_amount' => $inputTaxNationalAmount,
+                'payable' => $nationalTaxPayable,
+                'refund' => $nationalTaxRefund,
+            ],
+            'local_tax' => [
+                'payable' => $localTaxPayable,
+                'refund' => $localTaxRefund,
+            ],
+            'total_payable' => $nationalTaxPayable + $localTaxPayable,
+            'total_refund' => $nationalTaxRefund + $localTaxRefund,
             'assumption_notes' => $assumptionNotes,
         ];
     }
