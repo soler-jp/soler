@@ -181,6 +181,52 @@ class ConsumptionTaxSummaryCalculatorTest extends TestCase
     }
 
     #[Test]
+    public function 仕入税額を積上げ計算で税率ごとに算出する(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリ仕入税額積上げテスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+
+        $this->registerPurchase($fiscalYear, 11000, '10パーセント仕入', $user);
+        $this->registerExpense($fiscalYear, 10800, '8パーセント経費', $user, JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8);
+        $this->registerPurchase($fiscalYear, 3000, '不課税仕入', $user, JournalEntry::TAX_TYPE_OUT_OF_SCOPE);
+
+        $inputTaxDeduction = $fiscalYear->calculateConsumptionTaxSummary()['input_tax_deduction'];
+
+        $this->assertSame('itemized', $inputTaxDeduction['method']);
+        $this->assertSame(11000, $inputTaxDeduction['standard_rate']['gross_amount']);
+        $this->assertSame(1000, $inputTaxDeduction['standard_rate']['tax_amount']);
+        $this->assertSame(10800, $inputTaxDeduction['reduced_rate']['gross_amount']);
+        $this->assertSame(800, $inputTaxDeduction['reduced_rate']['tax_amount']);
+        $this->assertSame(0, $inputTaxDeduction['transitional_purchase_amount']);
+        $this->assertSame(0, $inputTaxDeduction['transitional_deemed_tax_amount']);
+        $this->assertSame(21800, $inputTaxDeduction['total']['gross_amount']);
+        $this->assertSame(1800, $inputTaxDeduction['total']['tax_amount']);
+    }
+
+    #[Test]
+    public function 仕入税額計算は経過措置の対象額と控除税額を返す(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '消費税サマリ仕入税額控除後按分テスト']);
+        $fiscalYear = $unit->createFiscalYear(2025, $user);
+        $nonQualified = Counterparty::factory()->nonQualified()->create([
+            'business_unit_id' => $unit->id,
+            'name' => '非適格先',
+        ]);
+
+        $this->registerPurchase($fiscalYear, 11000, '経過措置仕入', $user, counterpartyId: $nonQualified->id);
+
+        $inputTaxDeduction = $fiscalYear->calculateConsumptionTaxSummary()['input_tax_deduction'];
+
+        $this->assertSame(11000, $inputTaxDeduction['standard_rate']['gross_amount']);
+        $this->assertSame(800, $inputTaxDeduction['standard_rate']['tax_amount']);
+        $this->assertSame(11000, $inputTaxDeduction['transitional_purchase_amount']);
+        $this->assertSame(800, $inputTaxDeduction['transitional_deemed_tax_amount']);
+        $this->assertSame(800, $inputTaxDeduction['total']['tax_amount']);
+    }
+
+    #[Test]
     public function 仕入の基本マトリクスを作る(): void
     {
         $user = User::factory()->create();

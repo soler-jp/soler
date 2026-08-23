@@ -17,6 +17,8 @@ class ConsumptionTaxSummaryCalculator
 {
     private const SALES_TAX_CALCULATION_METHOD_REVERSE = 'reverse';
 
+    private const INPUT_TAX_CALCULATION_METHOD_ITEMIZED = 'itemized';
+
     private const SALES_TAX_RATE_KEY_STANDARD = 'standard';
 
     private const SALES_TAX_RATE_KEY_REDUCED = 'reduced';
@@ -127,6 +129,22 @@ class ConsumptionTaxSummaryCalculator
      *             consumption_tax_amount: int
      *         }
      *     },
+     *     input_tax_deduction: array{
+     *         method: string|null,
+     *         standard_rate: array{
+     *             label: string,
+     *             gross_amount: int,
+     *             tax_amount: int,
+     *         },
+     *         reduced_rate: array{
+     *             label: string,
+     *             gross_amount: int,
+     *             tax_amount: int,
+     *         },
+     *         transitional_purchase_amount: int,
+     *         transitional_deemed_tax_amount: int,
+     *         total: array{gross_amount: int, tax_amount: int}
+     *     },
      *     purchases: array{
      *         items: array<int, array<string, int|string|null>>,
      *         matrix: array{
@@ -187,6 +205,11 @@ class ConsumptionTaxSummaryCalculator
         $purchaseItems = $this->buildExpenseItems($transactions, purchasesOnly: true);
         $expenseItems = $this->buildExpenseItems($transactions, purchasesOnly: false);
         $fixedAssetItems = $this->buildFixedAssetItems($transactions);
+        $inputTaxDeduction = $this->buildInputTaxDeduction([
+            ...$purchaseItems,
+            ...$expenseItems,
+            ...$fixedAssetItems,
+        ]);
 
         return [
             'applicability' => [
@@ -197,6 +220,7 @@ class ConsumptionTaxSummaryCalculator
                 'summary' => $this->buildSalesSummary($salesItems),
             ],
             'sales_tax_breakdown' => $this->buildSalesTaxBreakdown($salesItems),
+            'input_tax_deduction' => $inputTaxDeduction,
             'purchases' => [
                 'items' => $purchaseItems,
                 'matrix' => $this->buildInputTaxMatrix($fiscalYear, $purchaseItems),
@@ -436,6 +460,64 @@ class ConsumptionTaxSummaryCalculator
     private function truncateToTaxBaseUnit(int $amount): int
     {
         return intdiv($amount, self::TAX_BASE_TRUNCATION_UNIT) * self::TAX_BASE_TRUNCATION_UNIT;
+    }
+
+    /**
+     * @param  array<int, array<string, int|string|null>>  $inputTaxItems
+     * @return array{
+     *     method: string|null,
+     *     standard_rate: array{label: string, gross_amount: int, tax_amount: int},
+     *     reduced_rate: array{label: string, gross_amount: int, tax_amount: int},
+     *     transitional_purchase_amount: int,
+     *     transitional_deemed_tax_amount: int,
+     *     total: array{
+     *         gross_amount: int,
+     *         tax_amount: int,
+     *     }
+     * }
+     */
+    private function buildInputTaxDeduction(array $inputTaxItems): array
+    {
+        $items = collect($inputTaxItems);
+        $standardRateTaxTypes = [
+            JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+            JournalEntry::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
+        ];
+        $reducedRateTaxTypes = [
+            JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8,
+        ];
+
+        return [
+            'method' => self::INPUT_TAX_CALCULATION_METHOD_ITEMIZED,
+            'standard_rate' => [
+                'label' => '10%',
+                'gross_amount' => $this->sumGrossByTaxTypes($items, $standardRateTaxTypes),
+                'tax_amount' => $this->sumInputTaxAmountByTaxTypes($items, $standardRateTaxTypes),
+            ],
+            'reduced_rate' => [
+                'label' => '8%',
+                'gross_amount' => $this->sumGrossByTaxTypes($items, $reducedRateTaxTypes),
+                'tax_amount' => $this->sumInputTaxAmountByTaxTypes($items, $reducedRateTaxTypes),
+            ],
+            'transitional_purchase_amount' => $this->sumGrossByDeductionReason(
+                $items,
+                self::DEDUCTION_REASON_TRANSITIONAL_MEASURE,
+            ),
+            'transitional_deemed_tax_amount' => $this->sumInputTaxAmountByDeductionReason(
+                $items,
+                self::DEDUCTION_REASON_TRANSITIONAL_MEASURE,
+            ),
+            'total' => [
+                'gross_amount' => $this->sumGrossByTaxTypes($items, [
+                    ...$standardRateTaxTypes,
+                    ...$reducedRateTaxTypes,
+                ]),
+                'tax_amount' => $this->sumInputTaxAmountByTaxTypes($items, [
+                    ...$standardRateTaxTypes,
+                    ...$reducedRateTaxTypes,
+                ]),
+            ],
+        ];
     }
 
     /**
@@ -683,6 +765,37 @@ class ConsumptionTaxSummaryCalculator
         return (int) $items
             ->filter(fn (array $item): bool => in_array($item['tax_type'], $taxTypes, true))
             ->sum(fn (array $item): int => (int) ($item['signed_tax_amount'] ?? 0));
+    }
+
+    /**
+     * @param  Collection<int, array<string, int|string|null>>  $items
+     * @param  array<int, string|null>  $taxTypes
+     */
+    private function sumInputTaxAmountByTaxTypes(Collection $items, array $taxTypes): int
+    {
+        return (int) $items
+            ->filter(fn (array $item): bool => in_array($item['tax_type'], $taxTypes, true))
+            ->sum(fn (array $item): int => (int) ($item['tax_amount_used'] ?? 0));
+    }
+
+    /**
+     * @param  Collection<int, array<string, int|string|null>>  $items
+     */
+    private function sumGrossByDeductionReason(Collection $items, string $deductionReason): int
+    {
+        return (int) $items
+            ->filter(fn (array $item): bool => $item['deduction_reason'] === $deductionReason)
+            ->sum(fn (array $item): int => (int) ($item['signed_gross_amount'] ?? 0));
+    }
+
+    /**
+     * @param  Collection<int, array<string, int|string|null>>  $items
+     */
+    private function sumInputTaxAmountByDeductionReason(Collection $items, string $deductionReason): int
+    {
+        return (int) $items
+            ->filter(fn (array $item): bool => $item['deduction_reason'] === $deductionReason)
+            ->sum(fn (array $item): int => (int) ($item['tax_amount_used'] ?? 0));
     }
 
     /**
