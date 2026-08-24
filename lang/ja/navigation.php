@@ -2,7 +2,7 @@
 
 return [
 
-    'section_transactions' => '記録',   
+    'section_transactions' => '記録',
     'revenue' => '売上',
     'expense' => '経費',
     'purchase' => '仕入',
@@ -12,6 +12,7 @@ return [
     'expense_by_type' => '経費の種類別一覧',
     'journal' => '仕訳帳一覧',
     'account_summary' => '勘定科目集計',
+    'consumption_tax_summary' => '消費税集計',
     'audit_logs' => 'ログを確認',
 
     'fixed_expenses' => '固定費',

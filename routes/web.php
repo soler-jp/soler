@@ -65,6 +65,9 @@ Route::middleware(['auth', 'sandbox.active'])->group(function () {
     Route::get('/accounts/summary', [PortalController::class, 'accountSummary'])
         ->name('accounts.summary');
 
+    Route::get('/consumption-tax-summary', [PortalController::class, 'consumptionTaxSummary'])
+        ->name('consumption-tax-summary.index');
+
     Route::get('/fiscal-years', [PortalController::class, 'fiscalYears'])
         ->name('fiscal-years.index');
     Route::get('/payment-locations', [PortalController::class, 'paymentLocations'])
