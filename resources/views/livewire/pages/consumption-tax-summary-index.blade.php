@@ -76,6 +76,67 @@
             ),
         ];
     };
+
+    $taxBucketDescriptor = static function (string $scope, string $key): ?array {
+        return match ($key) {
+            'standard_rate' => [
+                'scope' => $scope,
+                'tax_type' => [
+                    $scope === 'sales'
+                        ? \App\Models\JournalEntry::TAX_TYPE_TAXABLE_SALES_10
+                        : \App\Models\JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+                    $scope === 'sales'
+                        ? \App\Models\JournalEntry::TAX_TYPE_DEEMED_TAXABLE_SALES_10
+                        : \App\Models\JournalEntry::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
+                ],
+            ],
+            'reduced_rate' => [
+                'scope' => $scope,
+                'tax_type' => [
+                    $scope === 'sales'
+                        ? \App\Models\JournalEntry::TAX_TYPE_TAXABLE_SALES_8
+                        : \App\Models\JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8,
+                ],
+            ],
+            'tax_exempt' => [
+                'scope' => $scope,
+                'tax_type' => [\App\Models\JournalEntry::TAX_TYPE_ZERO_RATED],
+            ],
+            'non_taxable' => [
+                'scope' => $scope,
+                'tax_type' => [\App\Models\JournalEntry::TAX_TYPE_EXEMPT],
+            ],
+            'out_of_scope' => [
+                'scope' => $scope,
+                'tax_type' => [\App\Models\JournalEntry::TAX_TYPE_OUT_OF_SCOPE, null],
+            ],
+            default => null,
+        };
+    };
+
+    $purchaseMatrixRowDescriptor = static function (array $row, array $rateRow): ?array {
+        $taxTypes = match ($rateRow['label']) {
+            '10%' => [
+                \App\Models\JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+                \App\Models\JournalEntry::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
+            ],
+            '8%' => [\App\Models\JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8],
+            default => [],
+        };
+
+        if ($taxTypes === []) {
+            return null;
+        }
+
+        return array_filter([
+            'scope' => 'purchases',
+            'tax_type' => $taxTypes,
+            'amount_class' => $row['amount_class'] ?? null,
+            'invoice_class' => $row['invoice_class'] ?? null,
+            'rule_period' => $row['rule_period'] ?? null,
+            'deduction_reason' => $row['deduction_reason'] ?? null,
+        ], fn ($value): bool => $value !== null);
+    };
 @endphp
 
 <x-ui.page
@@ -398,43 +459,7 @@
                                 </thead>
                                 <tbody>
                                     @foreach (['standard_rate', 'reduced_rate', 'tax_exempt', 'non_taxable', 'out_of_scope'] as $key)
-                                        @php
-                                            $rowDescriptor = match ($key) {
-                                                'standard_rate' => [
-                                                    'scope' => 'sales',
-                                                    'tax_type' => [
-                                                        \App\Models\JournalEntry::TAX_TYPE_TAXABLE_SALES_10,
-                                                        \App\Models\JournalEntry::TAX_TYPE_DEEMED_TAXABLE_SALES_10,
-                                                    ],
-                                                ],
-                                                'reduced_rate' => [
-                                                    'scope' => 'sales',
-                                                    'tax_type' => [
-                                                        \App\Models\JournalEntry::TAX_TYPE_TAXABLE_SALES_8,
-                                                    ],
-                                                ],
-                                                'tax_exempt' => [
-                                                    'scope' => 'sales',
-                                                    'tax_type' => [
-                                                        \App\Models\JournalEntry::TAX_TYPE_ZERO_RATED,
-                                                    ],
-                                                ],
-                                                'non_taxable' => [
-                                                    'scope' => 'sales',
-                                                    'tax_type' => [
-                                                        \App\Models\JournalEntry::TAX_TYPE_EXEMPT,
-                                                    ],
-                                                ],
-                                                'out_of_scope' => [
-                                                    'scope' => 'sales',
-                                                    'tax_type' => [
-                                                        \App\Models\JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
-                                                        null,
-                                                    ],
-                                                ],
-                                                default => null,
-                                            };
-                                        @endphp
+                                        @php $rowDescriptor = $taxBucketDescriptor('sales', $key); @endphp
                                         <tr
                                             @if ($rowDescriptor)
                                                 wire:click="openDrilldown({{ \Illuminate\Support\Js::from($rowDescriptor) }})"
@@ -491,7 +516,17 @@
                                 </thead>
                                 <tbody>
                                     @foreach (['standard_rate', 'reduced_rate', 'tax_exempt', 'non_taxable', 'out_of_scope'] as $key)
-                                        <tr>
+                                        @php
+                                            $rowDescriptor = $group['index'] === '2-2'
+                                                ? $taxBucketDescriptor('purchases', $key)
+                                                : null;
+                                        @endphp
+                                        <tr
+                                            @if ($rowDescriptor)
+                                                wire:click="openDrilldown({{ \Illuminate\Support\Js::from($rowDescriptor) }})"
+                                                class="cursor-pointer hover:bg-surface-muted"
+                                            @endif
+                                        >
                                             <x-ui.table.td>{{ $matrix[$key]['label'] }}</x-ui.table.td>
                                             <x-ui.table.td align="right" class="tabular-nums">{{ number_format($matrix[$key]['gross_amount']) }}</x-ui.table.td>
                                             <x-ui.table.td align="right" class="tabular-nums text-content-muted">
@@ -536,7 +571,20 @@
                                                     $isNonQualified = ($row['invoice_class'] ?? null) === 'without_invoice';
                                                 @endphp
                                                 @foreach ($rateRows as $rateRow)
-                                                    <tr @class(['bg-status-warning/20' => $isNonQualified])>
+                                                    @php
+                                                        $rowDescriptor = $group['index'] === '2-2'
+                                                            ? $purchaseMatrixRowDescriptor($row, $rateRow)
+                                                            : null;
+                                                    @endphp
+                                                    <tr
+                                                        @class([
+                                                            'bg-status-warning/20' => $isNonQualified,
+                                                            'cursor-pointer hover:bg-surface-muted' => $rowDescriptor,
+                                                        ])
+                                                        @if ($rowDescriptor)
+                                                            wire:click="openDrilldown({{ \Illuminate\Support\Js::from($rowDescriptor) }})"
+                                                        @endif
+                                                    >
                                                         @if ($isFirstInAmountClass)
                                                             <x-ui.table.td rowspan="{{ $groupSubRowCount }}" class="align-top font-semibold text-content">
                                                                 {{ __('consumption_tax_summary.amount_class.'.$amountClass) }}
