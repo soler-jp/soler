@@ -398,7 +398,49 @@
                                 </thead>
                                 <tbody>
                                     @foreach (['standard_rate', 'reduced_rate', 'tax_exempt', 'non_taxable', 'out_of_scope'] as $key)
-                                        <tr>
+                                        @php
+                                            $rowDescriptor = match ($key) {
+                                                'standard_rate' => [
+                                                    'scope' => 'sales',
+                                                    'tax_type' => [
+                                                        \App\Models\JournalEntry::TAX_TYPE_TAXABLE_SALES_10,
+                                                        \App\Models\JournalEntry::TAX_TYPE_DEEMED_TAXABLE_SALES_10,
+                                                    ],
+                                                ],
+                                                'reduced_rate' => [
+                                                    'scope' => 'sales',
+                                                    'tax_type' => [
+                                                        \App\Models\JournalEntry::TAX_TYPE_TAXABLE_SALES_8,
+                                                    ],
+                                                ],
+                                                'tax_exempt' => [
+                                                    'scope' => 'sales',
+                                                    'tax_type' => [
+                                                        \App\Models\JournalEntry::TAX_TYPE_ZERO_RATED,
+                                                    ],
+                                                ],
+                                                'non_taxable' => [
+                                                    'scope' => 'sales',
+                                                    'tax_type' => [
+                                                        \App\Models\JournalEntry::TAX_TYPE_EXEMPT,
+                                                    ],
+                                                ],
+                                                'out_of_scope' => [
+                                                    'scope' => 'sales',
+                                                    'tax_type' => [
+                                                        \App\Models\JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+                                                        null,
+                                                    ],
+                                                ],
+                                                default => null,
+                                            };
+                                        @endphp
+                                        <tr
+                                            @if ($rowDescriptor)
+                                                wire:click="openDrilldown({{ \Illuminate\Support\Js::from($rowDescriptor) }})"
+                                                class="cursor-pointer hover:bg-surface-muted"
+                                            @endif
+                                        >
                                             <x-ui.table.td>{{ $salesSummary[$key]['label'] }}</x-ui.table.td>
                                             <x-ui.table.td align="right" class="tabular-nums">{{ number_format($salesSummary[$key]['gross_amount']) }}</x-ui.table.td>
                                             <x-ui.table.td align="right" class="tabular-nums text-content-muted">
@@ -662,4 +704,61 @@
             @endif
         </section>
     @endif
+
+    <x-ui.dialog :show="$drilldown !== null" close-action="closeDrilldown" max-width="fit">
+        @if ($drilldown !== null)
+            <x-ui.dialog.header>
+                <div class="flex items-start justify-between gap-4">
+                    <h2 class="text-lg font-semibold text-content">{{ $drilldown['title'] }}</h2>
+                    <button type="button" wire:click="closeDrilldown" class="text-sm text-content-muted hover:text-content">
+                        {{ __('consumption_tax_summary.drilldown.close') }}
+                    </button>
+                </div>
+            </x-ui.dialog.header>
+
+            <x-ui.dialog.body class="max-h-[70vh] overflow-y-auto p-0">
+                @if (empty($drilldown['rows']))
+                    <p class="px-6 py-8 text-center text-sm text-content-muted">
+                        {{ __('consumption_tax_summary.drilldown.empty') }}
+                    </p>
+                @else
+                    <x-ui.table>
+                        <thead class="bg-surface-muted">
+                            <tr>
+                                <x-ui.table.th class="w-28">{{ __('consumption_tax_summary.drilldown.columns.date') }}</x-ui.table.th>
+                                <x-ui.table.th>{{ __('consumption_tax_summary.drilldown.columns.description') }}</x-ui.table.th>
+                                <x-ui.table.th>{{ __('consumption_tax_summary.drilldown.columns.counterparty') }}</x-ui.table.th>
+                                <x-ui.table.th>{{ __('consumption_tax_summary.drilldown.columns.account') }}</x-ui.table.th>
+                                <x-ui.table.th>{{ __('consumption_tax_summary.drilldown.columns.tax_type') }}</x-ui.table.th>
+                                <x-ui.table.th align="right">{{ __('consumption_tax_summary.drilldown.columns.gross') }}</x-ui.table.th>
+                                <x-ui.table.th align="right">{{ __('consumption_tax_summary.drilldown.columns.tax') }}</x-ui.table.th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($drilldown['rows'] as $row)
+                                <tr>
+                                    <x-ui.table.td class="tabular-nums whitespace-nowrap">{{ $row['date'] }}</x-ui.table.td>
+                                    <x-ui.table.td>{{ $row['description'] }}</x-ui.table.td>
+                                    <x-ui.table.td>{{ $row['counterparty_name'] ?? '—' }}</x-ui.table.td>
+                                    <x-ui.table.td>{{ $row['account_name'] }}</x-ui.table.td>
+                                    <x-ui.table.td class="text-xs text-content-muted">
+                                        {{ __('transactions.journal_form.tax_type_labels.'.$row['tax_type']) }}
+                                    </x-ui.table.td>
+                                    <x-ui.table.td align="right" class="tabular-nums">{{ $formatSignedAmount((int) $row['signed_gross_amount']) }}</x-ui.table.td>
+                                    <x-ui.table.td align="right" class="tabular-nums text-content-muted">{{ $formatSignedAmount((int) $row['signed_tax_amount']) }}</x-ui.table.td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                        <tfoot>
+                            <tr class="bg-surface-muted">
+                                <x-ui.table.td colspan="5" class="font-bold">{{ __('consumption_tax_summary.drilldown.total') }}</x-ui.table.td>
+                                <x-ui.table.td align="right" class="font-bold tabular-nums">{{ $formatSignedAmount($drilldown['totals']['gross']) }}</x-ui.table.td>
+                                <x-ui.table.td align="right" class="font-bold tabular-nums">{{ $formatSignedAmount($drilldown['totals']['tax']) }}</x-ui.table.td>
+                            </tr>
+                        </tfoot>
+                    </x-ui.table>
+                @endif
+            </x-ui.dialog.body>
+        @endif
+    </x-ui.dialog>
 </x-ui.page>

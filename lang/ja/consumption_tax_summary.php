@@ -154,4 +154,31 @@ return [
         'transitional_annual_cap' => '経過措置の年間累計上限（1億円）に達する可能性があります。',
         'small_purchase_business_requirement' => '少額特例は基準期間の課税売上高等の要件を満たす場合にのみ適用されます。',
     ],
+
+    'drilldown' => [
+        'title' => ':labels の内訳',
+        'scope_labels' => [
+            'sales' => '売上',
+            'purchases' => '仕入',
+            'expenses' => '経費',
+            'fixed_assets' => '固定資産',
+        ],
+        'bucket_labels' => [
+            'zero_rated' => '免税取引',
+            'exempt' => '非課税取引',
+            'out_of_scope' => '不課税取引',
+        ],
+        'close' => '閉じる',
+        'empty' => '対象取引はありません。',
+        'columns' => [
+            'date' => '日付',
+            'description' => '摘要',
+            'counterparty' => '取引先',
+            'account' => '勘定科目',
+            'tax_type' => '税区分',
+            'gross' => '税込',
+            'tax' => '消費税',
+        ],
+        'total' => '合計',
+    ],
 ];
