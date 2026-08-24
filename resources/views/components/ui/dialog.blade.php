@@ -5,12 +5,16 @@
 ])
 
 @php
-    $maxWidthClass = match ($maxWidth) {
-        '4xl' => 'max-w-4xl',
-        '3xl' => 'max-w-3xl',
-        '2xl' => 'max-w-2xl',
-        'xl' => 'max-w-xl',
-        default => 'max-w-2xl',
+    $widthClass = match ($maxWidth) {
+        'fit' => 'w-fit max-w-[calc(100vw-2rem)]',
+        '7xl' => 'w-full max-w-7xl',
+        '6xl' => 'w-full max-w-6xl',
+        '5xl' => 'w-full max-w-5xl',
+        '4xl' => 'w-full max-w-4xl',
+        '3xl' => 'w-full max-w-3xl',
+        '2xl' => 'w-full max-w-2xl',
+        'xl' => 'w-full max-w-xl',
+        default => 'w-full max-w-2xl',
     };
 @endphp
 
@@ -22,7 +26,7 @@
             <div class="fixed inset-0 bg-chrome/50"></div>
         @endif
 
-        <div class="relative mx-auto mb-6 w-full {{ $maxWidthClass }}">
+        <div class="relative mx-auto mb-6 {{ $widthClass }}">
             <div class="overflow-hidden rounded-modal border border-line bg-surface shadow-popover text-content">
                 {{ $slot }}
             </div>
