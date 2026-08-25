@@ -149,8 +149,29 @@ class ConsumptionTaxSummaryIndex extends Component
             ));
         }
 
+        if (isset($descriptor['invoice_class'])) {
+            $parts[] = implode(' / ', array_map(
+                fn (string $key): string => $this->invoiceClassLabel($key, $descriptor['deduction_reason'] ?? null),
+                $descriptor['invoice_class'],
+            ));
+        }
+
+        if (isset($descriptor['rule_period'])) {
+            $parts[] = implode(' / ', array_map(
+                fn (string $key): string => $this->rulePeriodLabel($key, $descriptor['deduction_reason'] ?? null),
+                $descriptor['rule_period'],
+            ));
+        }
+
+        if (isset($descriptor['deduction_reason'])) {
+            $parts[] = implode(' / ', array_map(
+                fn (string $key): string => __("consumption_tax_summary.drilldown.deduction_reason_labels.{$key}"),
+                $descriptor['deduction_reason'],
+            ));
+        }
+
         return __('consumption_tax_summary.drilldown.title', [
-            'labels' => implode(' ', $parts),
+            'labels' => implode(' ', array_values(array_unique(array_filter($parts, fn (string $part): bool => $part !== '')))),
         ]);
     }
 
@@ -185,5 +206,29 @@ class ConsumptionTaxSummaryIndex extends Component
         sort($normalized);
 
         return implode('|', $normalized);
+    }
+
+    /**
+     * @param  array<int, string>|null  $deductionReasons
+     */
+    private function invoiceClassLabel(string $invoiceClass, ?array $deductionReasons): string
+    {
+        if ($deductionReasons === ['small_purchase_special']) {
+            return '-';
+        }
+
+        return __("consumption_tax_summary.drilldown.invoice_class_labels.{$invoiceClass}");
+    }
+
+    /**
+     * @param  array<int, string>|null  $deductionReasons
+     */
+    private function rulePeriodLabel(string $rulePeriod, ?array $deductionReasons): string
+    {
+        if ($deductionReasons === ['small_purchase_special']) {
+            return __('consumption_tax_summary.drilldown.deduction_reason_labels.small_purchase_special');
+        }
+
+        return __("consumption_tax_summary.drilldown.rule_period_labels.{$rulePeriod}");
     }
 }

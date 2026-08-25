@@ -30,6 +30,7 @@
         $rateRows = [];
         if ($row['standard_rate']['gross_amount'] > 0 || $row['standard_rate']['tax_amount'] > 0) {
             $rateRows[] = [
+                'tax_type_group' => 'standard_rate',
                 'label' => '10%',
                 'gross' => (int) $row['standard_rate']['gross_amount'],
                 'tax' => (int) $row['standard_rate']['tax_amount'],
@@ -38,6 +39,7 @@
         }
         if ($row['reduced_rate']['gross_amount'] > 0 || $row['reduced_rate']['tax_amount'] > 0) {
             $rateRows[] = [
+                'tax_type_group' => 'reduced_rate',
                 'label' => '8%',
                 'gross' => (int) $row['reduced_rate']['gross_amount'],
                 'tax' => (int) $row['reduced_rate']['tax_amount'],
@@ -45,7 +47,7 @@
             ];
         }
         if ($rateRows === []) {
-            $rateRows[] = ['label' => '10%', 'gross' => 0, 'tax' => 0, 'tax_used' => 0];
+            $rateRows[] = ['tax_type_group' => 'standard_rate', 'label' => '10%', 'gross' => 0, 'tax' => 0, 'tax_used' => 0];
         }
 
         return $rateRows;
@@ -114,13 +116,13 @@
         };
     };
 
-    $purchaseMatrixRowDescriptor = static function (array $row, array $rateRow): ?array {
-        $taxTypes = match ($rateRow['label']) {
-            '10%' => [
+    $inputMatrixRowDescriptor = static function (string $scope, array $row, array $rateRow): ?array {
+        $taxTypes = match ($rateRow['tax_type_group'] ?? null) {
+            'standard_rate' => [
                 \App\Models\JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
                 \App\Models\JournalEntry::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
             ],
-            '8%' => [\App\Models\JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8],
+            'reduced_rate' => [\App\Models\JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8],
             default => [],
         };
 
@@ -129,7 +131,7 @@
         }
 
         return array_filter([
-            'scope' => 'purchases',
+            'scope' => $scope,
             'tax_type' => $taxTypes,
             'amount_class' => $row['amount_class'] ?? null,
             'invoice_class' => $row['invoice_class'] ?? null,
@@ -489,8 +491,8 @@
             {{-- 2-2 仕入内訳 / 2-3 経費内訳 (content-width card, 内部の2テーブルをfloat) --}}
             <div class="flex flex-wrap items-start gap-4">
             @foreach ([
-                ['index' => '2-2', 'heading_key' => 'purchase_heading', 'matrix' => $purchaseMatrix],
-                ['index' => '2-3', 'heading_key' => 'expense_heading', 'matrix' => $expenseMatrix],
+                ['index' => '2-2', 'scope' => 'purchases', 'heading_key' => 'purchase_heading', 'matrix' => $purchaseMatrix],
+                ['index' => '2-3', 'scope' => 'expenses', 'heading_key' => 'expense_heading', 'matrix' => $expenseMatrix],
             ] as $group)
                 @php
                     $matrix = $group['matrix'];
@@ -516,11 +518,7 @@
                                 </thead>
                                 <tbody>
                                     @foreach (['standard_rate', 'reduced_rate', 'tax_exempt', 'non_taxable', 'out_of_scope'] as $key)
-                                        @php
-                                            $rowDescriptor = $group['index'] === '2-2'
-                                                ? $taxBucketDescriptor('purchases', $key)
-                                                : null;
-                                        @endphp
+                                        @php $rowDescriptor = $taxBucketDescriptor($group['scope'], $key); @endphp
                                         <tr
                                             @if ($rowDescriptor)
                                                 wire:click="openDrilldown({{ \Illuminate\Support\Js::from($rowDescriptor) }})"
@@ -572,9 +570,7 @@
                                                 @endphp
                                                 @foreach ($rateRows as $rateRow)
                                                     @php
-                                                        $rowDescriptor = $group['index'] === '2-2'
-                                                            ? $purchaseMatrixRowDescriptor($row, $rateRow)
-                                                            : null;
+                                                        $rowDescriptor = $inputMatrixRowDescriptor($group['scope'], $row, $rateRow);
                                                     @endphp
                                                     <tr
                                                         @class([

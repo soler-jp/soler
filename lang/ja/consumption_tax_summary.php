@@ -168,6 +168,25 @@ return [
             'exempt' => '非課税取引',
             'out_of_scope' => '不課税取引',
         ],
+        'invoice_class_labels' => [
+            'not_applicable' => '制度開始前',
+            'with_invoice' => 'Invoiceあり',
+            'without_invoice' => 'Invoiceなし',
+        ],
+        'rule_period_labels' => [
+            '2023-10-01_to_2026-09-30' => '2023-10-01〜2026-09-30',
+            '2026-10-01_to_2028-09-30' => '2026-10-01〜2028-09-30',
+            '2028-10-01_to_2030-09-30' => '2028-10-01〜2030-09-30',
+            '2030-10-01_to_2031-09-30' => '2030-10-01〜2031-09-30',
+            '2031-10-01_or_later' => '2031-10-01以降',
+        ],
+        'deduction_reason_labels' => [
+            'invoice_class_full_deduction' => '全額控除',
+            'pre_invoice_system' => '制度開始前',
+            'small_purchase_special' => '少額特例',
+            'transitional_measure' => '経過措置',
+            'no_deduction' => '控除対象外',
+        ],
         'close' => '閉じる',
         'empty' => '対象取引はありません。',
         'columns' => [

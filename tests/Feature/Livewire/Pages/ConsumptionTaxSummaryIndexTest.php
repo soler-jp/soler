@@ -86,6 +86,33 @@ class ConsumptionTaxSummaryIndexTest extends TestCase
         ], $actor, new TransactionRegistrar);
     }
 
+    private function registerExpense(
+        FiscalYear $fiscalYear,
+        int $grossAmount,
+        string $description,
+        User $actor,
+        string $taxType = JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+        string $date = '2026-03-10',
+    ) {
+        return $fiscalYear->registerTransaction([
+            'date' => $date,
+            'description' => $description,
+        ], [
+            [
+                'sub_account_id' => $fiscalYear->businessUnit->getAccountByName('消耗品費')->subAccounts()->firstOrFail()->id,
+                'type' => JournalEntry::TYPE_DEBIT,
+                'gross_amount' => $grossAmount,
+                'tax_type' => $taxType,
+            ],
+            [
+                'sub_account_id' => $fiscalYear->businessUnit->getAccountByName('現金')->subAccounts()->firstOrFail()->id,
+                'type' => JournalEntry::TYPE_CREDIT,
+                'gross_amount' => $grossAmount,
+                'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            ],
+        ], $actor, new TransactionRegistrar);
+    }
+
     #[Test]
     public function 消費税集計ページが表示される(): void
     {
@@ -297,8 +324,63 @@ class ConsumptionTaxSummaryIndexTest extends TestCase
                 'deduction_reason' => ['small_purchase_special'],
             ])
             ->assertSee('少額特例仕入')
+            ->assertSee('仕入 10% 1万円未満 - 少額特例 の内訳')
             ->assertDontSee('通常仕入')
             ->assertDontSee('8パーセント仕入');
+    }
+
+    #[Test]
+    public function 経費10パーセント行のドリルダウンで該当取引だけが表示される(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user);
+        $fiscalYear = $unit->currentFiscalYear;
+
+        $this->registerExpense($fiscalYear, 3300, '10パーセント経費A', $user);
+        $this->registerExpense($fiscalYear, 5500, '10パーセント経費B', $user);
+        $this->registerExpense($fiscalYear, 1080, '8パーセント経費', $user, JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8);
+
+        Livewire::actingAs($user)
+            ->test(ConsumptionTaxSummaryIndex::class)
+            ->call('openDrilldown', [
+                'scope' => 'expenses',
+                'tax_type' => [
+                    JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+                    JournalEntry::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
+                ],
+            ])
+            ->assertSee('10パーセント経費A')
+            ->assertSee('10パーセント経費B')
+            ->assertDontSee('8パーセント経費');
+    }
+
+    #[Test]
+    public function 経費マトリクス行のドリルダウンで該当条件の取引だけが表示される(): void
+    {
+        $user = User::factory()->create();
+        $unit = $this->initializeUnit($user);
+        $fiscalYear = $unit->currentFiscalYear;
+
+        $this->registerExpense($fiscalYear, 9900, '少額特例経費', $user, date: '2026-04-10');
+        $this->registerExpense($fiscalYear, 11000, '通常経費', $user, date: '2026-04-11');
+        $this->registerExpense($fiscalYear, 1080, '8パーセント経費', $user, JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8, date: '2026-04-12');
+
+        Livewire::actingAs($user)
+            ->test(ConsumptionTaxSummaryIndex::class)
+            ->call('openDrilldown', [
+                'scope' => 'expenses',
+                'tax_type' => [
+                    JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+                    JournalEntry::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
+                ],
+                'amount_class' => ['below_ten_thousand_yen'],
+                'invoice_class' => ['not_applicable'],
+                'deduction_reason' => ['small_purchase_special'],
+            ])
+            ->assertSee('少額特例経費')
+            ->assertSee('経費 10% 1万円未満 - 少額特例 の内訳')
+            ->assertDontSee('通常経費')
+            ->assertDontSee('8パーセント経費');
     }
 
     #[Test]
