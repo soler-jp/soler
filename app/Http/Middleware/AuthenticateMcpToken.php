@@ -10,8 +10,6 @@ use Symfony\Component\HttpFoundation\Response;
 
 class AuthenticateMcpToken
 {
-    public const REQUEST_ATTRIBUTE_TOKEN = 'mcp_access_token';
-
     public function handle(Request $request, Closure $next): Response
     {
         $plainTextToken = $request->bearerToken();
@@ -33,7 +31,7 @@ class AuthenticateMcpToken
 
         Auth::setUser($token->user);
         $request->setUserResolver(fn (): ?\App\Models\User => $token->user);
-        $request->attributes->set(self::REQUEST_ATTRIBUTE_TOKEN, $token);
+        $request->attributes->set(McpAccessToken::CURRENT_REQUEST_ATTRIBUTE, $token);
 
         return $next($request);
     }

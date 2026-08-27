@@ -7,11 +7,14 @@ use Database\Factories\McpAccessTokenFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
 class McpAccessToken extends Model
 {
     public const PLAIN_TEXT_PREFIX = 'soler_mcp_';
+
+    public const CURRENT_REQUEST_ATTRIBUTE = 'mcp_access_token';
 
     /** @use HasFactory<McpAccessTokenFactory> */
     use HasFactory;
@@ -70,6 +73,19 @@ class McpAccessToken extends Model
             ->first();
 
         return $token?->isUsable() ? $token : null;
+    }
+
+    public static function current(): ?self
+    {
+        $request = request();
+
+        if (! $request instanceof Request) {
+            return null;
+        }
+
+        $token = $request->attributes->get(self::CURRENT_REQUEST_ATTRIBUTE);
+
+        return $token instanceof self ? $token : null;
     }
 
     public function isUsable(): bool
