@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 class Counterparty extends Model implements ResolvesBusinessUnit
@@ -139,6 +140,46 @@ class Counterparty extends Model implements ResolvesBusinessUnit
 
         $this->saveQuietly();
         $this->recordQualificationEvent($effectiveFrom);
+    }
+
+    /**
+     * @param  list<array{qualification_status: string, effective_from: Carbon}>  $history
+     */
+    public function replaceQualificationHistory(array $history, User $actor): void
+    {
+        $this->authorizeBusinessUnitAccess($this, $actor, 'この取引先の適格判定状態を変更する権限がありません。');
+
+        if ($history === []) {
+            throw new InvalidArgumentException('適格判定履歴は1件以上必要です。');
+        }
+
+        foreach ($history as $item) {
+            if (! in_array($item['qualification_status'], self::MUTABLE_QUALIFICATION_STATUSES, true)) {
+                throw new InvalidArgumentException('適格判定履歴には適格または非適格のみ指定できます。');
+            }
+        }
+
+        usort($history, fn (array $left, array $right): int => $left['effective_from']->getTimestamp() <=> $right['effective_from']->getTimestamp());
+
+        DB::transaction(function () use ($history): void {
+            $this->forceFill([
+                'qualification_status' => $history[array_key_last($history)]['qualification_status'],
+            ])->saveQuietly();
+
+            $this->qualificationEvents()
+                ->where('qualification_status', '!=', self::QUALIFICATION_STATUS_UNKNOWN)
+                ->delete();
+
+            $recordedAt = now();
+
+            foreach ($history as $item) {
+                $this->qualificationEvents()->create([
+                    'qualification_status' => $item['qualification_status'],
+                    'effective_from' => $item['effective_from'],
+                    'recorded_at' => $recordedAt,
+                ]);
+            }
+        });
     }
 
     /**

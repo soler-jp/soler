@@ -9,6 +9,24 @@
 - 特定日時点の判定を確認する
 - 取引先を定期取引計画の既定値として設定し、生成される予定取引へ自動付与する
 
+## 取引先を作成する
+
+取引先の作成は `BusinessUnit::createCounterparty()` を使います。
+
+```php
+use App\Models\Counterparty;
+
+$user = auth()->user();
+$businessUnit = $user->selectedBusinessUnitOrFail();
+
+$counterparty = $businessUnit->createCounterparty([
+    'name' => '株式会社サンプル',
+    'registration_number' => 'T1234567890123',
+    'qualification_status' => Counterparty::QUALIFICATION_STATUS_UNKNOWN,
+    'notes' => '初回登録',
+], $user);
+```
+
 ## 取引先の初期状態
 
 取引先を新規作成した直後の適格判定は `unknown` です。
@@ -23,10 +41,14 @@
 ```php
 use App\Models\Counterparty;
 
-$businessUnit = auth()->user()->selectedBusinessUnit;
+$user = auth()->user();
+$businessUnit = $user->selectedBusinessUnitOrFail();
 $counterparty = $businessUnit->counterparties()->findOrFail($id);
 
-$counterparty->setQualificationStatus(Counterparty::QUALIFICATION_STATUS_QUALIFIED);
+$counterparty->setQualificationStatus(
+    Counterparty::QUALIFICATION_STATUS_QUALIFIED,
+    $user,
+);
 ```
 
 登録できるのは `qualified` と `non_qualified` だけです。
@@ -34,7 +56,10 @@ $counterparty->setQualificationStatus(Counterparty::QUALIFICATION_STATUS_QUALIFI
 `unknown` は初期状態としてのみ使います。
 
 ```php
-$counterparty->setQualificationStatus(Counterparty::QUALIFICATION_STATUS_NON_QUALIFIED);
+$counterparty->setQualificationStatus(
+    Counterparty::QUALIFICATION_STATUS_NON_QUALIFIED,
+    $user,
+);
 ```
 
 ## 過去日にさかのぼって登録する
@@ -45,16 +70,47 @@ $counterparty->setQualificationStatus(Counterparty::QUALIFICATION_STATUS_NON_QUA
 use App\Models\Counterparty;
 use Carbon\Carbon;
 
-$businessUnit = auth()->user()->selectedBusinessUnit;
+$user = auth()->user();
+$businessUnit = $user->selectedBusinessUnitOrFail();
 $counterparty = $businessUnit->counterparties()->findOrFail($id);
 
 $counterparty->setQualificationStatus(
     Counterparty::QUALIFICATION_STATUS_QUALIFIED,
+    $user,
     Carbon::parse('2026-01-04'),
 );
 ```
 
 この場合は、3/12 に入力しても、1/4 から適格だった扱いにできます。
+
+## 適格判定履歴をまとめて置き換える
+
+履歴を複数期間まとめて更新する場合は `replaceQualificationHistory()` を使います。
+
+```php
+use App\Models\Counterparty;
+use Carbon\Carbon;
+
+$user = auth()->user();
+$businessUnit = $user->selectedBusinessUnitOrFail();
+$counterparty = $businessUnit->counterparties()->findOrFail($id);
+
+$counterparty->replaceQualificationHistory([
+    [
+        'qualification_status' => Counterparty::QUALIFICATION_STATUS_QUALIFIED,
+        'effective_from' => Carbon::parse('2026-01-01'),
+    ],
+    [
+        'qualification_status' => Counterparty::QUALIFICATION_STATUS_NON_QUALIFIED,
+        'effective_from' => Carbon::parse('2026-10-01'),
+    ],
+], $user);
+```
+
+- `history` は 1 件以上必要です
+- 各要素の `qualification_status` には `qualified` または `non_qualified` を指定します
+- `effective_from` の昇順に並べ替えて保存されます
+- `unknown` の履歴は置換対象に含めません
 
 ## ある日時点の状態を確認する
 

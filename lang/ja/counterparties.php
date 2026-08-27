@@ -19,6 +19,9 @@ return [
         'title' => '登録済み取引相手',
         'empty' => '取引相手はまだ登録されていません。',
         'usage_summary' => '取引: :transactions 件 / 定期プラン: :plans 件',
+        'history_item' => ':from〜:to :status',
+        'history_open_end' => '継続中',
+        'history_empty' => '履歴はまだ登録されていません。',
         'delete_confirm' => '削除すると元に戻せません。関連する取引の相手表示は空になります。',
     ],
 
@@ -27,6 +30,8 @@ return [
         'name' => '名称',
         'registration_number' => 'インボイス登録番号',
         'qualification_status' => '適格判定',
+        'qualification_history' => '適格判定履歴',
+        'period_start' => '開始日',
         'notes' => 'メモ',
         'usage' => '利用状況',
         'actions' => '操作',
@@ -46,12 +51,15 @@ return [
 
     'help' => [
         'qualification_status' => '一度「適格」「非適格」に確定した後は「未確認」には戻せません。',
+        'qualification_history' => '開始日順に「適格 / 非適格」の履歴を登録します。終了日は次の開始日の前日として扱われます。',
     ],
 
     'actions' => [
         'create' => '登録',
         'edit' => '編集',
         'update' => '更新',
+        'add_history' => '履歴を追加',
+        'remove_history' => '履歴を削除',
         'cancel' => 'キャンセル',
         'delete' => '削除',
         'delete_confirm' => '削除する',
@@ -87,5 +95,8 @@ return [
         'qualification_status_required' => '適格判定を選択してください。',
         'qualification_status_invalid' => '選択した適格判定が不正です。',
         'qualification_unknown_forbidden' => '一度「適格」「非適格」に確定した後は「未確認」には戻せません。',
+        'qualification_history_required' => '適格判定履歴を1件以上入力してください。',
+        'qualification_history_duplicate_dates' => '適格判定履歴の開始日は重複できません。',
+        'qualification_history_consecutive_statuses' => '同じ適格判定を連続して登録することはできません。',
     ],
 ];

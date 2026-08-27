@@ -1,4 +1,4 @@
-<div class="space-y-6">
+<div class="mx-auto w-full max-w-6xl space-y-6">
     @if ($noticeMessage !== null)
         <p class="rounded-card border border-status-success-border bg-status-success px-4 py-3 text-sm text-status-success-fg">
             {{ $noticeMessage }}
@@ -30,6 +30,8 @@
                                 @php
                                     $isViewing = in_array($counterparty->id, $viewingTransactionsIds, true);
                                     $viewDisabled = (int) $counterparty->transactions_count === 0;
+                                    $historyEvents = $counterparty->qualificationEvents->values();
+                                    $currentStatus = $counterparty->qualification_status;
                                 @endphp
                                 @if ($editingId === $counterparty->id)
                                     <tr class="bg-surface-muted/30" wire:key="counterparty-edit-{{ $counterparty->id }}">
@@ -56,33 +58,81 @@
                                                     </div>
                                                 </div>
 
-                                                <div>
-                                                    <label class="mb-1 block text-xs font-semibold text-content-muted">
-                                                        {{ __('counterparties.fields.qualification_status') }}
-                                                    </label>
-                                                    <div class="flex flex-wrap gap-2">
-                                                        @foreach ($qualificationStatuses as $option)
-                                                            @php
-                                                                $isCurrentUnknown = $counterparty->qualification_status === \App\Models\Counterparty::QUALIFICATION_STATUS_UNKNOWN;
-                                                                $isUnknownOption = $option['value'] === \App\Models\Counterparty::QUALIFICATION_STATUS_UNKNOWN;
-                                                                $isDisabled = $isUnknownOption && ! $isCurrentUnknown;
-                                                            @endphp
-                                                            <x-ui.button
-                                                                type="button"
-                                                                variant="{{ $editForm['qualification_status'] === $option['value'] ? 'primary' : 'secondary' }}"
-                                                                wire:click="$set('editForm.qualification_status', '{{ $option['value'] }}')"
-                                                                :disabled="$isDisabled"
-                                                            >
-                                                                {{ $option['label'] }}
-                                                            </x-ui.button>
-                                                        @endforeach
+                                                <div class="space-y-3">
+                                                    <div class="flex items-center justify-between gap-3">
+                                                        <p class="text-xs text-content-muted">
+                                                            {{ __('counterparties.help.qualification_history') }}
+                                                        </p>
+                                                        <x-ui.button type="button" variant="secondary" wire:click="addQualificationHistoryRow">
+                                                            {{ __('counterparties.actions.add_history') }}
+                                                        </x-ui.button>
                                                     </div>
-                                                    <p class="mt-1 text-xs text-content-muted">
-                                                        {{ __('counterparties.help.qualification_status') }}
-                                                    </p>
-                                                    @error('editForm.qualification_status')
-                                                        <p class="mt-1 text-xs text-status-danger-fg">{{ $message }}</p>
+
+                                                    @error('editForm.qualification_history')
+                                                        <p class="text-xs text-status-danger-fg">{{ $message }}</p>
                                                     @enderror
+
+                                                    <div class="space-y-3 overflow-x-auto">
+                                                        @forelse ($editForm['qualification_history'] as $index => $row)
+                                                            @if ($loop->first)
+                                                                <div class="inline-block min-w-fit overflow-hidden rounded-card border border-line bg-surface-muted/30 align-top">
+                                                            @endif
+                                                            <div class="grid gap-3 px-3 py-3 md:grid-cols-[auto_12rem_auto] md:items-end @if (! $loop->first) border-t border-line @endif">
+                                                                <div class="min-w-0 space-y-2">
+                                                                    @if ($loop->first)
+                                                                        <label class="block text-xs font-semibold text-content-muted">
+                                                                            {{ __('counterparties.fields.qualification_status') }}
+                                                                        </label>
+                                                                    @else
+                                                                        <label class="sr-only">
+                                                                            {{ __('counterparties.fields.qualification_status') }}
+                                                                        </label>
+                                                                    @endif
+                                                                    <x-ui.option-group
+                                                                        variant="segmented"
+                                                                        :options="$qualificationStatuses->pluck('label', 'value')->all()"
+                                                                        :selected="$row['qualification_status']"
+                                                                        wire-set="editForm.qualification_history.{{ $index }}.qualification_status"
+                                                                        class="w-fit max-w-full" />
+                                                                    @error("editForm.qualification_history.$index.qualification_status")
+                                                                        <p class="text-xs text-status-danger-fg">{{ $message }}</p>
+                                                                    @enderror
+                                                                </div>
+                                                                <div class="space-y-2">
+                                                                    @if ($loop->first)
+                                                                        <label class="block text-xs font-semibold text-content-muted">
+                                                                            {{ __('counterparties.fields.period_start') }}
+                                                                        </label>
+                                                                    @else
+                                                                        <label class="sr-only">
+                                                                            {{ __('counterparties.fields.period_start') }}
+                                                                        </label>
+                                                                    @endif
+                                                                    <x-ui.input type="date" wire:model="editForm.qualification_history.{{ $index }}.effective_from" class="w-full" />
+                                                                    @error("editForm.qualification_history.$index.effective_from")
+                                                                        <p class="text-xs text-status-danger-fg">{{ $message }}</p>
+                                                                    @enderror
+                                                                </div>
+                                                                <div class="flex items-end justify-end md:pb-[1px]">
+                                                                    @if ($loop->first)
+                                                                        <span class="block text-xs font-semibold text-transparent select-none">
+                                                                            {{ __('counterparties.fields.actions') }}
+                                                                        </span>
+                                                                    @endif
+                                                                    <x-ui.button type="button" variant="danger" wire:click="removeQualificationHistoryRow({{ $index }})" class="w-full whitespace-nowrap md:w-auto">
+                                                                        {{ __('counterparties.actions.remove_history') }}
+                                                                    </x-ui.button>
+                                                                </div>
+                                                            </div>
+                                                            @if ($loop->last)
+                                                                </div>
+                                                            @endif
+                                                        @empty
+                                                            <p class="rounded-card border border-line bg-surface-muted/30 px-3 py-3 text-sm text-content-muted">
+                                                                {{ __('counterparties.list.history_empty') }}
+                                                            </p>
+                                                        @endforelse
+                                                    </div>
                                                 </div>
 
                                                 <div>
@@ -119,7 +169,28 @@
                                             {{ $counterparty->registration_number ?: '—' }}
                                         </td>
                                         <td class="px-3 py-3 align-top text-content">
-                                            {{ __('counterparties.qualification_status.'.$counterparty->qualification_status) }}
+                                            <div>{{ __('counterparties.qualification_status.'.$currentStatus) }}</div>
+                                            @if ($historyEvents->isNotEmpty())
+                                                <div class="mt-2 space-y-1 text-xs text-content-muted">
+                                                    @foreach ($historyEvents as $historyIndex => $event)
+                                                        @php
+                                                            $nextEvent = $historyEvents->get($historyIndex + 1);
+                                                            $periodEnd = $nextEvent?->effective_from?->copy()->subDay()->format('Y-m-d');
+                                                        @endphp
+                                                        <p>
+                                                            {{ __('counterparties.list.history_item', [
+                                                                'from' => $event->effective_from->format('Y-m-d'),
+                                                                'to' => $periodEnd ?? __('counterparties.list.history_open_end'),
+                                                                'status' => __('counterparties.qualification_status.'.$event->qualification_status),
+                                                            ]) }}
+                                                        </p>
+                                                    @endforeach
+                                                </div>
+                                            @else
+                                                <p class="mt-1 text-xs text-content-muted">
+                                                    {{ __('counterparties.list.history_empty') }}
+                                                </p>
+                                            @endif
                                         </td>
                                         <td class="px-3 py-3 align-top text-content-muted">
                                             {{ __('counterparties.list.usage_summary', [

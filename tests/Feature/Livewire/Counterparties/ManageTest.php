@@ -8,6 +8,7 @@ use App\Models\JournalEntry;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\TransactionRegistrar;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -21,38 +22,81 @@ class ManageTest extends TestCase
     #[Test]
     public function 取引相手を編集して更新できる(): void
     {
+        Carbon::setTestNow('2026-08-25 09:00:00');
+
+        try {
+            $user = User::factory()->create();
+            $unit = $user->createBusinessUnitWithDefaults(['name' => '取引相手管理']);
+            $unit->createFiscalYear(2026, $user);
+
+            $counterparty = Counterparty::factory()->create([
+                'business_unit_id' => $unit->id,
+                'name' => '旧名称',
+                'registration_number' => null,
+                'notes' => null,
+            ]);
+
+            $this->actingAs($user);
+
+            Livewire::test(Manage::class)
+                ->call('edit', $counterparty->id)
+                ->assertSet('editingId', $counterparty->id)
+                ->set('editForm.name', '新名称')
+                ->set('editForm.registration_number', 'T9999999999999')
+                ->set('editForm.qualification_history.0.qualification_status', Counterparty::QUALIFICATION_STATUS_QUALIFIED)
+                ->set('editForm.qualification_history.0.effective_from', '2026-04-01')
+                ->set('editForm.notes', '更新後')
+                ->call('update')
+                ->assertHasNoErrors()
+                ->assertSet('editingId', null)
+                ->assertSee(__('counterparties.notices.updated'))
+                ->assertSee(__('counterparties.list.history_item', [
+                    'from' => '2026-04-01',
+                    'to' => __('counterparties.list.history_open_end'),
+                    'status' => __('counterparties.qualification_status.'.Counterparty::QUALIFICATION_STATUS_QUALIFIED),
+                ]));
+
+            $counterparty->refresh();
+
+            $this->assertSame('新名称', $counterparty->name);
+            $this->assertSame('T9999999999999', $counterparty->registration_number);
+            $this->assertSame('更新後', $counterparty->notes);
+            $this->assertSame(Counterparty::QUALIFICATION_STATUS_QUALIFIED, $counterparty->qualification_status);
+            $this->assertSame(2, $counterparty->qualificationEvents()->count());
+            $this->assertSame(
+                '2026-04-01',
+                $counterparty->qualificationEvents()
+                    ->where('qualification_status', Counterparty::QUALIFICATION_STATUS_QUALIFIED)
+                    ->latest('id')
+                    ->firstOrFail()
+                    ->effective_from
+                    ->toDateString(),
+            );
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    #[Test]
+    public function 未確定の取引相手は履歴なしで編集を開始できる(): void
+    {
         $user = User::factory()->create();
         $unit = $user->createBusinessUnitWithDefaults(['name' => '取引相手管理']);
         $unit->createFiscalYear(2026, $user);
 
         $counterparty = Counterparty::factory()->create([
             'business_unit_id' => $unit->id,
-            'name' => '旧名称',
-            'registration_number' => null,
-            'notes' => null,
+            'qualification_status' => Counterparty::QUALIFICATION_STATUS_UNKNOWN,
         ]);
 
         $this->actingAs($user);
 
         Livewire::test(Manage::class)
             ->call('edit', $counterparty->id)
-            ->assertSet('editingId', $counterparty->id)
-            ->set('editForm.name', '新名称')
-            ->set('editForm.registration_number', 'T9999999999999')
-            ->set('editForm.qualification_status', Counterparty::QUALIFICATION_STATUS_QUALIFIED)
-            ->set('editForm.notes', '更新後')
+            ->assertSet('editForm.qualification_history', [])
+            ->set('editForm.name', '未確定の相手')
             ->call('update')
-            ->assertHasNoErrors()
-            ->assertSet('editingId', null)
-            ->assertSee(__('counterparties.notices.updated'));
-
-        $counterparty->refresh();
-
-        $this->assertSame('新名称', $counterparty->name);
-        $this->assertSame('T9999999999999', $counterparty->registration_number);
-        $this->assertSame('更新後', $counterparty->notes);
-        $this->assertSame(Counterparty::QUALIFICATION_STATUS_QUALIFIED, $counterparty->qualification_status);
-        $this->assertGreaterThanOrEqual(2, $counterparty->qualificationEvents()->count());
+            ->assertHasNoErrors();
     }
 
     #[Test]
@@ -78,29 +122,92 @@ class ManageTest extends TestCase
     #[Test]
     public function 適格判定を確定後にunknownには戻せない(): void
     {
-        $user = User::factory()->create();
-        $unit = $user->createBusinessUnitWithDefaults(['name' => '取引相手管理']);
-        $unit->createFiscalYear(2026, $user);
+        Carbon::setTestNow('2026-08-25 09:00:00');
 
-        $counterparty = Counterparty::factory()->qualified()->create([
-            'business_unit_id' => $unit->id,
-        ]);
+        try {
+            $user = User::factory()->create();
+            $unit = $user->createBusinessUnitWithDefaults(['name' => '取引相手管理']);
+            $unit->createFiscalYear(2026, $user);
 
-        $eventsBefore = $counterparty->qualificationEvents()->count();
+            $counterparty = Counterparty::factory()->qualified()->create([
+                'business_unit_id' => $unit->id,
+            ]);
 
-        $this->actingAs($user);
+            $eventsBefore = $counterparty->qualificationEvents()->count();
 
-        Livewire::test(Manage::class)
-            ->call('edit', $counterparty->id)
-            ->set('editForm.qualification_status', Counterparty::QUALIFICATION_STATUS_UNKNOWN)
-            ->call('update')
-            ->assertHasErrors('editForm.qualification_status')
-            ->assertSet('editingId', $counterparty->id);
+            $this->actingAs($user);
 
-        $counterparty->refresh();
+            Livewire::test(Manage::class)
+                ->call('edit', $counterparty->id)
+                ->set('editForm.qualification_history', [])
+                ->call('update')
+                ->assertHasErrors('editForm.qualification_history')
+                ->assertSet('editingId', $counterparty->id);
 
-        $this->assertSame(Counterparty::QUALIFICATION_STATUS_QUALIFIED, $counterparty->qualification_status);
-        $this->assertSame($eventsBefore, $counterparty->qualificationEvents()->count());
+            $counterparty->refresh();
+
+            $this->assertSame(Counterparty::QUALIFICATION_STATUS_QUALIFIED, $counterparty->qualification_status);
+            $this->assertSame($eventsBefore, $counterparty->qualificationEvents()->count());
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    #[Test]
+    public function 複数期間の適格判定履歴を更新できる(): void
+    {
+        Carbon::setTestNow('2026-08-25 09:00:00');
+
+        try {
+            $user = User::factory()->create();
+            $unit = $user->createBusinessUnitWithDefaults(['name' => '取引相手管理']);
+            $unit->createFiscalYear(2026, $user);
+
+            $counterparty = Counterparty::factory()->qualified()->create([
+                'business_unit_id' => $unit->id,
+            ]);
+
+            $eventsBefore = $counterparty->qualificationEvents()->count();
+
+            $this->actingAs($user);
+
+            Livewire::test(Manage::class)
+                ->call('edit', $counterparty->id)
+                ->assertSet('editForm.qualification_history.0.qualification_status', Counterparty::QUALIFICATION_STATUS_QUALIFIED)
+                ->set('editForm.qualification_history.0.effective_from', '2026-01-01')
+                ->call('addQualificationHistoryRow')
+                ->set('editForm.qualification_history.1.qualification_status', Counterparty::QUALIFICATION_STATUS_NON_QUALIFIED)
+                ->set('editForm.qualification_history.1.effective_from', '2026-10-01')
+                ->call('update')
+                ->assertHasNoErrors()
+                ->assertSee(__('counterparties.list.history_item', [
+                    'from' => '2026-01-01',
+                    'to' => '2026-09-30',
+                    'status' => __('counterparties.qualification_status.'.Counterparty::QUALIFICATION_STATUS_QUALIFIED),
+                ]))
+                ->assertSee(__('counterparties.list.history_item', [
+                    'from' => '2026-10-01',
+                    'to' => __('counterparties.list.history_open_end'),
+                    'status' => __('counterparties.qualification_status.'.Counterparty::QUALIFICATION_STATUS_NON_QUALIFIED),
+                ]));
+
+            $counterparty->refresh();
+
+            $events = $counterparty->qualificationEvents()
+                ->where('qualification_status', '!=', Counterparty::QUALIFICATION_STATUS_UNKNOWN)
+                ->orderBy('effective_from')
+                ->get();
+
+            $this->assertSame(Counterparty::QUALIFICATION_STATUS_NON_QUALIFIED, $counterparty->qualification_status);
+            $this->assertCount(2, $events);
+            $this->assertSame(Counterparty::QUALIFICATION_STATUS_QUALIFIED, $events->get(0)?->qualification_status);
+            $this->assertSame('2026-01-01', $events->get(0)?->effective_from->toDateString());
+            $this->assertSame(Counterparty::QUALIFICATION_STATUS_NON_QUALIFIED, $events->get(1)?->qualification_status);
+            $this->assertSame('2026-10-01', $events->get(1)?->effective_from->toDateString());
+            $this->assertSame($eventsBefore + 1, $counterparty->qualificationEvents()->count());
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 
     #[Test]

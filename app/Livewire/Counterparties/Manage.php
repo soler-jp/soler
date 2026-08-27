@@ -6,8 +6,10 @@ use App\Models\Counterparty;
 use App\Models\JournalEntry;
 use App\Models\Transaction;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use LogicException;
 
@@ -18,7 +20,7 @@ class Manage extends Component
     public array $editForm = [
         'name' => '',
         'registration_number' => '',
-        'qualification_status' => Counterparty::QUALIFICATION_STATUS_UNKNOWN,
+        'qualification_history' => [],
         'notes' => '',
     ];
 
@@ -37,7 +39,7 @@ class Manage extends Component
         $this->editForm = [
             'name' => $counterparty->name,
             'registration_number' => (string) ($counterparty->registration_number ?? ''),
-            'qualification_status' => $counterparty->qualification_status,
+            'qualification_history' => $this->qualificationHistoryInputs($counterparty),
             'notes' => (string) ($counterparty->notes ?? ''),
         ];
         $this->resetErrorBag();
@@ -48,6 +50,17 @@ class Manage extends Component
     {
         $this->editingId = null;
         $this->resetErrorBag();
+    }
+
+    public function addQualificationHistoryRow(): void
+    {
+        $this->editForm['qualification_history'][] = $this->defaultQualificationHistoryRow();
+    }
+
+    public function removeQualificationHistoryRow(int $index): void
+    {
+        unset($this->editForm['qualification_history'][$index]);
+        $this->editForm['qualification_history'] = array_values($this->editForm['qualification_history']);
     }
 
     public function update(): void
@@ -62,23 +75,14 @@ class Manage extends Component
 
         $this->editForm['name'] = trim((string) $this->editForm['name']);
         $this->editForm['notes'] = trim((string) $this->editForm['notes']);
+        $this->editForm['qualification_history'] = $this->normalizeQualificationHistoryInputs($this->editForm['qualification_history'] ?? []);
 
         if (! $this->normalizeRegistrationNumberField('editForm.registration_number')) {
             return;
         }
 
-        $newStatus = (string) ($this->editForm['qualification_status'] ?? '');
-
-        if (
-            $newStatus === Counterparty::QUALIFICATION_STATUS_UNKNOWN
-            && $counterparty->qualification_status !== Counterparty::QUALIFICATION_STATUS_UNKNOWN
-        ) {
-            $this->addError('editForm.qualification_status', __('counterparties.validation.qualification_unknown_forbidden'));
-
-            return;
-        }
-
         $counterpartyId = $counterparty->id;
+        $historyWasConfirmed = $counterparty->qualification_status !== Counterparty::QUALIFICATION_STATUS_UNKNOWN;
 
         $validated = $this->validate([
             'editForm.name' => [
@@ -97,23 +101,31 @@ class Manage extends Component
                 },
             ],
             'editForm.registration_number' => ['nullable', 'string', 'max:20'],
-            'editForm.qualification_status' => ['required', 'in:'.implode(',', Counterparty::QUALIFICATION_STATUSES)],
+            'editForm.qualification_history' => [$historyWasConfirmed ? 'required' : 'nullable', 'array'],
+            'editForm.qualification_history.*.qualification_status' => ['required', 'in:'.implode(',', Counterparty::MUTABLE_QUALIFICATION_STATUSES)],
+            'editForm.qualification_history.*.effective_from' => ['required', 'date_format:Y-m-d'],
             'editForm.notes' => ['nullable', 'string'],
         ], attributes: $this->translatedAttributes(prefix: 'editForm'))['editForm'];
+
+        $historyInputs = array_values($validated['qualification_history'] ?? []);
+
+        try {
+            $history = $this->validatedQualificationHistory($historyInputs, $historyWasConfirmed);
+        } catch (ValidationException $exception) {
+            $this->setErrorBag($exception->validator->errors());
+
+            return;
+        }
 
         $counterparty->fill([
             'name' => $validated['name'],
             'registration_number' => $validated['registration_number'] ?: null,
             'notes' => $validated['notes'] ?: null,
         ]);
+        $counterparty->save();
 
-        $statusChanged = $counterparty->qualification_status !== $validated['qualification_status'];
-
-        if ($statusChanged) {
-            $counterparty->save();
-            $counterparty->setQualificationStatus($validated['qualification_status'], $actor);
-        } else {
-            $counterparty->save();
+        if ($history !== []) {
+            $counterparty->replaceQualificationHistory($history, $actor);
         }
 
         $this->editingId = null;
@@ -163,6 +175,13 @@ class Manage extends Component
         }
 
         $counterparties = $unit->counterparties()
+            ->with([
+                'qualificationEvents' => fn ($query) => $query
+                    ->where('qualification_status', '!=', Counterparty::QUALIFICATION_STATUS_UNKNOWN)
+                    ->orderBy('effective_from')
+                    ->orderBy('recorded_at')
+                    ->orderBy('id'),
+            ])
             ->withCount([
                 'transactions as transactions_count' => fn ($query) => $query
                     ->where('fiscal_year_id', $fiscalYear->id)
@@ -250,7 +269,7 @@ class Manage extends Component
      */
     private function qualificationStatusOptions(): Collection
     {
-        return collect(Counterparty::QUALIFICATION_STATUSES)
+        return collect(Counterparty::MUTABLE_QUALIFICATION_STATUSES)
             ->map(fn (string $status): array => [
                 'value' => $status,
                 'label' => __('counterparties.qualification_status.'.$status),
@@ -313,8 +332,121 @@ class Manage extends Component
         return [
             $prefix.'.name' => __('counterparties.fields.name'),
             $prefix.'.registration_number' => __('counterparties.fields.registration_number'),
-            $prefix.'.qualification_status' => __('counterparties.fields.qualification_status'),
+            $prefix.'.qualification_history' => __('counterparties.fields.qualification_history'),
+            $prefix.'.qualification_history.*.qualification_status' => __('counterparties.fields.qualification_status'),
+            $prefix.'.qualification_history.*.effective_from' => __('counterparties.fields.period_start'),
             $prefix.'.notes' => __('counterparties.fields.notes'),
+        ];
+    }
+
+    /**
+     * @return list<array{qualification_status: string, effective_from: string}>
+     */
+    private function qualificationHistoryInputs(Counterparty $counterparty): array
+    {
+        $history = $counterparty->qualificationEvents
+            ->reject(fn ($event): bool => $event->qualification_status === Counterparty::QUALIFICATION_STATUS_UNKNOWN)
+            ->map(fn ($event): array => [
+                'qualification_status' => $event->qualification_status,
+                'effective_from' => $event->effective_from->toDateString(),
+            ])
+            ->values()
+            ->all();
+
+        if ($history !== []) {
+            return $history;
+        }
+
+        if ($counterparty->qualification_status === Counterparty::QUALIFICATION_STATUS_UNKNOWN) {
+            return [];
+        }
+
+        return [$this->defaultQualificationHistoryRow()];
+    }
+
+    /**
+     * @return list<array{qualification_status: string, effective_from: string}>
+     */
+    private function normalizeQualificationHistoryInputs(mixed $history): array
+    {
+        if (! is_array($history)) {
+            return [];
+        }
+
+        $normalized = [];
+
+        foreach ($history as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+
+            $normalized[] = [
+                'qualification_status' => (string) ($row['qualification_status'] ?? ''),
+                'effective_from' => trim((string) ($row['effective_from'] ?? '')),
+            ];
+        }
+
+        return array_values($normalized);
+    }
+
+    /**
+     * @param  list<array{qualification_status: string, effective_from: string}>  $historyInputs
+     * @return list<array{qualification_status: string, effective_from: Carbon}>
+     */
+    private function validatedQualificationHistory(array $historyInputs, bool $historyWasConfirmed): array
+    {
+        if ($historyInputs === []) {
+            if ($historyWasConfirmed) {
+                throw ValidationException::withMessages([
+                    'editForm.qualification_history' => __('counterparties.validation.qualification_history_required'),
+                ]);
+            }
+
+            return [];
+        }
+
+        $history = collect($historyInputs)
+            ->map(fn (array $row): array => [
+                'qualification_status' => $row['qualification_status'],
+                'effective_from' => Carbon::createFromFormat('Y-m-d', $row['effective_from'])->startOfDay(),
+            ])
+            ->sortBy(fn (array $row): int => $row['effective_from']->getTimestamp())
+            ->values();
+
+        $duplicatedDates = $history
+            ->countBy(fn (array $row): string => $row['effective_from']->toDateString())
+            ->filter(fn (int $count): bool => $count > 1);
+
+        if ($duplicatedDates->isNotEmpty()) {
+            throw ValidationException::withMessages([
+                'editForm.qualification_history' => __('counterparties.validation.qualification_history_duplicate_dates'),
+            ]);
+        }
+
+        foreach ($history->values() as $index => $row) {
+            $previous = $history->get($index - 1);
+
+            if ($previous !== null && $previous['qualification_status'] === $row['qualification_status']) {
+                throw ValidationException::withMessages([
+                    "editForm.qualification_history.$index.qualification_status" => __('counterparties.validation.qualification_history_consecutive_statuses'),
+                ]);
+            }
+        }
+
+        /** @var list<array{qualification_status: string, effective_from: Carbon}> $validatedHistory */
+        $validatedHistory = $history->all();
+
+        return $validatedHistory;
+    }
+
+    /**
+     * @return array{qualification_status: string, effective_from: string}
+     */
+    private function defaultQualificationHistoryRow(): array
+    {
+        return [
+            'qualification_status' => Counterparty::QUALIFICATION_STATUS_QUALIFIED,
+            'effective_from' => now()->toDateString(),
         ];
     }
 }

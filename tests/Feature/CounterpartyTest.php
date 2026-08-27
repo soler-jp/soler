@@ -187,6 +187,46 @@ class CounterpartyTest extends TestCase
     }
 
     #[Test]
+    public function qualification_status履歴をまとめて置き換えられる(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-08-25 09:00:00'));
+
+        try {
+            $user = User::factory()->create();
+            $counterparty = $this->createCounterpartyForUser($user, [
+                'qualification_status' => Counterparty::QUALIFICATION_STATUS_QUALIFIED,
+            ]);
+
+            $counterparty->replaceQualificationHistory([
+                [
+                    'qualification_status' => Counterparty::QUALIFICATION_STATUS_QUALIFIED,
+                    'effective_from' => Carbon::parse('2026-01-01 00:00:00'),
+                ],
+                [
+                    'qualification_status' => Counterparty::QUALIFICATION_STATUS_NON_QUALIFIED,
+                    'effective_from' => Carbon::parse('2026-10-01 00:00:00'),
+                ],
+            ], $user);
+
+            $counterparty->refresh();
+
+            $events = $counterparty->qualificationEvents()
+                ->where('qualification_status', '!=', Counterparty::QUALIFICATION_STATUS_UNKNOWN)
+                ->orderBy('effective_from')
+                ->get();
+
+            $this->assertSame(Counterparty::QUALIFICATION_STATUS_NON_QUALIFIED, $counterparty->qualification_status);
+            $this->assertCount(2, $events);
+            $this->assertSame('2026-01-01', $events->get(0)?->effective_from->toDateString());
+            $this->assertSame(Counterparty::QUALIFICATION_STATUS_QUALIFIED, $events->get(0)?->qualification_status);
+            $this->assertSame('2026-10-01', $events->get(1)?->effective_from->toDateString());
+            $this->assertSame(Counterparty::QUALIFICATION_STATUS_NON_QUALIFIED, $events->get(1)?->qualification_status);
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    #[Test]
     public function unknownには変更できない()
     {
         $user = User::factory()->create();
