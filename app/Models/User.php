@@ -82,6 +82,14 @@ class User extends Authenticatable
         return $this->hasMany(SandboxSession::class);
     }
 
+    /**
+     * @return HasMany<McpAccessToken, $this>
+     */
+    public function mcpAccessTokens(): HasMany
+    {
+        return $this->hasMany(McpAccessToken::class);
+    }
+
     public function createBusinessUnitWithDefaults(array $attributes): BusinessUnit
     {
         return \DB::transaction(function () use ($attributes) {
