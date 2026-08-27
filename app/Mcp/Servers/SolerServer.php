@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Servers;
 
+use App\Mcp\Tools\GetProfitLossTool;
 use Laravel\Mcp\Server;
 use Laravel\Mcp\Server\Attributes\Instructions;
 use Laravel\Mcp\Server\Attributes\Name;
@@ -12,11 +13,12 @@ use Laravel\Mcp\Server\Attributes\Version;
 #[Instructions(<<<'EOT'
 Solerに記帳された会計データをAIクライアントから照会するためのMCPサーバーです。
 
-- 現時点では接続基盤のみを提供し、ツール・リソース・プロンプトはまだ公開していません。
-- 将来的に公開する機能も、初期方針として読み取り専用を前提にします。
+- すべてのツールは読み取り専用です。仕訳の作成・更新・削除はできません。
+- 税務上の適否判断は提供しません。返すのは記帳済みデータと集計値のみです。
 EOT)]
 class SolerServer extends Server
 {
     protected array $tools = [
+        GetProfitLossTool::class,
     ];
 }
