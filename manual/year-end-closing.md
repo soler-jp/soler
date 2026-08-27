@@ -289,17 +289,33 @@ $openingTransaction = app(FiscalYearRollover::class)
     ->rollover($fiscalYear, $nextFiscalYear, $user);
 ```
 
-`FiscalYearRollover` は翌期繰越の実行入口です。繰越元・繰越先の整合性と認可を検証し、繰越データを計算したうえで、内部で `OpeningEntryRegistrar::registerForRollover()` を呼んで期首仕訳を作成します。
+`FiscalYearRollover` は翌期繰越の実行入口です。繰越元・繰越先の整合性と認可を検証し、繰越データを計算したうえで、内部で次の 2 系統の期首仕訳を作成します。
 
-生成される期首仕訳は `OpeningEntryRegistrar` の通常の期首仕訳と同じ形式（1 伝票、`is_opening_entry = true`）です。
+- 固定資産以外の資産・負債・元入金調整: `OpeningEntryRegistrar::registerForRollover()`
+- 固定資産の期首簿価: `DepreciationService::registerRolloverOpeningEntry()`
+
+つまり、翌期の active な期首仕訳は 1 本とは限らず、固定資産がある場合は `opening_entry_type = general` と `opening_entry_type = fixed_asset` の 2 本に分かれます。
+
+固定資産側は資産ごとの期首簿価を借方行として並べ、貸方は元入金 1 行で合算します。
+同じ勘定科目に複数資産がぶら下がっていても、集約せず資産単位の行を維持します。
+
+取得日が翌年度以降の固定資産は、締めた年度末の帳簿にまだ載っていないため、rollover の fixed asset 期首仕訳には含まれません。
+その資産は取得年度の通常登録フローで扱います。
 
 ## 制約
 
 - 締めた年度は再オープンできません（初期実装では締め解除を提供しません）
 - 繰越元にできるのは締め済みの年度だけです
-- 翌年度にすでに期首仕訳がある場合、繰越はできません（期首仕訳は 1 年度 1 伝票のため）
+- 翌年度にすでに active な期首仕訳がある場合、繰越はできません
 - 締めた年度の誤りに後から気づいた場合は、当期（開いている年度）で修正仕訳を登録して対応します
 - 締めは翌年度を自動作成しません。必要なら別途 `createFiscalYear()` で翌年度を用意します
+
+## 固定資産に関する補足
+
+- `createFiscalYear()` は作成時に `DepreciationService::prepareEntriesFor()` を呼ぶため、翌年度の `DepreciationEntry` は先に作られます
+- その時点では rollover 用の fixed asset 期首仕訳はまだ無いので、`opening_transaction_id` が null の明細があります
+- `FiscalYearRollover` 実行時に fixed asset 期首仕訳を作成したあと、該当する `DepreciationEntry.opening_transaction_id` が埋め直されます
+- 翌年度に `opening_balance_override` を入れると、fixed asset 期首仕訳だけが改訂されます。general 側の期首仕訳は巻き込みません
 
 ## 補足
 
