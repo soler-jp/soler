@@ -179,6 +179,10 @@
             <p class="mt-0.5 truncate text-[12px] text-chrome-muted">{{ Auth::user()->email }}</p>
 
             <div class="mt-3 border-t border-chrome-muted/20 pt-3">
+                <a href="{{ route('profile') }}"
+                    class="flex items-center px-0 py-1.5 text-left text-[13px] text-chrome-fg transition hover:text-chrome-fg">
+                    {{ __('navigation.profile') }}
+                </a>
 
                 <form method="POST" action="{{ route('logout') }}">
                     @csrf
@@ -264,6 +268,10 @@
             <div class="text-[12px] text-chrome-muted">{{ Auth::user()->email }}</div>
 
             <div class="mt-2 space-y-1">
+                <a href="{{ route('profile') }}"
+                    class="block border-l-[3px] border-transparent px-4 py-2.5 text-sm text-chrome-fg transition hover:border-chrome-muted/40 hover:bg-chrome-hover">
+                    {{ __('navigation.profile') }}
+                </a>
 
                 <form method="POST" action="{{ route('logout') }}">
                     @csrf

@@ -25,6 +25,7 @@ return [
     'blue_return_pdf' => '青色申告決算書PDF',
 
     'section_settings' => 'Settings',
+    'profile' => 'プロフィール',
     'fiscal_years' => '年度管理',
     'payment_locations' => '入出金の場所',
 
