@@ -5,8 +5,9 @@ namespace App\Mcp\Tools\Concerns;
 use App\Models\BusinessUnit;
 use App\Models\FiscalYear;
 use App\Models\McpAccessToken;
-use App\Models\User;
+use Illuminate\Http\Request as HttpRequest;
 use Laravel\Mcp\Request;
+use LogicException;
 
 /**
  * TODO: 将来 MCP 以外のレイヤでも同じ解決ロジックが重複し始めたら、
@@ -16,14 +17,13 @@ trait InteractsWithFiscalYears
 {
     protected function resolveBusinessUnit(Request $request): ?BusinessUnit
     {
-        // TODO: McpAccessToken::current() も引数で Request を受ける形に揃えるか検討する。
-        $user = $request->user();
+        $token = $this->resolveCurrentToken($request);
 
-        if (! $user instanceof User) {
+        if (! $token instanceof McpAccessToken) {
             return null;
         }
 
-        return $user->selectedBusinessUnit;
+        return $token->businessUnit;
     }
 
     protected function resolveFiscalYear(BusinessUnit $businessUnit, ?int $year): ?FiscalYear
@@ -38,12 +38,38 @@ trait InteractsWithFiscalYears
             ?? $businessUnit->fiscalYears()->orderByDesc('year')->first();
     }
 
-    protected function isOutsideTokenScope(FiscalYear $fiscalYear): bool
+    protected function isOutsideTokenScope(Request $request, FiscalYear $fiscalYear): bool
     {
-        $token = McpAccessToken::current();
+        $token = $this->resolveCurrentToken($request);
 
         return ! $token instanceof McpAccessToken
             || ! $token->allowsYear($fiscalYear->year);
+    }
+
+    private function resolveCurrentToken(Request $request): ?McpAccessToken
+    {
+        // Laravel\Mcp\Request には HTTP attributes が無いため、
+        // token 自体は現在の Illuminate request から取得する。
+        $httpRequest = request();
+
+        if (! $httpRequest instanceof HttpRequest) {
+            return null;
+        }
+
+        $mcpUser = $request->user();
+        $httpUser = $httpRequest->user();
+
+        if (
+            $mcpUser !== null
+            && $httpUser !== null
+            && $mcpUser->getAuthIdentifier() !== $httpUser->getAuthIdentifier()
+        ) {
+            throw new LogicException('MCP request user and HTTP request user diverged.');
+        }
+
+        $token = $httpRequest->attributes->get(McpAccessToken::CURRENT_REQUEST_ATTRIBUTE);
+
+        return $token instanceof McpAccessToken ? $token : null;
     }
 
     /**

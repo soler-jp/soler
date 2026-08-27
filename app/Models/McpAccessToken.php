@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Carbon\CarbonInterface;
 use Database\Factories\McpAccessTokenFactory;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -21,6 +22,7 @@ class McpAccessToken extends Model
 
     protected $fillable = [
         'user_id',
+        'business_unit_id',
         'name',
         'token',
         'scope_years',
@@ -44,19 +46,30 @@ class McpAccessToken extends Model
         return $this->belongsTo(User::class);
     }
 
+    public function businessUnit(): BelongsTo
+    {
+        return $this->belongsTo(BusinessUnit::class);
+    }
+
     /**
      * @param  array<int, int>|null  $scopeYears
      * @return array{token: self, plainTextToken: string}
      */
     public static function issue(
         User $user,
+        BusinessUnit $businessUnit,
         string $name,
         ?array $scopeYears,
         ?CarbonInterface $expiresAt,
     ): array {
+        if (! $businessUnit->canAccess($user)) {
+            throw new AuthorizationException('所属していない事業体のアクセストークンは発行できません。');
+        }
+
         $plainTextToken = self::PLAIN_TEXT_PREFIX.Str::random(48);
 
         $token = $user->mcpAccessTokens()->create([
+            'business_unit_id' => $businessUnit->id,
             'name' => $name,
             'token' => hash('sha256', $plainTextToken),
             'scope_years' => $scopeYears,
@@ -69,6 +82,7 @@ class McpAccessToken extends Model
     public static function findUsableByPlainTextToken(string $plainTextToken): ?self
     {
         $token = self::query()
+            ->with(['user', 'businessUnit'])
             ->where('token', hash('sha256', $plainTextToken))
             ->first();
 

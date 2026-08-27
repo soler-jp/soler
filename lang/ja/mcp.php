@@ -4,7 +4,7 @@ return [
     'tokens' => [
         'heading' => 'MCPアクセストークン',
         'description' => 'AIクライアントが Soler の会計データを参照するためのトークンを発行・失効します。',
-        'selected_business_unit_warning' => '現在選択中の事業体がありません。発行はできますが、年度スコープの選択や MCP ツールの動作確認には事業体の選択が必要です。',
+        'selected_business_unit_warning' => '現在選択中の事業体がありません。MCPアクセストークンは事業体に紐づくため、先に対象の事業体を選択してください。',
         'plain_text' => [
             'heading' => '発行したトークン',
             'description' => 'この平文トークンは発行直後にしか表示されません。接続先へ登録する前に控えてください。',
@@ -21,7 +21,7 @@ return [
             'expires_at' => '有効期限',
             'expires_at_help' => '未設定なら期限なしです。',
             'scope_years' => '参照できる年度',
-            'scope_years_help' => ':business_unit で参照を許可する年度だけを選びます。未選択なら全年度を許可します。',
+            'scope_years_help' => 'このトークンは :business_unit に紐づきます。参照を許可する年度だけを選びます。未選択ならこの事業体の全年度を許可します。',
             'scope_years_without_business_unit' => '事業体が未選択のため年度スコープは指定できません。',
         ],
         'actions' => [
@@ -39,6 +39,7 @@ return [
             'expires_at_date' => '有効期限は日付で指定してください。',
             'expires_at_after_or_equal' => '有効期限は今日以降の日付で指定してください。',
             'scope_years_in' => '参照年度は選択中の事業体に存在する年度から選んでください。',
+            'business_unit_required' => 'アクセストークンを発行するには、対象の事業体を選択してください。',
         ],
         'connection' => [
             'heading' => '接続情報',
@@ -52,6 +53,7 @@ return [
             'created_at' => '発行日時: :date',
             'columns' => [
                 'name' => '用途',
+                'business_unit' => '事業体',
                 'scope' => '年度スコープ',
                 'expires_at' => '有効期限',
                 'last_used_at' => '最終使用',

@@ -32,8 +32,15 @@ class McpAccessTokenManager extends Component
     public function issueToken(): void
     {
         $user = auth()->user();
+        $businessUnit = $this->selectedBusinessUnit();
 
         abort_unless($user instanceof User, 403);
+
+        if (! $businessUnit instanceof BusinessUnit) {
+            $this->addError('businessUnit', __('mcp.tokens.validation.business_unit_required'));
+
+            return;
+        }
 
         $validated = $this->validate($this->rules(), $this->messages());
 
@@ -46,6 +53,7 @@ class McpAccessTokenManager extends Component
 
         $issued = McpAccessToken::issue(
             $user,
+            $businessUnit,
             $validated['tokenName'],
             $scopeYears === [] ? null : $scopeYears,
             filled($validated['expiresAt'] ?? null)
@@ -134,6 +142,7 @@ class McpAccessTokenManager extends Component
         }
 
         return $user->mcpAccessTokens()
+            ->with('businessUnit')
             ->latest()
             ->get();
     }

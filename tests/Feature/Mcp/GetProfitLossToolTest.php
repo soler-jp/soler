@@ -97,16 +97,20 @@ class GetProfitLossToolTest extends TestCase
     }
 
     #[Test]
-    public function 選択中の事業体がない場合はエラーを返す(): void
+    public function トークン発行後に選択中の事業体が変わってもトークン側の事業体を使う(): void
     {
         $this->bindCurrentToken([2025]);
-        $this->user->forceFill(['current_business_unit_id' => null])->save();
+        $otherUnit = $this->user->createBusinessUnitWithDefaults(['name' => '別の事業体']);
+        $otherUnit->createFiscalYear(2025, $this->user);
 
         $response = SolerServer::actingAs($this->user->fresh())->tool(GetProfitLossTool::class, []);
 
-        $response->assertHasErrors([
-            '選択中の事業体が見つかりません。Solerで対象の事業体を選択してください。',
-        ]);
+        $response->assertOk()
+            ->assertStructuredContent(fn ($json) => $json
+                ->where('fiscal_year.year', 2025)
+                ->where('totals.revenue', 10000)
+                ->where('totals.expense', 3000)
+                ->etc());
     }
 
     #[Test]
@@ -204,7 +208,7 @@ class GetProfitLossToolTest extends TestCase
 
     private function bindCurrentToken(?array $scopeYears): void
     {
-        $token = McpAccessToken::issue($this->user, 'テスト用', $scopeYears, now()->addDay())['token'];
+        $token = McpAccessToken::issue($this->user, $this->unit, 'テスト用', $scopeYears, now()->addDay())['token'];
 
         request()->attributes->set(McpAccessToken::CURRENT_REQUEST_ATTRIBUTE, $token);
     }

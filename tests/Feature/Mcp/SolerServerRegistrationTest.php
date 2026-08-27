@@ -27,7 +27,8 @@ class SolerServerRegistrationTest extends TestCase
     public function mcpサーバーの初期化エンドポイントが公開されている(): void
     {
         $user = User::factory()->create();
-        $issued = McpAccessToken::issue($user, '接続確認用', null, now()->addDay());
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '接続確認事業体']);
+        $issued = McpAccessToken::issue($user, $unit, '接続確認用', null, now()->addDay());
 
         $response = $this->postJson('/mcp/soler', self::INITIALIZE_PAYLOAD, [
             'Authorization' => 'Bearer '.$issued['plainTextToken'],

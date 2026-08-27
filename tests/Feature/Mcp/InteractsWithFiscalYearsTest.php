@@ -7,8 +7,10 @@ use App\Models\BusinessUnit;
 use App\Models\FiscalYear;
 use App\Models\McpAccessToken;
 use App\Models\User;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Mcp\Request;
+use LogicException;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -26,28 +28,29 @@ class InteractsWithFiscalYearsTest extends TestCase
     }
 
     #[Test]
-    public function 選択中の事業体を優先して解決する(): void
+    public function トークンに紐づく事業体を解決する(): void
     {
         $helper = new InteractsWithFiscalYearsTestHelper;
         $user = User::factory()->create();
         $firstUnit = $user->createBusinessUnitWithDefaults(['name' => '第一事業体']);
         $secondUnit = $user->createBusinessUnitWithDefaults(['name' => '第二事業体']);
+        $token = McpAccessToken::issue($user, $firstUnit, '第一事業体トークン', null, now()->addDay())['token'];
 
         $this->actingAs($user);
+        request()->attributes->set(McpAccessToken::CURRENT_REQUEST_ATTRIBUTE, $token);
 
         $resolved = $helper->resolveBusinessUnitPublic(new Request);
 
-        $this->assertTrue($resolved?->is($secondUnit));
-        $this->assertFalse($resolved?->is($firstUnit));
+        $this->assertTrue($resolved?->is($firstUnit));
+        $this->assertFalse($resolved?->is($secondUnit));
     }
 
     #[Test]
-    public function 選択中の事業体がない場合は解決しない(): void
+    public function トークンがない場合は事業体を解決しない(): void
     {
         $helper = new InteractsWithFiscalYearsTestHelper;
         $user = User::factory()->create();
         $user->createBusinessUnitWithDefaults(['name' => '所属事業体']);
-        $user->forceFill(['current_business_unit_id' => null])->save();
 
         $this->actingAs($user);
 
@@ -93,12 +96,12 @@ class InteractsWithFiscalYearsTest extends TestCase
         $unit = $user->createBusinessUnitWithDefaults(['name' => 'スコープ事業体']);
         $fiscalYear2024 = $unit->createFiscalYear(2024, $user);
         $fiscalYear2025 = $unit->createFiscalYear(2025, $user);
-        $token = McpAccessToken::issue($user, '2024のみ', [2024], now()->addDay())['token'];
+        $token = McpAccessToken::issue($user, $unit, '2024のみ', [2024], now()->addDay())['token'];
 
         request()->attributes->set(McpAccessToken::CURRENT_REQUEST_ATTRIBUTE, $token);
 
-        $this->assertFalse($helper->isOutsideTokenScopePublic($fiscalYear2024));
-        $this->assertTrue($helper->isOutsideTokenScopePublic($fiscalYear2025));
+        $this->assertFalse($helper->isOutsideTokenScopePublic(new Request, $fiscalYear2024));
+        $this->assertTrue($helper->isOutsideTokenScopePublic(new Request, $fiscalYear2025));
     }
 
     #[Test]
@@ -109,7 +112,26 @@ class InteractsWithFiscalYearsTest extends TestCase
         $unit = $user->createBusinessUnitWithDefaults(['name' => '未認証スコープ事業体']);
         $fiscalYear = $unit->createFiscalYear(2025, $user);
 
-        $this->assertTrue($helper->isOutsideTokenScopePublic($fiscalYear));
+        $this->assertTrue($helper->isOutsideTokenScopePublic(new Request, $fiscalYear));
+    }
+
+    #[Test]
+    public function mcp_requestとhttp_requestのユーザーが食い違う場合は例外を投げる(): void
+    {
+        $helper = new InteractsWithFiscalYearsTestHelper;
+        $httpUser = User::factory()->create();
+        $mcpUser = User::factory()->create();
+        $unit = $httpUser->createBusinessUnitWithDefaults(['name' => '不整合確認事業体']);
+        $token = McpAccessToken::issue($httpUser, $unit, '不整合確認トークン', [2025], now()->addDay())['token'];
+        $unit->createFiscalYear(2025, $httpUser);
+
+        request()->setUserResolver(fn (): User => $httpUser);
+        request()->attributes->set(McpAccessToken::CURRENT_REQUEST_ATTRIBUTE, $token);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('MCP request user and HTTP request user diverged.');
+
+        $helper->resolveBusinessUnitPublic(new FakeMcpRequest($mcpUser));
     }
 
     #[Test]
@@ -143,9 +165,9 @@ class InteractsWithFiscalYearsTestHelper
         return $this->resolveFiscalYear($businessUnit, $year);
     }
 
-    public function isOutsideTokenScopePublic(FiscalYear $fiscalYear): bool
+    public function isOutsideTokenScopePublic(Request $request, FiscalYear $fiscalYear): bool
     {
-        return $this->isOutsideTokenScope($fiscalYear);
+        return $this->isOutsideTokenScope($request, $fiscalYear);
     }
 
     /**
@@ -154,5 +176,23 @@ class InteractsWithFiscalYearsTestHelper
     public function fiscalYearSummaryPublic(FiscalYear $fiscalYear): array
     {
         return $this->fiscalYearSummary($fiscalYear);
+    }
+}
+
+class FakeMcpRequest extends Request
+{
+    public function __construct(
+        private readonly ?Authenticatable $authenticatedUser,
+        array $arguments = [],
+        ?string $sessionId = null,
+        ?array $meta = null,
+        ?string $uri = null,
+    ) {
+        parent::__construct($arguments, $sessionId, $meta, $uri);
+    }
+
+    public function user(?string $guard = null): ?Authenticatable
+    {
+        return $this->authenticatedUser;
     }
 }

@@ -38,6 +38,7 @@ class McpAccessTokenManagerTest extends TestCase
 
         $this->assertNotSame('', $token->token);
         $this->assertSame('Claude Desktop', $token->name);
+        $this->assertSame($unit->id, $token->business_unit_id);
         $this->assertSame([2025], $token->scope_years);
         $this->assertSame('2026-08-31 23:59:59', $token->expires_at?->format('Y-m-d H:i:s'));
     }
@@ -70,6 +71,21 @@ class McpAccessTokenManagerTest extends TestCase
     }
 
     #[Test]
+    public function 事業体が未選択ならトークンを発行できない(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        Livewire::test(McpAccessTokenManager::class)
+            ->set('tokenName', 'Claude Desktop')
+            ->call('issueToken')
+            ->assertHasErrors(['businessUnit'])
+            ->assertSee(__('mcp.tokens.validation.business_unit_required'));
+
+        $this->assertDatabaseCount('mcp_access_tokens', 0);
+    }
+
+    #[Test]
     public function 事業体はあるが年度がなければ年度未作成の案内を表示する(): void
     {
         $user = User::factory()->create();
@@ -85,9 +101,10 @@ class McpAccessTokenManagerTest extends TestCase
     public function トークンを失効できる(): void
     {
         $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'MCPテスト事業']);
         $this->actingAs($user);
 
-        $issued = McpAccessToken::issue($user, 'Claude Desktop', [2025], now()->addDay());
+        $issued = McpAccessToken::issue($user, $unit, 'Claude Desktop', [2025], now()->addDay());
         $token = $issued['token'];
 
         Livewire::test(McpAccessTokenManager::class)

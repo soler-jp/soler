@@ -46,7 +46,7 @@ class GetProfitLossTool extends Tool
             return Response::error('指定された年度が見つかりません。');
         }
 
-        if ($this->isOutsideTokenScope($fiscalYear)) {
+        if ($this->isOutsideTokenScope($request, $fiscalYear)) {
             return Response::error('この年度はアクセストークンの参照範囲外です。参照範囲は事業主がトークン発行時に設定しています。');
         }
 

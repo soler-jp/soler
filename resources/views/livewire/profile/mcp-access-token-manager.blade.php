@@ -8,6 +8,10 @@
         <x-ui.alert variant="success">{{ $noticeMessage }}</x-ui.alert>
     @endif
 
+    @if ($errors->has('businessUnit'))
+        <x-ui.alert variant="danger">{{ $errors->first('businessUnit') }}</x-ui.alert>
+    @endif
+
     @if ($plainTextToken)
         <x-ui.alert>
             <div class="space-y-2">
@@ -77,7 +81,7 @@
                 </x-ui.field>
 
                 <div class="flex flex-wrap items-center gap-3">
-                    <x-ui.button type="submit" variant="confirm" wire:loading.attr="disabled">
+                    <x-ui.button type="submit" variant="confirm" wire:loading.attr="disabled" :disabled="$selectedBusinessUnit === null">
                         <span wire:loading.remove wire:target="issueToken">{{ __('mcp.tokens.actions.issue') }}</span>
                         <span wire:loading wire:target="issueToken">{{ __('mcp.tokens.actions.issuing') }}</span>
                     </x-ui.button>
@@ -108,6 +112,7 @@
                 <thead class="bg-surface-muted">
                     <tr>
                         <x-ui.table.th>{{ __('mcp.tokens.list.columns.name') }}</x-ui.table.th>
+                        <x-ui.table.th>{{ __('mcp.tokens.list.columns.business_unit') }}</x-ui.table.th>
                         <x-ui.table.th>{{ __('mcp.tokens.list.columns.scope') }}</x-ui.table.th>
                         <x-ui.table.th>{{ __('mcp.tokens.list.columns.expires_at') }}</x-ui.table.th>
                         <x-ui.table.th>{{ __('mcp.tokens.list.columns.last_used_at') }}</x-ui.table.th>
@@ -123,6 +128,9 @@
                                     <p class="font-semibold">{{ $token->name }}</p>
                                     <p class="text-xs text-content-muted">{{ __('mcp.tokens.list.created_at', ['date' => $token->created_at->format('Y-m-d H:i')]) }}</p>
                                 </div>
+                            </x-ui.table.td>
+                            <x-ui.table.td>
+                                {{ $token->businessUnit->name }}
                             </x-ui.table.td>
                             <x-ui.table.td>
                                 @if ($token->scope_years === null)
@@ -167,7 +175,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <x-ui.table.td colspan="6" class="py-10 text-center text-content-muted">
+                            <x-ui.table.td colspan="7" class="py-10 text-center text-content-muted">
                                 {{ __('mcp.tokens.list.empty') }}
                             </x-ui.table.td>
                         </tr>

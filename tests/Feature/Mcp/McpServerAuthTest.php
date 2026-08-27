@@ -47,7 +47,8 @@ class McpServerAuthTest extends TestCase
     public function 有効なトークンでアクセスでき最終使用日時が記録される(): void
     {
         $user = User::factory()->create();
-        $issued = McpAccessToken::issue($user, 'テスト用', null, now()->addDay());
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '認証テスト事業体']);
+        $issued = McpAccessToken::issue($user, $unit, 'テスト用', null, now()->addDay());
 
         $this->postJson('/mcp/soler', self::INITIALIZE_PAYLOAD, [
             'Authorization' => 'Bearer '.$issued['plainTextToken'],
@@ -60,7 +61,8 @@ class McpServerAuthTest extends TestCase
     public function 失効させたトークンではアクセスできない(): void
     {
         $user = User::factory()->create();
-        $issued = McpAccessToken::issue($user, 'テスト用', null, null);
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '失効テスト事業体']);
+        $issued = McpAccessToken::issue($user, $unit, 'テスト用', null, null);
         $issued['token']->revoke();
 
         $response = $this->postJson('/mcp/soler', self::INITIALIZE_PAYLOAD, [
