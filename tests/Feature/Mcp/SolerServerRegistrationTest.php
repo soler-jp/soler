@@ -2,11 +2,16 @@
 
 namespace Tests\Feature\Mcp;
 
+use App\Models\McpAccessToken;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 class SolerServerRegistrationTest extends TestCase
 {
+    use RefreshDatabase;
+
     private const INITIALIZE_PAYLOAD = [
         'jsonrpc' => '2.0',
         'id' => 1,
@@ -21,7 +26,12 @@ class SolerServerRegistrationTest extends TestCase
     #[Test]
     public function mcpサーバーの初期化エンドポイントが公開されている(): void
     {
-        $response = $this->postJson('/mcp/soler', self::INITIALIZE_PAYLOAD);
+        $user = User::factory()->create();
+        $issued = McpAccessToken::issue($user, '接続確認用', null, now()->addDay());
+
+        $response = $this->postJson('/mcp/soler', self::INITIALIZE_PAYLOAD, [
+            'Authorization' => 'Bearer '.$issued['plainTextToken'],
+        ]);
 
         $response->assertOk()
             ->assertJsonPath('result.serverInfo.name', 'Soler');
