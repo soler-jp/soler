@@ -8,6 +8,7 @@
         "php": "^8.4",
         "blade-ui-kit/blade-heroicons": "^2.6",
         "laravel/framework": "^13.0",
+        "laravel/mcp": "^0.8.2",
         "laravel/tinker": "^3.0",
         "livewire/livewire": "^3.6",
         "tecnickcom/tcpdf": "^6.8"
