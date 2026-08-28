@@ -5,6 +5,7 @@ namespace App\Mcp\Tools\Concerns;
 use App\Models\BusinessUnit;
 use App\Models\FiscalYear;
 use App\Models\McpAccessToken;
+use App\Models\User;
 use Illuminate\Http\Request as HttpRequest;
 use Laravel\Mcp\Request;
 use LogicException;
@@ -15,15 +16,26 @@ use LogicException;
  */
 trait InteractsWithFiscalYears
 {
-    protected function resolveBusinessUnit(Request $request): ?BusinessUnit
+    protected function resolveBusinessUnit(Request $request): BusinessUnit
     {
         $token = $this->resolveCurrentToken($request);
 
         if (! $token instanceof McpAccessToken) {
-            return null;
+            throw new LogicException('MCP access token could not be resolved.');
+        }
+
+        if (! $token->businessUnit instanceof BusinessUnit) {
+            throw new LogicException('MCP access token business unit could not be resolved.');
         }
 
         return $token->businessUnit;
+    }
+
+    protected function resolveActor(Request $request): ?User
+    {
+        $user = $request->user();
+
+        return $user instanceof User ? $user : null;
     }
 
     protected function resolveFiscalYear(BusinessUnit $businessUnit, ?int $year): ?FiscalYear

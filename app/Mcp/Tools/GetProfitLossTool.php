@@ -6,9 +6,7 @@ use App\Concerns\AuthorizesBusinessUnitAccess;
 use App\Mcp\Tools\Concerns\InteractsWithFiscalYears;
 use App\Models\Account;
 use App\Models\FiscalYear;
-use App\Models\User;
 use App\Services\FiscalYearAccountBreakdownCalculator;
-use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -35,10 +33,7 @@ class GetProfitLossTool extends Tool
         ]);
 
         $businessUnit = $this->resolveBusinessUnit($request);
-
-        if ($businessUnit === null) {
-            return Response::error('選択中の事業体が見つかりません。Solerで対象の事業体を選択してください。');
-        }
+        $actor = $this->resolveActor($request);
 
         $fiscalYear = $this->resolveFiscalYear($businessUnit, $validated['year'] ?? null);
 
@@ -50,19 +45,15 @@ class GetProfitLossTool extends Tool
             return Response::error('この年度はアクセストークンの参照範囲外です。参照範囲は事業主がトークン発行時に設定しています。');
         }
 
-        try {
-            $this->authorizeBusinessUnitAccess(
-                $fiscalYear,
-                $request->user() instanceof User ? $request->user() : null,
-            );
-        } catch (AuthorizationException) {
-            return Response::error('この操作を行う権限がありません。');
-        }
+        $this->authorizeBusinessUnitAccess(
+            $fiscalYear,
+            $actor,
+        );
 
         $totals = $fiscalYear->calculateSummary()['actual'];
         $accountBreakdown = app(FiscalYearAccountBreakdownCalculator::class)->calculate(
             $fiscalYear,
-            $request->user() instanceof User ? $request->user() : null,
+            $actor,
         );
 
         $payload = [
@@ -79,6 +70,7 @@ class GetProfitLossTool extends Tool
                 // TODO: 補助科目まで返すか、別ツールへ切り出すかを要検討。
                 'expense' => $this->normalizeAccountBreakdown($accountBreakdown[Account::TYPE_EXPENSE]['accounts']),
             ],
+            // TODO: structured content の契約が固まったら、損益ツールの assertion もキーパス網羅を広げる。
             // TODO: 利用者向け文言は lang/ja 配下への移行を検討する。
             // TODO: AI クライアント向けに bool ベースの構造化メタ情報を並置する。
             'notes' => [

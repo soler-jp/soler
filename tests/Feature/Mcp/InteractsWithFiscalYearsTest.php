@@ -46,17 +46,17 @@ class InteractsWithFiscalYearsTest extends TestCase
     }
 
     #[Test]
-    public function トークンがない場合は事業体を解決しない(): void
+    public function トークンがない場合は事業体解決で例外を投げる(): void
     {
         $helper = new InteractsWithFiscalYearsTestHelper;
         $user = User::factory()->create();
         $user->createBusinessUnitWithDefaults(['name' => '所属事業体']);
 
         $this->actingAs($user);
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('MCP access token could not be resolved.');
 
-        $resolved = $helper->resolveBusinessUnitPublic(new Request);
-
-        $this->assertNull($resolved);
+        $helper->resolveBusinessUnitPublic(new Request);
     }
 
     #[Test]
@@ -116,6 +116,17 @@ class InteractsWithFiscalYearsTest extends TestCase
     }
 
     #[Test]
+    public function actorを解決できる(): void
+    {
+        $helper = new InteractsWithFiscalYearsTestHelper;
+        $user = User::factory()->create();
+
+        $resolved = $helper->resolveActorPublic(new FakeMcpRequest($user));
+
+        $this->assertTrue($resolved?->is($user));
+    }
+
+    #[Test]
     public function mcp_requestとhttp_requestのユーザーが食い違う場合は例外を投げる(): void
     {
         $helper = new InteractsWithFiscalYearsTestHelper;
@@ -155,9 +166,14 @@ class InteractsWithFiscalYearsTestHelper
 {
     use InteractsWithFiscalYears;
 
-    public function resolveBusinessUnitPublic(Request $request): ?BusinessUnit
+    public function resolveBusinessUnitPublic(Request $request): BusinessUnit
     {
         return $this->resolveBusinessUnit($request);
+    }
+
+    public function resolveActorPublic(Request $request): ?User
+    {
+        return $this->resolveActor($request);
     }
 
     public function resolveFiscalYearPublic(BusinessUnit $businessUnit, ?int $year): ?FiscalYear

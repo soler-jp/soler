@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Servers;
 
+use App\Mcp\Tools\GetBalanceSheetTool;
 use App\Mcp\Tools\GetProfitLossTool;
 use Laravel\Mcp\Server;
 use Laravel\Mcp\Server\Attributes\Instructions;
@@ -19,6 +20,7 @@ EOT)]
 class SolerServer extends Server
 {
     protected array $tools = [
+        GetBalanceSheetTool::class,
         GetProfitLossTool::class,
     ];
 }
