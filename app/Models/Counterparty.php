@@ -43,6 +43,7 @@ class Counterparty extends Model implements ResolvesBusinessUnit
     protected $fillable = [
         'business_unit_id',
         'name',
+        'formal_name',
         'registration_number',
         'qualification_status',
         'notes',

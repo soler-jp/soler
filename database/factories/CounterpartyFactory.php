@@ -21,6 +21,7 @@ class CounterpartyFactory extends Factory
         return [
             'business_unit_id' => BusinessUnit::factory(),
             'name' => $this->faker->company,
+            'formal_name' => $this->faker->optional()->company,
             'registration_number' => 'T'.$this->faker->numerify('#############'),
             'qualification_status' => Counterparty::QUALIFICATION_STATUS_UNKNOWN,
             'notes' => $this->faker->optional()->sentence(),

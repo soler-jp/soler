@@ -21,12 +21,14 @@ class CounterpartyTest extends TestCase
     public function factoryで_counterpartyを作成できる()
     {
         $counterparty = Counterparty::factory()->create([
+            'formal_name' => '株式会社ABC商店',
             'qualification_status' => Counterparty::QUALIFICATION_STATUS_QUALIFIED,
         ]);
 
         $this->assertDatabaseHas('counterparties', [
             'id' => $counterparty->id,
             'name' => $counterparty->name,
+            'formal_name' => '株式会社ABC商店',
             'qualification_status' => Counterparty::QUALIFICATION_STATUS_QUALIFIED,
         ]);
 
@@ -87,6 +89,25 @@ class CounterpartyTest extends TestCase
         ]);
 
         $this->assertTrue($transaction->counterparty->is($counterparty));
+    }
+
+    #[Test]
+    public function business_unit経由でformal_name付きのcounterpartyを作成できる(): void
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => '取引先テスト事業体']);
+
+        $counterparty = $unit->createCounterparty([
+            'name' => 'ABC商店',
+            'formal_name' => '  株式会社ABC商店  ',
+        ], $user);
+
+        $this->assertSame('株式会社ABC商店', $counterparty->formal_name);
+
+        $this->assertDatabaseHas('counterparties', [
+            'id' => $counterparty->id,
+            'formal_name' => '株式会社ABC商店',
+        ]);
     }
 
     #[Test]

@@ -1070,17 +1070,20 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
                 ? $attributes['registration_number']
                 : null,
         );
+        $formalName = trim((string) ($attributes['formal_name'] ?? ''));
+        $qualificationStatus = $attributes['qualification_status'] ?? Counterparty::QUALIFICATION_STATUS_UNKNOWN;
         $notes = trim((string) ($attributes['notes'] ?? ''));
 
         return $this->counterparties()
             ->create([
                 'name' => $name,
+                'formal_name' => $formalName !== '' ? $formalName : null,
                 'registration_number' => $registrationNumber,
                 'qualification_status' => in_array(
-                    $attributes['qualification_status'] ?? Counterparty::QUALIFICATION_STATUS_UNKNOWN,
+                    $qualificationStatus,
                     Counterparty::QUALIFICATION_STATUSES,
                     true,
-                ) ? $attributes['qualification_status'] : Counterparty::QUALIFICATION_STATUS_UNKNOWN,
+                ) ? $qualificationStatus : Counterparty::QUALIFICATION_STATUS_UNKNOWN,
                 'notes' => $notes !== '' ? $notes : null,
             ])
             ->refresh();
