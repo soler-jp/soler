@@ -1,0 +1,41 @@
+<?php
+
+return [
+    'fields' => [
+        'format' => 'フォーマット',
+        'version' => 'バージョン',
+        'source' => '入力元',
+        'source_type' => '入力元種別',
+        'source_metadata' => '入力元メタデータ',
+        'transactions' => '取引候補',
+        'transaction_date' => '取引日',
+        'transaction_description' => '摘要',
+        'transaction_total_amount' => '取引合計金額',
+        'counterparty' => '取引先',
+        'counterparty_name' => '取引先名',
+        'counterparty_formal_name' => '取引先正式名称',
+        'counterparty_invoice_number' => '取引先登録番号',
+        'counterparty_invoice_status' => '取引先登録状態',
+        'entries' => '仕訳候補',
+        'entry_side' => '貸借区分',
+        'entry_account_name' => '勘定科目名',
+        'entry_sub_account_name' => '補助科目名',
+        'entry_amount' => '金額',
+        'entry_tax_category' => '税区分',
+        'tax_details' => '税詳細',
+        'tax_detail_tax_category' => '税詳細の税区分',
+        'tax_detail_taxable_amount' => '税詳細の対象額',
+        'tax_detail_tax_amount' => '税詳細の税額',
+        'line_items' => '明細行',
+        'line_item_description' => '明細行の品目名',
+        'line_item_amount' => '明細行の金額',
+        'line_item_tax_category' => '明細行の税区分',
+        'receipt_metadata' => 'レシートメタデータ',
+        'memo' => 'メモ',
+    ],
+
+    'validation' => [
+        'business_unit_forbidden' => 'この事業体に提案バッチを登録する権限がありません。',
+        'json_too_large' => 'JSONサイズが上限を超えています。上限は :max_kb KB です。',
+    ],
+];

@@ -9,6 +9,7 @@ use App\Models\ProposalBatch;
 use App\Models\Transaction;
 use App\Models\TransactionProposal;
 use App\Models\User;
+use App\Support\TaxCategory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -50,7 +51,7 @@ class ProposalModelsTest extends TestCase
             'fiscal_year_id' => $fiscalYear->id,
             'date' => '2026-07-02',
             'description' => 'ノートとペンの購入',
-            'total_amount' => 330,
+            'total_amount' => 550,
             'counterparty_snapshot' => [
                 'name' => 'サンプル百貨店',
                 'formal_name' => '株式会社サンプルストア',
@@ -58,10 +59,10 @@ class ProposalModelsTest extends TestCase
                 'invoice_status' => 'unknown',
             ],
             'tax_details' => [
-                ['tax_category' => '課税10%', 'taxable_amount' => 330, 'tax_amount' => 30],
+                ['tax_category' => TaxCategory::TAXABLE_10, 'taxable_amount' => 500, 'tax_amount' => 50],
             ],
             'line_items' => [
-                ['description' => 'ノートとペン', 'amount' => 330, 'tax_category' => '課税10%'],
+                ['description' => 'ノートとペン', 'amount' => 550, 'tax_category' => TaxCategory::TAXABLE_10],
             ],
             'receipt_metadata' => ['time' => '20:58'],
             'memo' => 'レビュー待ち',
@@ -78,8 +79,8 @@ class ProposalModelsTest extends TestCase
             'side' => JournalProposal::SIDE_DEBIT,
             'account_name' => '消耗品費',
             'sub_account_name' => null,
-            'amount' => 330,
-            'tax_category' => '課税10%',
+            'amount' => 550,
+            'tax_category' => TaxCategory::TAXABLE_10,
             'resolved_sub_account_id' => $subAccount?->id,
             'resolved_tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
         ]);
