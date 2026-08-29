@@ -40,5 +40,11 @@ return [
         'invalid_override_field' => '編集できない項目が含まれています。',
         'invalid_counterparty_override' => 'この事業体に属する取引先を指定してください。',
         'invalid_sub_account_override' => 'この事業体に属する補助科目を指定してください。',
+        'incomplete_journal_sides' => '借方と貸方の両方が揃っていない提案は承認できません。',
+        'unresolved_sub_account' => '未解決の補助科目が残っているため承認できません。',
+        'unresolved_tax_type' => '未解決の消費税区分が残っているため承認できません。',
+        'unresolved_fiscal_year' => '取引日に対応する会計年度が存在しないため承認できません。',
+        'counterparty_name_required' => '新規取引先を作成するには取引先名が必要です。',
+        'invalid_counterparty_invoice_number' => '取引先登録番号の形式が正しくありません。',
     ],
 ];
