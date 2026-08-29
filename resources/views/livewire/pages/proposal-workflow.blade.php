@@ -63,7 +63,8 @@
                                     <th class="w-32 px-4 py-3">{{ __('proposals.workflow.table.date') }}</th>
                                     <th class="w-64 px-4 py-3">{{ __('proposals.workflow.table.description') }}</th>
                                     <th class="w-[24rem] px-4 py-3">{{ __('proposals.workflow.table.counterparty') }}</th>
-                                    <th class="w-[30rem] px-4 py-3">{{ __('proposals.workflow.table.journals') }}</th>
+                                    <th class="w-[18rem] px-4 py-3">{{ __('proposals.workflow.table.journals') }}</th>
+                                    <th class="w-[20rem] px-4 py-3">{{ __('proposals.workflow.table.receipt') }}</th>
                                     <th class="w-48 px-4 py-3">{{ __('proposals.workflow.table.actions') }}</th>
                                 </tr>
                             </thead>

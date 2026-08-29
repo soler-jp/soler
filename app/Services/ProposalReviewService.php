@@ -45,6 +45,45 @@ class ProposalReviewService
 
     private const MAX_AMOUNT = 999999999999;
 
+    public function ensureRevenueDebitPlaceholder(TransactionProposal $proposal, ?User $actor): TransactionProposal
+    {
+        $this->authorizeBusinessUnitAccess($proposal, $actor, __('proposals.validation.business_unit_forbidden'));
+
+        $proposal->loadMissing('journalProposals');
+
+        $hasDebit = $proposal->journalProposals
+            ->contains(fn (JournalProposal $journalProposal): bool => $journalProposal->side === JournalProposal::SIDE_DEBIT);
+
+        if ($hasDebit) {
+            return $proposal;
+        }
+
+        $creditJournal = $proposal->journalProposals
+            ->sortBy('line_order')
+            ->first(fn (JournalProposal $journalProposal): bool => $journalProposal->side === JournalProposal::SIDE_CREDIT
+                && $journalProposal->account_name === '売上高');
+
+        if (! $creditJournal instanceof JournalProposal) {
+            return $proposal;
+        }
+
+        return DB::transaction(function () use ($proposal, $creditJournal): TransactionProposal {
+            $nextLineOrder = (int) $proposal->journalProposals->max('line_order') + 1;
+
+            $proposal->journalProposals()->create([
+                'line_order' => $nextLineOrder,
+                'side' => JournalProposal::SIDE_DEBIT,
+                'account_name' => null,
+                'sub_account_name' => null,
+                'amount' => $creditJournal->amount,
+                'tax_category' => null,
+                'resolved_tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            ]);
+
+            return $proposal->fresh(['journalProposals']);
+        });
+    }
+
     /**
      * @param  array<string, mixed>  $overrides
      */

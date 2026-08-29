@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Pages;
 
+use App\Livewire\SolerUi\TransactionEntry\RevenueForm\Standard as RevenueFormStandard;
 use App\Models\Account;
 use App\Models\Counterparty;
 use App\Models\JournalEntry;
@@ -12,6 +13,7 @@ use App\Services\ProposalConfirmer;
 use App\Services\ProposalReviewService;
 use App\Support\InvoiceRegistrationStatus;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use Throwable;
@@ -34,25 +36,141 @@ class ProposalReview extends Component
 
     public ?string $errorMessage = null;
 
+    public string $selectedProposalCategory = 'expense';
+
+    public string $counterpartyResolutionMode = 'existing';
+
     public function mount(TransactionProposal $proposal): void
     {
-        $this->proposal = $proposal;
+        $this->proposal = app(ProposalReviewService::class)->ensureRevenueDebitPlaceholder($proposal, auth()->user());
         $this->hydrateForms();
     }
 
     public function render(): View
     {
         $view = app(ProposalReviewService::class)->build($this->proposal, auth()->user());
+        $subAccountMeta = $this->subAccountMeta();
 
         return view('livewire.pages.proposal-review', [
             'reviewView' => $view,
             'counterpartyOptions' => $this->counterpartyOptions(),
             'subAccountOptions' => $this->subAccountOptions(),
+            'subAccountMeta' => $subAccountMeta,
             'taxTypeOptions' => $this->taxTypeOptions(),
             'invoiceStatusOptions' => InvoiceRegistrationStatus::VALUES,
             'sideOptions' => JournalProposal::SIDES,
             'isFinalized' => $this->proposal->status !== TransactionProposal::STATUS_UNREVIEWED,
+            'isRevenueProposal' => $this->isRevenueProposal($subAccountMeta),
+            'counterpartyHasInformation' => $this->counterpartyHasInformation(),
+            'counterpartyRegistrationState' => $this->counterpartyRegistrationState($view),
+            'counterpartyResolutionModeOptions' => $this->counterpartyResolutionModeOptions(),
+            'proposalCategoryOptions' => $this->proposalCategoryOptions(),
+            'inferredProposalCategory' => $this->inferProposalCategoryValue($subAccountMeta),
+            'revenueReceiptOptions' => $this->revenueReceiptOptions(),
+            'revenueTaxOptions' => $this->revenueTaxOptions(),
+            'revenueJournalContext' => $this->revenueJournalContext($view, $subAccountMeta),
+            'approveActionLabel' => $this->hasAnyOverrides()
+                ? __('proposals.review.actions.approve_with_changes')
+                : __('proposals.review.actions.approve_as_is'),
         ]);
+    }
+
+    public function updated(string $name, mixed $value): void
+    {
+        if (str_starts_with($name, 'journalForms.')) {
+            $this->syncRevenueAmountForms($name, $value);
+        }
+
+        if (str_starts_with($name, 'transactionForm.') && str_ends_with($name, '.value')) {
+            $field = str($name)->after('transactionForm.')->beforeLast('.value')->value();
+            $this->syncTransactionOverrideState($field);
+        }
+
+        if (str_starts_with($name, 'journalForms.') && str_ends_with($name, '.value')) {
+            $segments = explode('.', $name);
+
+            if (count($segments) >= 4) {
+                $journalProposalId = (int) $segments[1];
+                $field = $segments[2];
+                $this->syncJournalOverrideState($journalProposalId, $field);
+            }
+        }
+    }
+
+    public function resetRevenueTransactionField(string $field): void
+    {
+        if (! array_key_exists($field, $this->transactionForm)) {
+            return;
+        }
+
+        $this->transactionForm[$field]['value'] = $this->transactionBaseValue($field);
+        $this->syncTransactionOverrideState($field);
+    }
+
+    public function resetRevenueJournalField(int $journalProposalId, string $field): void
+    {
+        if (! isset($this->journalForms[$journalProposalId][$field])) {
+            return;
+        }
+
+        if ($field === 'amount') {
+            $pair = $this->revenueJournalPair();
+
+            if ($pair !== null) {
+                [$debitJournalId, $creditJournalId] = $pair;
+                $baseValue = $this->journalBaseValue($creditJournalId, 'amount');
+                $this->journalForms[$debitJournalId]['amount']['value'] = $baseValue;
+                $this->journalForms[$creditJournalId]['amount']['value'] = $baseValue;
+                $this->syncJournalOverrideState($debitJournalId, 'amount');
+                $this->syncJournalOverrideState($creditJournalId, 'amount');
+            }
+
+            return;
+        }
+
+        $this->journalForms[$journalProposalId][$field]['value'] = $this->journalBaseValue($journalProposalId, $field);
+        $this->syncJournalOverrideState($journalProposalId, $field);
+    }
+
+    public function revenueTransactionFieldIsChanged(string $field): bool
+    {
+        return (bool) ($this->transactionForm[$field]['is_overridden'] ?? false);
+    }
+
+    public function revenueJournalFieldIsChanged(int $journalProposalId, string $field): bool
+    {
+        return (bool) ($this->journalForms[$journalProposalId][$field]['is_overridden'] ?? false);
+    }
+
+    public function revenueTransactionExtractedDisplay(string $field): string
+    {
+        $value = match ($field) {
+            'date' => $this->proposal->date?->toDateString(),
+            'description' => $this->proposal->description,
+            'counterparty_id', 'counterparty_name' => $this->snapshotValue('name'),
+            'counterparty_formal_name' => $this->snapshotValue('formal_name'),
+            default => null,
+        };
+
+        return $this->stringDisplayValue($value, __('proposals.review.labels.not_specified'));
+    }
+
+    public function revenueJournalExtractedDisplay(int $journalProposalId, string $field): string
+    {
+        $journalProposal = $this->proposal->journalProposals->firstWhere('id', $journalProposalId);
+
+        if (! $journalProposal instanceof JournalProposal) {
+            return __('proposals.review.labels.not_specified');
+        }
+
+        $value = match ($field) {
+            'amount' => $journalProposal->amount,
+            'tax_type' => $journalProposal->tax_category,
+            'sub_account_id' => $journalProposal->sub_account_name,
+            default => null,
+        };
+
+        return $this->stringDisplayValue($value, __('proposals.review.labels.not_specified'));
     }
 
     public function saveTransactionOverrides(): void
@@ -115,7 +233,8 @@ class ProposalReview extends Component
         $this->clearFeedback();
 
         try {
-            $this->proposal = app(ProposalConfirmer::class)->confirm($this->proposal, auth()->user());
+            $this->persistCurrentOverrides();
+            $this->proposal = app(ProposalConfirmer::class)->confirm($this->proposal->fresh(), auth()->user());
             $this->hydrateForms();
             $this->dispatch('proposal-finalized', proposalId: $this->proposal->id, outcome: 'approved');
         } catch (ValidationException $exception) {
@@ -215,6 +334,9 @@ class ProposalReview extends Component
                 ],
             ];
         }
+
+        $this->selectedProposalCategory = $this->inferProposalCategoryValue($this->subAccountMeta());
+        $this->counterpartyResolutionMode = $this->inferCounterpartyResolutionMode();
     }
 
     private function snapshotValue(string $key): ?string
@@ -380,13 +502,8 @@ class ProposalReview extends Component
      */
     private function subAccountOptions(): array
     {
-        $businessUnit = $this->proposal->resolveBusinessUnit();
-
-        return SubAccount::query()
-            ->whereIn('account_id', Account::query()->where('business_unit_id', $businessUnit->id)->select('id'))
-            ->orderBy('name')
-            ->get()
-            ->mapWithKeys(fn (SubAccount $subAccount) => [$subAccount->id => $subAccount->displayName()])
+        return collect($this->subAccountMeta())
+            ->mapWithKeys(fn (array $meta, int $id) => [$id => $meta['label']])
             ->all();
     }
 
@@ -396,6 +513,403 @@ class ProposalReview extends Component
     private function taxTypeOptions(): array
     {
         return JournalEntry::USER_SELECTABLE_TAX_TYPES;
+    }
+
+    private function persistCurrentOverrides(): void
+    {
+        DB::transaction(function (): void {
+            $service = app(ProposalReviewService::class);
+            $actor = auth()->user();
+
+            $transactionOverrides = $this->collectTransactionOverridePayload();
+            $transactionClearFields = $this->collectTransactionClearFields();
+
+            if ($transactionOverrides !== []) {
+                $this->proposal = $service->saveTransactionOverrides($this->proposal, $transactionOverrides, $actor);
+            }
+
+            if ($transactionClearFields !== []) {
+                $this->proposal = $service->clearTransactionOverrides($this->proposal->fresh(), $transactionClearFields, $actor);
+            }
+
+            foreach (array_keys($this->journalForms) as $journalProposalId) {
+                $journalProposal = $this->proposal->journalProposals()->findOrFail($journalProposalId);
+                $journalOverrides = $this->collectJournalOverridePayload($journalProposalId);
+                $journalClearFields = $this->collectJournalClearFields($journalProposalId);
+
+                if ($journalOverrides !== []) {
+                    $service->saveJournalOverrides($journalProposal, $journalOverrides, $actor);
+                }
+
+                if ($journalClearFields !== []) {
+                    $service->clearJournalOverrides($journalProposal->fresh(), $journalClearFields, $actor);
+                }
+            }
+
+            $this->proposal = $this->proposal->fresh();
+        });
+    }
+
+    private function hasAnyOverrides(): bool
+    {
+        foreach ($this->transactionForm as $entry) {
+            if (($entry['is_overridden'] ?? false) === true) {
+                return true;
+            }
+        }
+
+        foreach ($this->journalForms as $journalForm) {
+            foreach ($journalForm as $entry) {
+                if (($entry['is_overridden'] ?? false) === true) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private function syncTransactionOverrideState(string $field): void
+    {
+        if (! isset($this->transactionForm[$field])) {
+            return;
+        }
+
+        $currentValue = $this->normalizeFormValue($field, $this->transactionForm[$field]['value'] ?? null);
+        $baseValue = $this->normalizeFormValue($field, $this->transactionBaseValue($field));
+
+        $this->transactionForm[$field]['is_overridden'] = $currentValue !== $baseValue;
+    }
+
+    private function syncJournalOverrideState(int $journalProposalId, string $field): void
+    {
+        if (! isset($this->journalForms[$journalProposalId][$field])) {
+            return;
+        }
+
+        $currentValue = $this->normalizeJournalFormValue($field, $this->journalForms[$journalProposalId][$field]['value'] ?? null);
+        $baseValue = $this->normalizeJournalFormValue($field, $this->journalBaseValue($journalProposalId, $field));
+
+        $this->journalForms[$journalProposalId][$field]['is_overridden'] = $currentValue !== $baseValue;
+    }
+
+    private function transactionBaseValue(string $field): mixed
+    {
+        return match ($field) {
+            'date' => $this->proposal->date?->toDateString(),
+            'description' => $this->proposal->description,
+            'counterparty_id' => $this->proposal->resolved_counterparty_id,
+            'counterparty_name' => $this->snapshotValue('name'),
+            'counterparty_formal_name' => $this->snapshotValue('formal_name'),
+            'counterparty_invoice_number' => $this->snapshotValue('invoice_number'),
+            'counterparty_invoice_status' => $this->snapshotValue('invoice_status'),
+            default => null,
+        };
+    }
+
+    private function journalBaseValue(int $journalProposalId, string $field): mixed
+    {
+        $journalProposal = $this->proposal->journalProposals->firstWhere('id', $journalProposalId);
+
+        if (! $journalProposal instanceof JournalProposal) {
+            return null;
+        }
+
+        return match ($field) {
+            'side' => $journalProposal->side,
+            'sub_account_id' => $journalProposal->resolved_sub_account_id,
+            'tax_type' => $journalProposal->resolved_tax_type,
+            'amount' => $journalProposal->amount,
+            default => null,
+        };
+    }
+
+    private function stringDisplayValue(mixed $value, string $fallback): string
+    {
+        if (is_int($value) || is_float($value)) {
+            return (string) $value;
+        }
+
+        if (! is_string($value)) {
+            return $fallback;
+        }
+
+        $trimmed = trim($value);
+
+        return $trimmed === '' ? $fallback : $trimmed;
+    }
+
+    /**
+     * @param  array<string, mixed>  $reviewView
+     * @return array{label: string, tone: string}
+     */
+    private function counterpartyRegistrationState(array $reviewView): array
+    {
+        $counterpartyId = $reviewView['counterparty']['id']['value'] ?? null;
+        $counterpartyName = $this->normalizeText($this->transactionForm['counterparty_name']['value'] ?? null)
+            ?? $this->normalizeText($reviewView['counterparty']['name']['display_value'] ?? null);
+
+        if (is_int($counterpartyId)) {
+            return ['label' => __('proposals.review.counterparty_states.registered'), 'tone' => 'success'];
+        }
+
+        if ($counterpartyName !== null) {
+            return ['label' => __('proposals.review.counterparty_states.create_new'), 'tone' => 'warning'];
+        }
+
+        return ['label' => __('proposals.review.counterparty_states.none'), 'tone' => 'neutral'];
+    }
+
+    private function counterpartyHasInformation(): bool
+    {
+        return $this->normalizeText($this->transactionForm['counterparty_name']['value'] ?? null) !== null
+            || $this->normalizeText($this->transactionForm['counterparty_formal_name']['value'] ?? null) !== null
+            || $this->normalizeText($this->transactionForm['counterparty_invoice_number']['value'] ?? null) !== null
+            || $this->normalizeText($this->transactionForm['counterparty_invoice_status']['value'] ?? null) !== null;
+    }
+
+    private function inferCounterpartyResolutionMode(): string
+    {
+        $counterpartyId = $this->transactionForm['counterparty_id']['value'] ?? null;
+
+        if ($counterpartyId !== null && $counterpartyId !== '') {
+            return 'existing';
+        }
+
+        if ($this->counterpartyHasInformation()) {
+            return 'new';
+        }
+
+        return 'existing';
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function counterpartyResolutionModeOptions(): array
+    {
+        if ($this->counterpartyHasInformation()) {
+            return [
+                'existing' => __('proposals.review.counterparty_modes.match_existing'),
+                'new' => __('proposals.review.counterparty_modes.register_new'),
+            ];
+        }
+
+        return [
+            'existing' => __('proposals.review.counterparty_modes.select_existing'),
+            'new' => __('proposals.review.counterparty_modes.input_new'),
+        ];
+    }
+
+    /**
+     * @param  array<int, array{label: string, account_name: string, account_type: string}>  $subAccountMeta
+     */
+    private function inferProposalCategoryValue(array $subAccountMeta): string
+    {
+        if ($this->isRevenueProposal($subAccountMeta)) {
+            return 'revenue';
+        }
+
+        foreach ($this->proposal->journalProposals->sortBy('line_order') as $journalProposal) {
+            $subAccountId = $this->currentJournalSubAccountId((int) $journalProposal->id, $journalProposal);
+            $accountMeta = $subAccountId === null ? null : ($subAccountMeta[$subAccountId] ?? null);
+            $accountName = $accountMeta['account_name'] ?? $journalProposal->account_name;
+
+            if ($accountName === '仕入金額') {
+                return 'purchase';
+            }
+        }
+
+        return 'expense';
+    }
+
+    /**
+     * @param  array<int, array{label: string, account_name: string, account_type: string}>  $subAccountMeta
+     */
+    private function isRevenueProposal(array $subAccountMeta): bool
+    {
+        foreach ($this->proposal->journalProposals->sortBy('line_order') as $journalProposal) {
+            $subAccountId = $this->currentJournalSubAccountId((int) $journalProposal->id, $journalProposal);
+            $accountMeta = $subAccountId === null ? null : ($subAccountMeta[$subAccountId] ?? null);
+            $accountName = $accountMeta['account_name'] ?? $journalProposal->account_name;
+            $accountType = $accountMeta['account_type'] ?? null;
+
+            if ($journalProposal->side === JournalProposal::SIDE_CREDIT
+                && ($accountType === Account::TYPE_REVENUE || $accountName === '売上高')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function currentJournalSubAccountId(int $journalProposalId, JournalProposal $journalProposal): ?int
+    {
+        $formEntry = $this->journalForms[$journalProposalId]['sub_account_id'] ?? null;
+
+        if (($formEntry['is_overridden'] ?? false) === true) {
+            $value = $formEntry['value'] ?? null;
+
+            return $value === '' || $value === null ? null : (int) $value;
+        }
+
+        return $journalProposal->resolved_sub_account_id;
+    }
+
+    /**
+     * @return array<int, array{label: string, account_name: string, account_type: string}>
+     */
+    private function subAccountMeta(): array
+    {
+        $businessUnit = $this->proposal->resolveBusinessUnit();
+
+        return SubAccount::query()
+            ->with('account')
+            ->whereIn('account_id', Account::query()->where('business_unit_id', $businessUnit->id)->select('id'))
+            ->orderBy('name')
+            ->get()
+            ->mapWithKeys(fn (SubAccount $subAccount) => [
+                $subAccount->id => [
+                    'label' => $subAccount->displayName(),
+                    'account_name' => (string) $subAccount->account?->name,
+                    'account_type' => (string) $subAccount->account?->type,
+                ],
+            ])
+            ->all();
+    }
+
+    private function normalizeText(mixed $value): ?string
+    {
+        if (! is_string($value)) {
+            return null;
+        }
+
+        $trimmed = trim($value);
+
+        return $trimmed === '' ? null : $trimmed;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function proposalCategoryOptions(): array
+    {
+        return [
+            'expense' => __('proposals.review.journal_categories.expense'),
+            'purchase' => __('proposals.review.journal_categories.purchase'),
+            'revenue' => __('proposals.review.journal_categories.revenue'),
+        ];
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function revenueReceiptOptions(): array
+    {
+        $groups = $this->proposal->resolveBusinessUnit()->transactionEntryReceiptSubAccountGroups();
+
+        return $groups['standard']
+            ->concat($groups['owner_draw'])
+            ->concat($groups['special'])
+            ->mapWithKeys(fn (SubAccount $subAccount) => [$subAccount->id => $subAccount->displayName()])
+            ->all();
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function revenueTaxOptions(): array
+    {
+        return [
+            JournalEntry::TAX_TYPE_TAXABLE_SALES_10 => __('transactions.revenue_form.tax_options.'.RevenueFormStandard::TAX_OPTION_10),
+            JournalEntry::TAX_TYPE_TAXABLE_SALES_8 => __('transactions.revenue_form.tax_options.'.RevenueFormStandard::TAX_OPTION_8),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $reviewView
+     * @param  array<int, array{label: string, account_name: string, account_type: string}>  $subAccountMeta
+     * @return array{
+     *     enabled: bool,
+     *     debit_journal_id: ?int,
+     *     credit_journal_id: ?int,
+     * }
+     */
+    private function revenueJournalContext(array $reviewView, array $subAccountMeta): array
+    {
+        if (! $this->isRevenueProposal($subAccountMeta)) {
+            return [
+                'enabled' => false,
+                'debit_journal_id' => null,
+                'credit_journal_id' => null,
+            ];
+        }
+
+        $debitJournal = collect($reviewView['journal_proposals'])
+            ->first(fn (array $journal): bool => ($journal['side']['value'] ?? null) === JournalProposal::SIDE_DEBIT);
+        $creditJournal = collect($reviewView['journal_proposals'])
+            ->first(fn (array $journal): bool => ($journal['side']['value'] ?? null) === JournalProposal::SIDE_CREDIT);
+
+        if (! is_array($debitJournal) || ! is_array($creditJournal) || count($reviewView['journal_proposals']) !== 2) {
+            return [
+                'enabled' => false,
+                'debit_journal_id' => null,
+                'credit_journal_id' => null,
+            ];
+        }
+
+        return [
+            'enabled' => true,
+            'debit_journal_id' => (int) $debitJournal['id'],
+            'credit_journal_id' => (int) $creditJournal['id'],
+        ];
+    }
+
+    private function syncRevenueAmountForms(string $name, mixed $value): void
+    {
+        $pair = $this->revenueJournalPair();
+
+        if ($pair === null) {
+            return;
+        }
+
+        [$debitJournalId, $creditJournalId] = $pair;
+
+        if ($name === "journalForms.{$debitJournalId}.amount.value" || $name === "journalForms.{$creditJournalId}.amount.value") {
+            $this->journalForms[$debitJournalId]['amount']['value'] = $value;
+            $this->journalForms[$creditJournalId]['amount']['value'] = $value;
+            $this->syncJournalOverrideState($debitJournalId, 'amount');
+            $this->syncJournalOverrideState($creditJournalId, 'amount');
+        }
+
+        if ($name === "journalForms.{$debitJournalId}.amount.is_overridden" || $name === "journalForms.{$creditJournalId}.amount.is_overridden") {
+            $isOverridden = (bool) $value;
+            $this->journalForms[$debitJournalId]['amount']['is_overridden'] = $isOverridden;
+            $this->journalForms[$creditJournalId]['amount']['is_overridden'] = $isOverridden;
+        }
+    }
+
+    /**
+     * @return array{0: int, 1: int}|null
+     */
+    private function revenueJournalPair(): ?array
+    {
+        if (! $this->isRevenueProposal($this->subAccountMeta())) {
+            return null;
+        }
+
+        if ($this->proposal->journalProposals->count() !== 2) {
+            return null;
+        }
+
+        $debitJournal = $this->proposal->journalProposals->firstWhere('side', JournalProposal::SIDE_DEBIT);
+        $creditJournal = $this->proposal->journalProposals->firstWhere('side', JournalProposal::SIDE_CREDIT);
+
+        if (! $debitJournal instanceof JournalProposal || ! $creditJournal instanceof JournalProposal) {
+            return null;
+        }
+
+        return [(int) $debitJournal->id, (int) $creditJournal->id];
     }
 
     private function clearFeedback(): void

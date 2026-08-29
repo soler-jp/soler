@@ -69,6 +69,43 @@ class ProposalBatchGeneratorTest extends TestCase
     }
 
     #[Test]
+    public function 売上proposal用のinvoice_llm入力元も受け付ける(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案売上生成テスト']);
+        $payload = $this->validPayload();
+        $payload['source']['type'] = ProposalBatch::SOURCE_TYPE_INVOICE_LLM;
+        $payload['source']['metadata'] = [
+            'provider' => 'chatgpt',
+            'document_type' => 'invoice_pdf',
+        ];
+        $payload['transactions'][0]['description'] = 'HP改修';
+        $payload['transactions'][0]['total_amount'] = 20000;
+        $payload['transactions'][0]['entries'] = [
+            [
+                'side' => JournalProposal::SIDE_DEBIT,
+                'account_name' => '売掛金',
+                'sub_account_name' => null,
+                'amount' => 20000,
+                'tax_category' => null,
+            ],
+            [
+                'side' => JournalProposal::SIDE_CREDIT,
+                'account_name' => '売上高',
+                'sub_account_name' => null,
+                'amount' => 20000,
+                'tax_category' => TaxCategory::TAXABLE_10,
+            ],
+        ];
+
+        $batch = app(ProposalBatchGenerator::class)->generate($businessUnit, $payload, $user);
+
+        $this->assertSame(ProposalBatch::SOURCE_TYPE_INVOICE_LLM, $batch->source_type);
+        $this->assertSame('invoice_pdf', $batch->source_metadata['document_type']);
+        $this->assertCount(1, $batch->transactionProposals);
+    }
+
+    #[Test]
     #[Group('mysql')]
     public function 提案生成時にresolverが走りlayer2の解決値も保存される(): void
     {
