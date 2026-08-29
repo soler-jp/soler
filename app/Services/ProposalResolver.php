@@ -67,10 +67,7 @@ class ProposalResolver
             return null;
         }
 
-        return $businessUnit->fiscalYears()
-            ->whereDate('start_date', '<=', $date)
-            ->whereDate('end_date', '>=', $date)
-            ->first();
+        return FiscalYear::findForDate($businessUnit, $date);
     }
 
     private function resolveTaxType(

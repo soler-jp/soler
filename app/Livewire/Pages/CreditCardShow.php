@@ -525,10 +525,7 @@ class CreditCardShow extends Component
             return (bool) ($businessUnit?->currentFiscalYear?->is_taxable ?? false);
         }
 
-        $fiscalYear = $businessUnit->fiscalYears()
-            ->whereDate('start_date', '<=', $usedOn->toDateString())
-            ->whereDate('end_date', '>=', $usedOn->toDateString())
-            ->first();
+        $fiscalYear = FiscalYear::findForDate($businessUnit, $usedOn);
 
         return (bool) ($fiscalYear?->is_taxable ?? $businessUnit->currentFiscalYear?->is_taxable ?? false);
     }

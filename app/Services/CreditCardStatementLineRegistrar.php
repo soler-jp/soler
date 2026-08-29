@@ -446,10 +446,9 @@ class CreditCardStatementLineRegistrar
     {
         $businessUnit = $line->statement?->creditCard?->businessUnit;
 
-        $fiscalYear = $businessUnit?->fiscalYears()
-            ->whereDate('start_date', '<=', $transactionDate->toDateString())
-            ->whereDate('end_date', '>=', $transactionDate->toDateString())
-            ->first();
+        $fiscalYear = $businessUnit === null
+            ? null
+            : FiscalYear::findForDate($businessUnit, $transactionDate);
 
         if ($fiscalYear === null) {
             throw ValidationException::withMessages([

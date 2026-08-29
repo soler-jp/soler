@@ -15,6 +15,7 @@ use App\Services\FiscalYearSummaryCalculator;
 use App\Services\OpeningEntryRegistrar;
 use App\Services\TransactionRegistrar;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -81,6 +82,18 @@ class FiscalYear extends Model implements ResolvesBusinessUnit
                 $transaction->delete();
             });
         });
+    }
+
+    public static function findForDate(BusinessUnit $businessUnit, string|CarbonInterface $date): ?self
+    {
+        $targetDate = $date instanceof CarbonInterface
+            ? $date->toDateString()
+            : $date;
+
+        return $businessUnit->fiscalYears()
+            ->whereDate('start_date', '<=', $targetDate)
+            ->whereDate('end_date', '>=', $targetDate)
+            ->first();
     }
 
     public function businessUnit()

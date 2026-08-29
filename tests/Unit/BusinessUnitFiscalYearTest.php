@@ -119,6 +119,26 @@ class BusinessUnitFiscalYearTest extends TestCase
     }
 
     #[Test]
+    #[Group('mysql')]
+    public function find_for_dateで該当する会計年度を取得できる()
+    {
+        $user = User::factory()->create();
+        $businessUnit = BusinessUnit::factory()->create(['responsible_user_id' => $user->id]);
+        $fiscalYear2025 = $businessUnit->createFiscalYear(2025, $user);
+        $fiscalYear2026 = $businessUnit->createFiscalYear(2026, $user);
+
+        $this->assertSame(
+            $fiscalYear2025->id,
+            FiscalYear::findForDate($businessUnit, '2025-12-31')?->id,
+        );
+        $this->assertSame(
+            $fiscalYear2026->id,
+            FiscalYear::findForDate($businessUnit, now()->setDate(2026, 1, 1))?->id,
+        );
+        $this->assertNull(FiscalYear::findForDate($businessUnit, '2024-12-31'));
+    }
+
+    #[Test]
     public function closeで会計年度を決算済みにできる()
     {
         $user = User::factory()->create();

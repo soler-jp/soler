@@ -326,10 +326,9 @@ class RecurringExpenseRealizationService
 
         $businessUnit = $expenseFiscalYear->businessUnit;
 
-        $fiscalYear = $businessUnit?->fiscalYears()
-            ->whereDate('start_date', '<=', $target->toDateString())
-            ->whereDate('end_date', '>=', $target->toDateString())
-            ->first();
+        $fiscalYear = $businessUnit === null
+            ? null
+            : FiscalYear::findForDate($businessUnit, $target);
 
         if ($fiscalYear === null) {
             throw ValidationException::withMessages([
