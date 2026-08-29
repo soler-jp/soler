@@ -20,7 +20,7 @@
         </x-ui.card>
     @endif
 
-    @if ($activeProposal === null)
+    @if ($activeBatch === null)
         <x-ui.card>
             <x-ui.card-body class="space-y-3">
                 <h2 class="text-base font-semibold text-content">{{ __('proposals.workflow.sections.intake') }}</h2>
@@ -44,7 +44,7 @@
             </x-ui.card-body>
         </x-ui.card>
     @else
-        <div class="space-y-2">
+        <div class="space-y-3">
             <div class="flex items-center justify-between text-sm text-content-muted">
                 <span>{{ __('proposals.workflow.labels.remaining', ['count' => $remainingCount]) }}</span>
                 <x-ui.button variant="secondary" wire:click="discardBatch"
@@ -53,10 +53,30 @@
                 </x-ui.button>
             </div>
 
+            <x-ui.card>
+                <x-ui.card-body class="p-0">
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full table-auto text-sm">
+                            <thead class="bg-surface-muted/70">
+                                <tr class="border-b border-line text-left text-xs font-semibold uppercase tracking-[0.08em] text-content-muted">
+                                    <th class="w-px whitespace-nowrap px-4 py-3">{{ __('proposals.workflow.table.type') }}</th>
+                                    <th class="w-32 px-4 py-3">{{ __('proposals.workflow.table.date') }}</th>
+                                    <th class="w-64 px-4 py-3">{{ __('proposals.workflow.table.description') }}</th>
+                                    <th class="w-[24rem] px-4 py-3">{{ __('proposals.workflow.table.counterparty') }}</th>
+                                    <th class="w-[30rem] px-4 py-3">{{ __('proposals.workflow.table.journals') }}</th>
+                                    <th class="w-48 px-4 py-3">{{ __('proposals.workflow.table.actions') }}</th>
+                                </tr>
+                            </thead>
+                            @foreach ($batchProposals as $proposal)
                                 <livewire:pages.proposal-review
-                :proposal="$activeProposal"
-                :key="'proposal-review-'.$activeProposal->id"
+                                    :proposal="$proposal"
+                                    :key="'proposal-review-'.$proposal->id"
                                 />
+                            @endforeach
+                        </table>
+                    </div>
+                </x-ui.card-body>
+            </x-ui.card>
         </div>
     @endif
 </div>

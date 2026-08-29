@@ -42,19 +42,17 @@ class ProposalWorkflow extends Component
 
     public function render(): View
     {
-        $activeProposal = $this->activeProposalId === null
-            ? null
-            : TransactionProposal::query()->with('proposalBatch')->find($this->activeProposalId);
-
         $activeBatch = $this->activeBatchId === null
             ? null
-            : ProposalBatch::query()->find($this->activeBatchId);
+            : ProposalBatch::query()
+                ->with(['transactionProposals' => fn ($query) => $query->orderBy('line_order')])
+                ->find($this->activeBatchId);
 
         $currentFiscalYear = auth()->user()->selectedBusinessUnit?->currentFiscalYear;
 
         return view('livewire.pages.proposal-workflow', [
-            'activeProposal' => $activeProposal,
             'activeBatch' => $activeBatch,
+            'batchProposals' => $activeBatch?->transactionProposals ?? collect(),
             'currentFiscalYear' => $currentFiscalYear,
             'remainingCount' => $activeBatch === null ? 0 : $this->remainingCount($activeBatch),
         ]);

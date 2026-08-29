@@ -36,7 +36,7 @@ return [
 
     'workflow' => [
         'heading' => '取引候補の投入とレビュー',
-        'description' => 'JSON形式の取引候補を貼り付けて、レビュー画面で 1 件ずつ承認または却下します。',
+        'description' => 'JSON形式の取引候補を貼り付けて、一覧で内容を確認しながら登録または対象外にします。',
         'sections' => [
             'intake' => 'JSON 投入',
         ],
@@ -44,6 +44,14 @@ return [
             'paste_hint' => 'soler-journal-proposal スキーマの JSON を貼り付けてください。',
             'target_year' => '現在表示中の :year 年度に登録します。別の年度に登録するには、まず年度を切り替えてください。',
             'remaining' => '残り :count 件の候補',
+        ],
+        'table' => [
+            'type' => '種別',
+            'date' => '取引日',
+            'description' => '摘要',
+            'counterparty' => '支払い先 / 取引先',
+            'journals' => '仕訳',
+            'actions' => '操作',
         ],
         'actions' => [
             'submit' => '投入してレビューを開始',
