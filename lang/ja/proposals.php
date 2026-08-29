@@ -34,6 +34,96 @@ return [
         'memo' => 'メモ',
     ],
 
+    'workflow' => [
+        'heading' => '取引候補の投入とレビュー',
+        'description' => 'JSON形式の取引候補を貼り付けて、レビュー画面で 1 件ずつ承認または却下します。',
+        'sections' => [
+            'intake' => 'JSON 投入',
+        ],
+        'labels' => [
+            'paste_hint' => 'soler-journal-proposal スキーマの JSON を貼り付けてください。',
+            'target_year' => '現在表示中の :year 年度に登録します。別の年度に登録するには、まず年度を切り替えてください。',
+            'remaining' => '残り :count 件の候補',
+        ],
+        'actions' => [
+            'submit' => '投入してレビューを開始',
+            'discard' => 'このバッチのレビューを中断',
+            'confirm_discard' => 'レビューを中断しますか?（バッチのデータは保持されます）',
+        ],
+        'errors' => [
+            'invalid_json' => 'JSON の形式が正しくありません。',
+            'no_current_fiscal_year' => '現在の会計年度が設定されていません。',
+            'date_outside_current_year' => '取引日 :date は現在表示中の年度(:year年)の範囲外です。対象の年度に切り替えてから投入してください。',
+        ],
+        'messages' => [
+            'batch_completed' => 'このバッチの全ての候補を処理しました。',
+        ],
+    ],
+
+    'review' => [
+        'heading' => '取引候補のレビュー',
+        'batch_label' => 'バッチ #:id',
+        'proposal_label' => '取引候補 #:line',
+        'status_label' => '状態',
+        'statuses' => [
+            'unreviewed' => '未レビュー',
+            'approved' => '承認済み',
+            'rejected' => '却下',
+            'duplicate' => '重複',
+            'ignored' => '対象外',
+        ],
+        'sections' => [
+            'transaction' => '取引情報',
+            'counterparty' => '取引先',
+            'journals' => '仕訳',
+        ],
+        'source_badges' => [
+            'overridden' => '修正済み',
+            'resolved' => '解決値',
+            'raw' => '元値',
+        ],
+        'labels' => [
+            'date' => '取引日',
+            'description' => '摘要',
+            'counterparty_id' => '既存取引先を指定',
+            'counterparty_name' => '取引先名',
+            'counterparty_formal_name' => '正式名称',
+            'counterparty_invoice_number' => '登録番号',
+            'counterparty_invoice_status' => '登録状態',
+            'side' => '貸借',
+            'sub_account_id' => '補助科目',
+            'tax_type' => '消費税区分',
+            'amount' => '金額',
+            'override_toggle' => '修正する',
+            'no_counterparty' => '（取引先なし）',
+            'not_specified' => '未設定',
+        ],
+        'invoice_status_options' => [
+            'registered' => '登録済み',
+            'not_registered' => '未登録',
+            'unknown' => '不明',
+        ],
+        'side_options' => [
+            'debit' => '借方',
+            'credit' => '貸方',
+        ],
+        'actions' => [
+            'save_transaction' => '取引情報の修正を保存',
+            'save_journal' => 'この仕訳の修正を保存',
+            'clear_transaction' => '取引情報の修正を解除',
+            'clear_journal' => 'この仕訳の修正を解除',
+            'approve' => '承認して仕訳を登録',
+            'reject' => '却下する',
+        ],
+        'messages' => [
+            'saved' => '修正を保存しました。',
+            'cleared' => '修正を解除しました。',
+            'approved' => '承認して仕訳を登録しました。',
+            'rejected' => 'この取引候補を却下しました。',
+            'already_finalized' => 'この取引候補はすでに処理済みです。',
+        ],
+    ],
+
     'validation' => [
         'business_unit_forbidden' => 'この事業体に提案バッチを登録する権限がありません。',
         'json_too_large' => 'JSONサイズが上限を超えています。上限は :max_kb KB です。',

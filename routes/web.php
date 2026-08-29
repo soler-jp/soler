@@ -5,6 +5,7 @@ use App\Http\Controllers\BlueReturnStatementPdfController;
 use App\Http\Controllers\PortalController;
 use App\Http\Controllers\SandboxController;
 use App\Http\Controllers\SetupController;
+use App\Livewire\Pages\ProposalWorkflow;
 use Illuminate\Support\Facades\Route;
 
 Route::view('/', 'welcome');
@@ -38,6 +39,8 @@ Route::middleware(['auth', 'sandbox.active'])->group(function () {
         ->name('counterparties.index');
     Route::get('/credit-cards', [PortalController::class, 'creditCards'])
         ->name('credit-cards.index');
+    Route::get('/proposals', ProposalWorkflow::class)
+        ->name('proposals.workflow');
 
     Route::get('/blue-return-statement/pdf', [BlueReturnStatementPdfController::class, 'show'])
         ->name('blue-return-statement.pdf.show');
