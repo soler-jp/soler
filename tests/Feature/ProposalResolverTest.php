@@ -2,13 +2,16 @@
 
 namespace Tests\Feature;
 
+use App\Models\BankAccount;
 use App\Models\BusinessUnit;
 use App\Models\Counterparty;
+use App\Models\CreditCard;
 use App\Models\JournalEntry;
 use App\Models\JournalProposal;
 use App\Models\ProposalBatch;
 use App\Models\TransactionProposal;
 use App\Models\User;
+use App\Services\BankAccountCreator;
 use App\Services\ProposalResolver;
 use App\Support\TaxCategory;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -317,6 +320,232 @@ class ProposalResolverTest extends TestCase
         $resolved = app(ProposalResolver::class)->resolve($proposal, $user);
 
         $this->assertNull($resolved->resolved_counterparty_id);
+    }
+
+    #[Test]
+    #[Group('mysql')]
+    public function 通常の勘定科目と補助科目名でsub_accountを解決できる(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案resolver補助科目通常解決テスト']);
+        $businessUnit->createFiscalYear(2026, $user)->forceFill(['is_taxable' => true])->save();
+        $communicationSubAccount = $businessUnit->getSubAccountByName('通信費', '通信費');
+        $proposal = $this->createTransactionProposal($businessUnit, $user, '2026-07-02');
+        $journalProposal = JournalProposal::factory()->create([
+            'transaction_proposal_id' => $proposal->id,
+            'line_order' => 1,
+            'side' => JournalProposal::SIDE_DEBIT,
+            'account_name' => '通信費',
+            'sub_account_name' => '通信費',
+            'resolved_sub_account_id' => null,
+            'tax_category' => TaxCategory::TAXABLE_10,
+        ]);
+
+        app(ProposalResolver::class)->resolve($proposal, $user);
+
+        $this->assertSame($communicationSubAccount?->id, $journalProposal->fresh()->resolved_sub_account_id);
+    }
+
+    #[Test]
+    #[Group('mysql')]
+    public function sub_account_nameがnullなら主科目と同名の補助科目を既定候補として解決する(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案resolver補助科目既定候補テスト']);
+        $businessUnit->createFiscalYear(2026, $user)->forceFill(['is_taxable' => true])->save();
+        $cashSubAccount = $businessUnit->getSubAccountByName('現金', '現金');
+        $proposal = $this->createTransactionProposal($businessUnit, $user, '2026-07-02');
+        $journalProposal = JournalProposal::factory()->create([
+            'transaction_proposal_id' => $proposal->id,
+            'line_order' => 1,
+            'side' => JournalProposal::SIDE_CREDIT,
+            'account_name' => '現金',
+            'sub_account_name' => null,
+            'resolved_sub_account_id' => null,
+            'tax_category' => TaxCategory::OUT_OF_SCOPE,
+        ]);
+
+        app(ProposalResolver::class)->resolve($proposal, $user);
+
+        $this->assertSame($cashSubAccount?->id, $journalProposal->fresh()->resolved_sub_account_id);
+    }
+
+    #[Test]
+    #[Group('mysql')]
+    public function 銀行口座エイリアスではdisplay_name一致でsub_accountを解決できる(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案resolver銀行口座aliasテスト']);
+        $businessUnit->createFiscalYear(2026, $user)->forceFill(['is_taxable' => true])->save();
+        $bankAccount = app(BankAccountCreator::class)->create(
+            $businessUnit,
+            'サンプル銀行',
+            '運転資金口座',
+            null,
+            $user,
+            BankAccount::OWNERSHIP_TYPE_BUSINESS,
+        );
+        $proposal = $this->createTransactionProposal($businessUnit, $user, '2026-07-02');
+        $journalProposal = JournalProposal::factory()->create([
+            'transaction_proposal_id' => $proposal->id,
+            'line_order' => 1,
+            'side' => JournalProposal::SIDE_CREDIT,
+            'account_name' => '普通預金',
+            'sub_account_name' => '運転資金口座',
+            'resolved_sub_account_id' => null,
+            'tax_category' => TaxCategory::OUT_OF_SCOPE,
+        ]);
+
+        app(ProposalResolver::class)->resolve($proposal, $user);
+
+        $this->assertSame($bankAccount->sub_account_id, $journalProposal->fresh()->resolved_sub_account_id);
+    }
+
+    #[Test]
+    #[Group('mysql')]
+    public function 銀行口座エイリアスではsub_account名一致でもsub_accountを解決できる(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案resolver銀行口座名一致テスト']);
+        $businessUnit->createFiscalYear(2026, $user)->forceFill(['is_taxable' => true])->save();
+        $bankAccount = app(BankAccountCreator::class)->create(
+            $businessUnit,
+            'サンプル銀行',
+            null,
+            null,
+            $user,
+            BankAccount::OWNERSHIP_TYPE_BUSINESS,
+        );
+        $proposal = $this->createTransactionProposal($businessUnit, $user, '2026-07-02');
+        $journalProposal = JournalProposal::factory()->create([
+            'transaction_proposal_id' => $proposal->id,
+            'line_order' => 1,
+            'side' => JournalProposal::SIDE_CREDIT,
+            'account_name' => '普通預金',
+            'sub_account_name' => 'サンプル銀行',
+            'resolved_sub_account_id' => null,
+            'tax_category' => TaxCategory::OUT_OF_SCOPE,
+        ]);
+
+        app(ProposalResolver::class)->resolve($proposal, $user);
+
+        $this->assertSame($bankAccount->sub_account_id, $journalProposal->fresh()->resolved_sub_account_id);
+    }
+
+    #[Test]
+    #[Group('mysql')]
+    public function クレジットカードエイリアスではカード名から未払金の補助科目を解決できる(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案resolverカードaliasテスト']);
+        $businessUnit->createFiscalYear(2026, $user)->forceFill(['is_taxable' => true])->save();
+        $creditCard = $businessUnit->createCreditCard([
+            'name' => 'サンプルビジネスカード',
+            'issuer_name' => 'サンプルカード',
+            'network' => 'visa',
+            'last_four' => '4242',
+            'ownership_type' => 'business',
+            'parser_key' => 'generic_csv_v1',
+        ], $user);
+        $proposal = $this->createTransactionProposal($businessUnit, $user, '2026-07-02');
+        $journalProposal = JournalProposal::factory()->create([
+            'transaction_proposal_id' => $proposal->id,
+            'line_order' => 1,
+            'side' => JournalProposal::SIDE_CREDIT,
+            'account_name' => '未払金',
+            'sub_account_name' => 'サンプルビジネスカード',
+            'resolved_sub_account_id' => null,
+            'tax_category' => TaxCategory::OUT_OF_SCOPE,
+        ]);
+
+        app(ProposalResolver::class)->resolve($proposal, $user);
+
+        $this->assertSame($creditCard->liability_sub_account_id, $journalProposal->fresh()->resolved_sub_account_id);
+    }
+
+    #[Test]
+    #[Group('mysql')]
+    public function 通常経路で勘定科目が見つからない場合はsub_accountを解決しない(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案resolver補助科目未解決テスト']);
+        $businessUnit->createFiscalYear(2026, $user)->forceFill(['is_taxable' => true])->save();
+        $proposal = $this->createTransactionProposal($businessUnit, $user, '2026-07-02');
+        $journalProposal = JournalProposal::factory()->create([
+            'transaction_proposal_id' => $proposal->id,
+            'line_order' => 1,
+            'side' => JournalProposal::SIDE_DEBIT,
+            'account_name' => '存在しない科目',
+            'sub_account_name' => '存在しない補助',
+            'resolved_sub_account_id' => null,
+            'tax_category' => TaxCategory::OUT_OF_SCOPE,
+        ]);
+
+        app(ProposalResolver::class)->resolve($proposal, $user);
+
+        $this->assertNull($journalProposal->fresh()->resolved_sub_account_id);
+    }
+
+    #[Test]
+    #[Group('mysql')]
+    public function 銀行口座エイリアスで名前が一致しない場合はsub_accountを解決しない(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案resolver銀行口座未一致テスト']);
+        $businessUnit->createFiscalYear(2026, $user)->forceFill(['is_taxable' => true])->save();
+        app(BankAccountCreator::class)->create(
+            $businessUnit,
+            'サンプル銀行',
+            '運転資金口座',
+            null,
+            $user,
+            BankAccount::OWNERSHIP_TYPE_BUSINESS,
+        );
+        $proposal = $this->createTransactionProposal($businessUnit, $user, '2026-07-02');
+        $journalProposal = JournalProposal::factory()->create([
+            'transaction_proposal_id' => $proposal->id,
+            'line_order' => 1,
+            'side' => JournalProposal::SIDE_CREDIT,
+            'account_name' => '普通預金',
+            'sub_account_name' => '存在しない銀行',
+            'resolved_sub_account_id' => null,
+            'tax_category' => TaxCategory::OUT_OF_SCOPE,
+        ]);
+
+        app(ProposalResolver::class)->resolve($proposal, $user);
+
+        $this->assertNull($journalProposal->fresh()->resolved_sub_account_id);
+    }
+
+    #[Test]
+    #[Group('mysql')]
+    public function liability_sub_account_idを持たないカード名ではsub_accountを自動解決しない(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案resolverカード未払未設定テスト']);
+        $businessUnit->createFiscalYear(2026, $user)->forceFill(['is_taxable' => true])->save();
+        $businessUnit->createCreditCard([
+            'name' => '家計カード',
+            'issuer_name' => 'サンプルカード',
+            'network' => 'visa',
+            'last_four' => '1111',
+            'ownership_type' => CreditCard::OWNERSHIP_TYPE_PERSONAL,
+            'parser_key' => 'generic_csv_v1',
+        ], $user);
+        $proposal = $this->createTransactionProposal($businessUnit, $user, '2026-07-02');
+        $journalProposal = JournalProposal::factory()->create([
+            'transaction_proposal_id' => $proposal->id,
+            'line_order' => 1,
+            'side' => JournalProposal::SIDE_CREDIT,
+            'account_name' => '未払金',
+            'sub_account_name' => '家計カード',
+            'resolved_sub_account_id' => null,
+            'tax_category' => TaxCategory::OUT_OF_SCOPE,
+        ]);
+
+        app(ProposalResolver::class)->resolve($proposal, $user);
+
+        $this->assertNull($journalProposal->fresh()->resolved_sub_account_id);
     }
 
     #[Test]

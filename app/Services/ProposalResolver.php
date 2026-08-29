@@ -18,6 +18,15 @@ class ProposalResolver
 {
     use AuthorizesBusinessUnitAccess;
 
+    private const CREDIT_CARD_LIABILITY_ACCOUNT = '未払金';
+
+    private const BANK_ACCOUNT_ALIASES = [
+        '普通預金',
+        '預金',
+        '当座預金',
+        '銀行預金',
+    ];
+
     /**
      * JSON 受信直後の初回解決。Layer 2 の fiscal_year_id / resolved_tax_type をまとめて更新する。
      * 日付修正時の再解決は resolveFiscalYearOnly() を使い、tax_type には触れない。
@@ -39,6 +48,7 @@ class ProposalResolver
 
             foreach ($proposal->journalProposals as $journalProposal) {
                 $journalProposal->forceFill([
+                    'resolved_sub_account_id' => $this->resolveSubAccountId($businessUnit, $journalProposal),
                     'resolved_tax_type' => $this->resolveTaxType($businessUnit, $fiscalYear, $journalProposal),
                 ])->save();
             }
@@ -151,6 +161,99 @@ class ProposalResolver
         }
 
         return trim($value) !== '';
+    }
+
+    private function resolveSubAccountId(BusinessUnit $businessUnit, JournalProposal $journalProposal): ?int
+    {
+        $accountName = $journalProposal->account_name;
+
+        if ($accountName === null) {
+            return null;
+        }
+
+        $subAccountName = $journalProposal->sub_account_name;
+
+        if (in_array($accountName, self::BANK_ACCOUNT_ALIASES, true)) {
+            $resolvedBankSubAccountId = $this->resolveBankAccountSubAccountId($businessUnit, $subAccountName);
+
+            if ($resolvedBankSubAccountId !== null) {
+                return $resolvedBankSubAccountId;
+            }
+        }
+
+        if ($accountName === self::CREDIT_CARD_LIABILITY_ACCOUNT) {
+            $resolvedCreditCardSubAccountId = $this->resolveCreditCardLiabilitySubAccountId($businessUnit, $subAccountName);
+
+            if ($resolvedCreditCardSubAccountId !== null) {
+                return $resolvedCreditCardSubAccountId;
+            }
+        }
+
+        $account = $businessUnit->getAccountByName($accountName);
+
+        if (! $account instanceof Account) {
+            return null;
+        }
+
+        $resolvedSubAccount = $businessUnit->getSubAccountByName(
+            $accountName,
+            $subAccountName ?? $accountName,
+        );
+
+        return $resolvedSubAccount?->id;
+    }
+
+    private function resolveBankAccountSubAccountId(BusinessUnit $businessUnit, ?string $subAccountName): ?int
+    {
+        $name = $this->normalizeSubAccountName($subAccountName);
+
+        if ($name === null) {
+            return null;
+        }
+
+        $bankAccounts = $businessUnit->bankAccounts()
+            ->where(function ($query) use ($name): void {
+                $query->where('display_name', $name)
+                    ->orWhereRelation('subAccount', 'name', $name);
+            })
+            ->get();
+
+        if ($bankAccounts->count() !== 1) {
+            return null;
+        }
+
+        return $bankAccounts->sole()->sub_account_id;
+    }
+
+    private function resolveCreditCardLiabilitySubAccountId(BusinessUnit $businessUnit, ?string $subAccountName): ?int
+    {
+        $name = $this->normalizeSubAccountName($subAccountName);
+
+        if ($name === null) {
+            return null;
+        }
+
+        $creditCards = $businessUnit->creditCards()
+            ->where('name', $name)
+            ->whereNotNull('liability_sub_account_id')
+            ->get();
+
+        if ($creditCards->count() !== 1) {
+            return null;
+        }
+
+        return $creditCards->sole()->liability_sub_account_id;
+    }
+
+    private function normalizeSubAccountName(?string $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        $name = trim($value);
+
+        return $name === '' ? null : $name;
     }
 
     private function resolveTaxType(
