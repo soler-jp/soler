@@ -40,7 +40,7 @@ class ProposalModelsTest extends TestCase
             'business_unit_id' => $businessUnit->id,
             'source_type' => ProposalBatch::SOURCE_TYPE_RECEIPT_LLM,
             'source_metadata' => ['provider' => 'test'],
-            'raw_payload' => ['format' => 'soler-journal-proposal', 'version' => 2],
+            'raw_payload' => ['format' => 'soler-journal-proposal', 'version' => 1],
             'status' => ProposalBatch::STATUS_REVIEWING,
             'created_by' => $user->id,
         ]);
@@ -108,7 +108,7 @@ class ProposalModelsTest extends TestCase
             'business_unit_id' => $businessUnit->id,
             'source_type' => ProposalBatch::SOURCE_TYPE_RECEIPT_LLM,
             'source_metadata' => ['provider' => 'test'],
-            'raw_payload' => ['format' => 'soler-journal-proposal', 'version' => 2],
+            'raw_payload' => ['format' => 'soler-journal-proposal', 'version' => 1],
             'status' => ProposalBatch::STATUS_PROCESSING,
             'created_by' => $user->id,
         ]);

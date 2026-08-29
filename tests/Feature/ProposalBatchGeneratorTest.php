@@ -274,7 +274,7 @@ class ProposalBatchGeneratorTest extends TestCase
     {
         return [
             'format' => 'soler-journal-proposal',
-            'version' => 2,
+            'version' => 1,
             'source' => [
                 'type' => 'receipt_llm',
                 'metadata' => [

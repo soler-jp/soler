@@ -34,7 +34,7 @@
                     wire:model="jsonInput"
                     rows="14"
                     class="block w-full rounded-control border border-line bg-surface px-3 py-2 font-mono text-xs text-content"
-                    placeholder='{"format":"soler-journal-proposal","version":2, ...}'
+                    placeholder='{"format":"soler-journal-proposal","version":1, ...}'
                 ></textarea>
                 <div class="flex justify-end">
                     <x-ui.button wire:click="submitJson">
@@ -53,10 +53,10 @@
                 </x-ui.button>
             </div>
 
-            <livewire:pages.proposal-review
+                                <livewire:pages.proposal-review
                 :proposal="$activeProposal"
                 :key="'proposal-review-'.$activeProposal->id"
-            />
+                                />
         </div>
     @endif
 </div>

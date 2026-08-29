@@ -150,7 +150,7 @@ class ProposalWorkflowTest extends TestCase
     {
         return [
             'format' => 'soler-journal-proposal',
-            'version' => 2,
+            'version' => 1,
             'source' => ['type' => 'receipt_llm', 'metadata' => []],
             'transactions' => [
                 $this->transactionEntry('2026-07-02', 'ノートとペンの購入'),

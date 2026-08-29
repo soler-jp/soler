@@ -26,7 +26,7 @@ class ProposalBatchGenerator
 
     private const FORMAT = 'soler-journal-proposal';
 
-    private const VERSION = 2;
+    private const VERSION = 1;
 
     private const MAX_BATCH_BYTES = 5 * 1024 * 1024;
 
