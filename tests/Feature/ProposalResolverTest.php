@@ -110,6 +110,32 @@ class ProposalResolverTest extends TestCase
 
     #[Test]
     #[Group('mysql')]
+    public function tax_category未指定の仕訳はout_of_scopeに解決する(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案resolver税区分未指定テスト']);
+        $businessUnit->createFiscalYear(2026, $user)->forceFill(['is_taxable' => true])->save();
+
+        $proposal = $this->createTransactionProposal($businessUnit, $user, '2026-07-02');
+        $creditEntry = JournalProposal::factory()->create([
+            'transaction_proposal_id' => $proposal->id,
+            'line_order' => 1,
+            'side' => JournalProposal::SIDE_CREDIT,
+            'account_name' => '事業主借',
+            'tax_category' => null,
+            'resolved_tax_type' => null,
+        ]);
+
+        app(ProposalResolver::class)->resolve($proposal, $user);
+
+        $this->assertSame(
+            JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            $creditEntry->fresh()->resolved_tax_type,
+        );
+    }
+
+    #[Test]
+    #[Group('mysql')]
     public function 免税事業者ではtaxable区分をdeemed_taxable区分に変換する(): void
     {
         $user = User::factory()->create();

@@ -264,7 +264,7 @@ class ProposalResolver
         $taxCategory = $journalProposal->tax_category;
 
         if ($taxCategory === null) {
-            return null;
+            return JournalEntry::TAX_TYPE_OUT_OF_SCOPE;
         }
 
         return match ($taxCategory) {
