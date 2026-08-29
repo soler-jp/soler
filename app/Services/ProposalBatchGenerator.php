@@ -19,6 +19,10 @@ class ProposalBatchGenerator
 {
     use AuthorizesBusinessUnitAccess;
 
+    public function __construct(
+        private ProposalResolver $proposalResolver,
+    ) {}
+
     private const FORMAT = 'soler-journal-proposal';
 
     private const VERSION = 2;
@@ -64,7 +68,7 @@ class ProposalBatchGenerator
         try {
             $batch->save();
 
-            DB::transaction(function () use ($batch, $validated): void {
+            DB::transaction(function () use ($actor, $batch, $validated): void {
                 foreach ($validated['transactions'] as $index => $transaction) {
                     $proposal = $batch->transactionProposals()->create([
                         'line_order' => $index + 1,
@@ -89,6 +93,8 @@ class ProposalBatchGenerator
                             'tax_category' => $entry['tax_category'] ?? null,
                         ]);
                     }
+
+                    $this->proposalResolver->resolve($proposal, $actor);
                 }
 
                 $batch->forceFill([

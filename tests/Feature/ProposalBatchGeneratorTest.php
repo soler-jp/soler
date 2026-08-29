@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\Counterparty;
+use App\Models\JournalEntry;
 use App\Models\JournalProposal;
 use App\Models\ProposalBatch;
 use App\Models\TransactionProposal;
@@ -11,6 +13,7 @@ use App\Support\TaxCategory;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -55,11 +58,42 @@ class ProposalBatchGeneratorTest extends TestCase
         $this->assertSame('消耗品費', $debit->account_name);
         $this->assertSame(550, $debit->amount);
         $this->assertSame(TaxCategory::TAXABLE_10, $debit->tax_category);
-        $this->assertNull($debit->resolved_sub_account_id);
+        $this->assertSame(
+            $businessUnit->getSubAccountByName('消耗品費', '消耗品費')?->id,
+            $debit->resolved_sub_account_id,
+        );
         $this->assertFalse($debit->side_is_overridden);
         $this->assertSame(JournalProposal::SIDE_CREDIT, $credit->side);
         $this->assertSame('事業主借', $credit->account_name);
         $this->assertSame(550, $credit->amount);
+    }
+
+    #[Test]
+    #[Group('mysql')]
+    public function 提案生成時にresolverが走りlayer2の解決値も保存される(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案生成resolver連携テスト']);
+        $fiscalYear = $businessUnit->createFiscalYear(2026, $user);
+        $fiscalYear->forceFill(['is_taxable' => true])->save();
+        $counterparty = Counterparty::factory()->create([
+            'business_unit_id' => $businessUnit->id,
+            'name' => 'サンプル百貨店',
+            'formal_name' => '株式会社サンプルストア',
+            'registration_number' => null,
+        ]);
+
+        $batch = app(ProposalBatchGenerator::class)->generate($businessUnit, $this->validPayload(), $user);
+        $proposal = $batch->transactionProposals->sole();
+        $debit = $proposal->journalProposals->first();
+
+        $this->assertSame($fiscalYear->id, $proposal->fiscal_year_id);
+        $this->assertSame($counterparty->id, $proposal->resolved_counterparty_id);
+        $this->assertSame(
+            $businessUnit->getSubAccountByName('消耗品費', '消耗品費')?->id,
+            $debit?->resolved_sub_account_id,
+        );
+        $this->assertSame(JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10, $debit?->resolved_tax_type);
     }
 
     #[Test]
