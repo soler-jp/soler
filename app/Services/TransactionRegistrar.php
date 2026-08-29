@@ -518,10 +518,7 @@ class TransactionRegistrar
 
     protected function defaultTaxTypeForExemptBusiness(?string $entryType): string
     {
-        return match ($entryType) {
-            JournalEntry::TYPE_CREDIT => JournalEntry::TAX_TYPE_DEEMED_TAXABLE_SALES_10,
-            default => JournalEntry::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
-        };
+        return JournalEntry::deemedTaxTypeForSide($entryType);
     }
 
     protected function splitGrossAmount(int $grossAmount, string $taxType): array

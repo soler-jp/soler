@@ -102,6 +102,14 @@ class JournalEntry extends Model implements ResolvesBusinessUnit
         self::TAX_AMOUNT_SOURCE_COMPUTED_FROM_GROSS,
     ];
 
+    public static function deemedTaxTypeForSide(?string $side): string
+    {
+        return match ($side) {
+            self::TYPE_CREDIT => self::TAX_TYPE_DEEMED_TAXABLE_SALES_10,
+            default => self::TAX_TYPE_DEEMED_TAXABLE_PURCHASES_10,
+        };
+    }
+
     // リレーション
     public function transaction(): BelongsTo
     {
