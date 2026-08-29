@@ -16,6 +16,8 @@ class ProposalBatch extends Model implements ResolvesBusinessUnit
 
     public const SOURCE_TYPE_RECEIPT_LLM = 'receipt_llm';
 
+    public const SOURCE_TYPE_INVOICE_LLM = 'invoice_llm';
+
     public const STATUS_PROCESSING = 'processing';
 
     public const STATUS_REVIEWING = 'reviewing';
@@ -26,6 +28,7 @@ class ProposalBatch extends Model implements ResolvesBusinessUnit
 
     public const SOURCE_TYPES = [
         self::SOURCE_TYPE_RECEIPT_LLM,
+        self::SOURCE_TYPE_INVOICE_LLM,
     ];
 
     public const STATUSES = [
