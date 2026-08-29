@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Concerns\AuthorizesBusinessUnitAccess;
 use App\Models\Account;
 use App\Models\BusinessUnit;
+use App\Models\Counterparty;
 use App\Models\FiscalYear;
 use App\Models\JournalEntry;
 use App\Models\JournalProposal;
@@ -33,6 +34,7 @@ class ProposalResolver
 
             $proposal->forceFill([
                 'fiscal_year_id' => $fiscalYear?->id,
+                'resolved_counterparty_id' => $this->resolveCounterpartyId($businessUnit, $proposal),
             ])->save();
 
             foreach ($proposal->journalProposals as $journalProposal) {
@@ -68,6 +70,87 @@ class ProposalResolver
         }
 
         return FiscalYear::findForDate($businessUnit, $date);
+    }
+
+    private function resolveCounterpartyId(BusinessUnit $businessUnit, TransactionProposal $proposal): ?int
+    {
+        $snapshot = is_array($proposal->counterparty_snapshot) ? $proposal->counterparty_snapshot : null;
+
+        if ($snapshot === null) {
+            return null;
+        }
+
+        $name = $this->normalizeCounterpartyName($snapshot['name'] ?? null);
+        $rawInvoiceNumber = is_string($snapshot['invoice_number'] ?? null) ? $snapshot['invoice_number'] : null;
+        $registrationNumber = Counterparty::normalizeRegistrationNumber($rawInvoiceNumber);
+
+        if ($this->invoiceNumberIsProvided($rawInvoiceNumber) && $registrationNumber === null) {
+            return null;
+        }
+
+        if ($registrationNumber !== null) {
+            return $this->resolveCounterpartyIdByRegistrationNumber($businessUnit, $registrationNumber, $name);
+        }
+
+        if ($name === null) {
+            return null;
+        }
+
+        $matches = $businessUnit->counterparties()
+            ->where('name', $name)
+            ->get();
+
+        if ($matches->count() !== 1) {
+            return null;
+        }
+
+        $counterparty = $matches->sole();
+
+        return $counterparty->registration_number === null
+            ? $counterparty->id
+            : null;
+    }
+
+    private function resolveCounterpartyIdByRegistrationNumber(
+        BusinessUnit $businessUnit,
+        string $registrationNumber,
+        ?string $name,
+    ): ?int {
+        $matches = $businessUnit->counterparties()
+            ->where('registration_number', $registrationNumber)
+            ->get();
+
+        if ($matches->count() !== 1) {
+            return null;
+        }
+
+        $counterparty = $matches->sole();
+
+        if ($name !== null && $counterparty->name !== $name) {
+            return null;
+        }
+
+        return $counterparty->id;
+    }
+
+    private function normalizeCounterpartyName(mixed $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        $name = trim((string) $value);
+
+        return $name === '' ? null : $name;
+    }
+
+    private function invoiceNumberIsProvided(?string $value): bool
+    {
+        if ($value === null) {
+            return false;
+        }
+
+        return trim($value) !== '';
     }
 
     private function resolveTaxType(

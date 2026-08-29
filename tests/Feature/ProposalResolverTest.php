@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\BusinessUnit;
+use App\Models\Counterparty;
 use App\Models\JournalEntry;
 use App\Models\JournalProposal;
 use App\Models\ProposalBatch;
@@ -145,6 +146,180 @@ class ProposalResolverTest extends TestCase
     }
 
     #[Test]
+    #[Group('mysql')]
+    public function 登録番号が一意一致するcounterpartyを解決できる(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案resolver取引先登録番号テスト']);
+        $businessUnit->createFiscalYear(2026, $user)->forceFill(['is_taxable' => true])->save();
+        $counterparty = Counterparty::factory()->create([
+            'business_unit_id' => $businessUnit->id,
+            'name' => 'サンプル文具店',
+            'formal_name' => '株式会社サンプル文具',
+            'registration_number' => 'T1234567890123',
+        ]);
+        $proposal = $this->createTransactionProposal($businessUnit, $user, '2026-07-02', [
+            'name' => 'サンプル文具店',
+            'formal_name' => '株式会社サンプル文具',
+            'invoice_number' => 'T1234567890123',
+            'invoice_status' => 'unknown',
+        ]);
+
+        $resolved = app(ProposalResolver::class)->resolve($proposal, $user);
+
+        $this->assertSame($counterparty->id, $resolved->resolved_counterparty_id);
+    }
+
+    #[Test]
+    #[Group('mysql')]
+    public function 登録番号が空ならnameの一意一致でcounterpartyを解決できる(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案resolver取引先名テスト']);
+        $businessUnit->createFiscalYear(2026, $user)->forceFill(['is_taxable' => true])->save();
+        $counterparty = Counterparty::factory()->create([
+            'business_unit_id' => $businessUnit->id,
+            'name' => 'サンプル百貨店',
+            'registration_number' => null,
+        ]);
+        $proposal = $this->createTransactionProposal($businessUnit, $user, '2026-07-02', [
+            'name' => 'サンプル百貨店',
+            'formal_name' => '株式会社サンプルストア',
+            'invoice_number' => null,
+            'invoice_status' => 'unknown',
+        ]);
+
+        $resolved = app(ProposalResolver::class)->resolve($proposal, $user);
+
+        $this->assertSame($counterparty->id, $resolved->resolved_counterparty_id);
+    }
+
+    #[Test]
+    #[Group('mysql')]
+    public function nameが一致しても既存counterpartyに登録番号がある場合は自動解決しない(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案resolver取引先登録番号非対称テスト']);
+        $businessUnit->createFiscalYear(2026, $user)->forceFill(['is_taxable' => true])->save();
+        Counterparty::factory()->create([
+            'business_unit_id' => $businessUnit->id,
+            'name' => 'サンプル百貨店',
+            'registration_number' => 'T1234567890123',
+        ]);
+        $proposal = $this->createTransactionProposal($businessUnit, $user, '2026-07-02', [
+            'name' => 'サンプル百貨店',
+            'formal_name' => '株式会社サンプルストア',
+            'invoice_number' => null,
+            'invoice_status' => 'unknown',
+        ]);
+
+        $resolved = app(ProposalResolver::class)->resolve($proposal, $user);
+
+        $this->assertNull($resolved->resolved_counterparty_id);
+    }
+
+    #[Test]
+    #[Group('mysql')]
+    public function 登録番号が一意一致しsnapshotのnameがnullでもcounterpartyを解決できる(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案resolver取引先登録番号name無しテスト']);
+        $businessUnit->createFiscalYear(2026, $user)->forceFill(['is_taxable' => true])->save();
+        $counterparty = Counterparty::factory()->create([
+            'business_unit_id' => $businessUnit->id,
+            'name' => 'サンプル文具店',
+            'registration_number' => 'T1234567890123',
+        ]);
+        $proposal = $this->createTransactionProposal($businessUnit, $user, '2026-07-02', [
+            'name' => null,
+            'formal_name' => '株式会社サンプル文具',
+            'invoice_number' => 'T1234567890123',
+            'invoice_status' => 'unknown',
+        ]);
+
+        $resolved = app(ProposalResolver::class)->resolve($proposal, $user);
+
+        $this->assertSame($counterparty->id, $resolved->resolved_counterparty_id);
+    }
+
+    #[Test]
+    #[Group('mysql')]
+    public function 登録番号一致でもnameが矛盾する場合はcounterpartyを自動解決しない(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案resolver取引先矛盾テスト']);
+        $businessUnit->createFiscalYear(2026, $user)->forceFill(['is_taxable' => true])->save();
+        Counterparty::factory()->create([
+            'business_unit_id' => $businessUnit->id,
+            'name' => 'サンプル文具店',
+            'registration_number' => 'T1234567890123',
+        ]);
+        $proposal = $this->createTransactionProposal($businessUnit, $user, '2026-07-02', [
+            'name' => '別名義ストア',
+            'formal_name' => '株式会社別名義ストア',
+            'invoice_number' => 'T1234567890123',
+            'invoice_status' => 'unknown',
+        ]);
+
+        $resolved = app(ProposalResolver::class)->resolve($proposal, $user);
+
+        $this->assertNull($resolved->resolved_counterparty_id);
+    }
+
+    #[Test]
+    #[Group('mysql')]
+    public function 不正形式のinvoice_numberがある場合はname一致でもcounterpartyを自動解決しない(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案resolver取引先不正登録番号テスト']);
+        $businessUnit->createFiscalYear(2026, $user)->forceFill(['is_taxable' => true])->save();
+        Counterparty::factory()->create([
+            'business_unit_id' => $businessUnit->id,
+            'name' => 'サンプル百貨店',
+            'registration_number' => null,
+        ]);
+        $proposal = $this->createTransactionProposal($businessUnit, $user, '2026-07-02', [
+            'name' => 'サンプル百貨店',
+            'formal_name' => '株式会社サンプルストア',
+            'invoice_number' => 'T12',
+            'invoice_status' => 'unknown',
+        ]);
+
+        $resolved = app(ProposalResolver::class)->resolve($proposal, $user);
+
+        $this->assertNull($resolved->resolved_counterparty_id);
+    }
+
+    #[Test]
+    #[Group('mysql')]
+    public function 同名候補が複数ある場合はcounterpartyを自動解決しない(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案resolver取引先重複テスト']);
+        $businessUnit->createFiscalYear(2026, $user)->forceFill(['is_taxable' => true])->save();
+        Counterparty::factory()->create([
+            'business_unit_id' => $businessUnit->id,
+            'name' => 'サンプル百貨店',
+            'registration_number' => null,
+        ]);
+        Counterparty::factory()->create([
+            'business_unit_id' => $businessUnit->id,
+            'name' => 'サンプル百貨店',
+            'registration_number' => 'T9999999999999',
+        ]);
+        $proposal = $this->createTransactionProposal($businessUnit, $user, '2026-07-02', [
+            'name' => 'サンプル百貨店',
+            'formal_name' => '株式会社サンプルストア',
+            'invoice_number' => null,
+            'invoice_status' => 'unknown',
+        ]);
+
+        $resolved = app(ProposalResolver::class)->resolve($proposal, $user);
+
+        $this->assertNull($resolved->resolved_counterparty_id);
+    }
+
+    #[Test]
     public function 他ユーザーはproposalを解決できない(): void
     {
         $owner = User::factory()->create();
@@ -235,6 +410,7 @@ class ProposalResolverTest extends TestCase
         BusinessUnit $businessUnit,
         User $user,
         string $date,
+        ?array $counterpartySnapshot = null,
     ): TransactionProposal {
         $batch = ProposalBatch::factory()->create([
             'business_unit_id' => $businessUnit->id,
@@ -244,7 +420,7 @@ class ProposalResolverTest extends TestCase
         return TransactionProposal::factory()->create([
             'proposal_batch_id' => $batch->id,
             'date' => $date,
-            'counterparty_snapshot' => [
+            'counterparty_snapshot' => $counterpartySnapshot ?? [
                 'name' => 'サンプル百貨店',
                 'formal_name' => '株式会社サンプルストア',
                 'invoice_number' => null,
