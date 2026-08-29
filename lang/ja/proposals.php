@@ -37,5 +37,8 @@ return [
     'validation' => [
         'business_unit_forbidden' => 'この事業体に提案バッチを登録する権限がありません。',
         'json_too_large' => 'JSONサイズが上限を超えています。上限は :max_kb KB です。',
+        'invalid_override_field' => '編集できない項目が含まれています。',
+        'invalid_counterparty_override' => 'この事業体に属する取引先を指定してください。',
+        'invalid_sub_account_override' => 'この事業体に属する補助科目を指定してください。',
     ],
 ];

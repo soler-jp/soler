@@ -3,20 +3,113 @@
 namespace App\Services;
 
 use App\Concerns\AuthorizesBusinessUnitAccess;
+use App\Models\Counterparty;
+use App\Models\JournalEntry;
 use App\Models\JournalProposal;
+use App\Models\SubAccount;
 use App\Models\TransactionProposal;
 use App\Models\User;
+use App\Support\InvoiceRegistrationStatus;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class ProposalReviewService
 {
     use AuthorizesBusinessUnitAccess;
+
+    private const TRANSACTION_OVERRIDE_FIELDS = [
+        'date' => ['value' => 'overridden_date', 'flag' => 'date_is_overridden'],
+        'description' => ['value' => 'overridden_description', 'flag' => 'description_is_overridden'],
+        'counterparty_id' => ['value' => 'overridden_counterparty_id', 'flag' => 'counterparty_id_is_overridden'],
+        'counterparty_name' => ['value' => 'overridden_counterparty_name', 'flag' => 'counterparty_name_is_overridden'],
+        'counterparty_formal_name' => ['value' => 'overridden_counterparty_formal_name', 'flag' => 'counterparty_formal_name_is_overridden'],
+        'counterparty_invoice_number' => ['value' => 'overridden_counterparty_invoice_number', 'flag' => 'counterparty_invoice_number_is_overridden'],
+        'counterparty_invoice_status' => ['value' => 'overridden_counterparty_invoice_status', 'flag' => 'counterparty_invoice_status_is_overridden'],
+    ];
+
+    private const JOURNAL_OVERRIDE_FIELDS = [
+        'side' => ['value' => 'overridden_side', 'flag' => 'side_is_overridden'],
+        'sub_account_id' => ['value' => 'overridden_sub_account_id', 'flag' => 'sub_account_id_is_overridden'],
+        'tax_type' => ['value' => 'overridden_tax_type', 'flag' => 'tax_type_is_overridden'],
+        'amount' => ['value' => 'overridden_amount', 'flag' => 'amount_is_overridden'],
+    ];
 
     private const SOURCE_OVERRIDDEN = 'overridden';
 
     private const SOURCE_RESOLVED = 'resolved';
 
     private const SOURCE_RAW = 'raw';
+
+    private const MAX_AMOUNT = 999999999999;
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     */
+    public function saveTransactionOverrides(TransactionProposal $proposal, array $overrides, ?User $actor): TransactionProposal
+    {
+        $this->authorizeBusinessUnitAccess($proposal, $actor, __('proposals.validation.business_unit_forbidden'));
+
+        $validated = $this->validateTransactionOverrides($overrides);
+        $this->assertCounterpartyBelongsToBusinessUnit($proposal, $validated['counterparty_id'] ?? null);
+
+        return DB::transaction(function () use ($proposal, $validated): TransactionProposal {
+            $proposal->forceFill($this->buildOverrideUpdatePayload($validated, self::TRANSACTION_OVERRIDE_FIELDS))->save();
+
+            return $proposal->refresh();
+        });
+    }
+
+    /**
+     * @param  list<string>  $fields
+     */
+    public function clearTransactionOverrides(TransactionProposal $proposal, array $fields, ?User $actor): TransactionProposal
+    {
+        $this->authorizeBusinessUnitAccess($proposal, $actor, __('proposals.validation.business_unit_forbidden'));
+
+        $validatedFields = $this->validateOverrideFields($fields, array_keys(self::TRANSACTION_OVERRIDE_FIELDS));
+
+        return DB::transaction(function () use ($proposal, $validatedFields): TransactionProposal {
+            $proposal->forceFill($this->buildClearOverridePayload($validatedFields, self::TRANSACTION_OVERRIDE_FIELDS))->save();
+
+            return $proposal->refresh();
+        });
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     */
+    public function saveJournalOverrides(JournalProposal $journalProposal, array $overrides, ?User $actor): JournalProposal
+    {
+        $this->authorizeBusinessUnitAccess($journalProposal, $actor, __('proposals.validation.business_unit_forbidden'));
+
+        $validated = $this->validateJournalOverrides($overrides);
+        $this->assertSubAccountBelongsToBusinessUnit($journalProposal, $validated['sub_account_id'] ?? null);
+
+        return DB::transaction(function () use ($journalProposal, $validated): JournalProposal {
+            $journalProposal->forceFill($this->buildOverrideUpdatePayload($validated, self::JOURNAL_OVERRIDE_FIELDS))->save();
+
+            return $journalProposal->refresh();
+        });
+    }
+
+    /**
+     * @param  list<string>  $fields
+     */
+    public function clearJournalOverrides(JournalProposal $journalProposal, array $fields, ?User $actor): JournalProposal
+    {
+        $this->authorizeBusinessUnitAccess($journalProposal, $actor, __('proposals.validation.business_unit_forbidden'));
+
+        $validatedFields = $this->validateOverrideFields($fields, array_keys(self::JOURNAL_OVERRIDE_FIELDS));
+
+        return DB::transaction(function () use ($journalProposal, $validatedFields): JournalProposal {
+            $journalProposal->forceFill($this->buildClearOverridePayload($validatedFields, self::JOURNAL_OVERRIDE_FIELDS))->save();
+
+            return $journalProposal->refresh();
+        });
+    }
 
     /**
      * @return array{
@@ -278,6 +371,137 @@ class ProposalReviewService
         }
 
         return __('transactions.journal_form.tax_type_labels.'.$value);
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    private function validateTransactionOverrides(array $overrides): array
+    {
+        $this->assertAllowedOverrideKeys($overrides, array_keys(self::TRANSACTION_OVERRIDE_FIELDS));
+
+        return Validator::make($overrides, [
+            'date' => ['nullable', 'date_format:Y-m-d'],
+            'description' => ['nullable', 'string', 'max:500'],
+            'counterparty_id' => ['nullable', 'integer', 'exists:counterparties,id'],
+            'counterparty_name' => ['nullable', 'string', 'max:200'],
+            'counterparty_formal_name' => ['nullable', 'string', 'max:200'],
+            'counterparty_invoice_number' => ['nullable', 'string', 'max:20'],
+            'counterparty_invoice_status' => ['nullable', 'string', Rule::in(InvoiceRegistrationStatus::VALUES)],
+        ])->validate();
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    private function validateJournalOverrides(array $overrides): array
+    {
+        $this->assertAllowedOverrideKeys($overrides, array_keys(self::JOURNAL_OVERRIDE_FIELDS));
+
+        return Validator::make($overrides, [
+            'side' => ['nullable', 'string', Rule::in(JournalProposal::SIDES)],
+            'sub_account_id' => ['nullable', 'integer', 'exists:sub_accounts,id'],
+            'tax_type' => ['nullable', 'string', Rule::in(JournalEntry::USER_SELECTABLE_TAX_TYPES)],
+            'amount' => ['nullable', 'integer', 'min:0', 'max:'.self::MAX_AMOUNT],
+        ])->validate();
+    }
+
+    /**
+     * @param  list<string>  $fields
+     * @param  list<string>  $allowedFields
+     * @return list<string>
+     */
+    private function validateOverrideFields(array $fields, array $allowedFields): array
+    {
+        Validator::make(['fields' => $fields], [
+            'fields' => ['required', 'array', 'list', 'min:1'],
+            'fields.*' => ['required', 'string', Rule::in($allowedFields)],
+        ])->validate();
+
+        return $fields;
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     * @param  array<string, array{value: string, flag: string}>  $fieldMap
+     * @return array<string, mixed>
+     */
+    private function buildOverrideUpdatePayload(array $values, array $fieldMap): array
+    {
+        $payload = [];
+
+        foreach ($values as $field => $value) {
+            $payload[$fieldMap[$field]['value']] = $value;
+            $payload[$fieldMap[$field]['flag']] = true;
+        }
+
+        return $payload;
+    }
+
+    /**
+     * @param  list<string>  $fields
+     * @param  array<string, array{value: string, flag: string}>  $fieldMap
+     * @return array<string, mixed>
+     */
+    private function buildClearOverridePayload(array $fields, array $fieldMap): array
+    {
+        $payload = [];
+
+        foreach ($fields as $field) {
+            $payload[$fieldMap[$field]['value']] = null;
+            $payload[$fieldMap[$field]['flag']] = false;
+        }
+
+        return $payload;
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     * @param  list<string>  $allowedFields
+     */
+    private function assertAllowedOverrideKeys(array $values, array $allowedFields): void
+    {
+        $unexpectedFields = array_diff(array_keys($values), $allowedFields);
+
+        if ($unexpectedFields === []) {
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            'overrides' => [__('proposals.validation.invalid_override_field')],
+        ]);
+    }
+
+    private function assertCounterpartyBelongsToBusinessUnit(TransactionProposal $proposal, ?int $counterpartyId): void
+    {
+        if ($counterpartyId === null) {
+            return;
+        }
+
+        $counterparty = Counterparty::find($counterpartyId);
+
+        if (! $counterparty instanceof Counterparty || $counterparty->business_unit_id !== $proposal->resolveBusinessUnit()->id) {
+            throw ValidationException::withMessages([
+                'counterparty_id' => [__('proposals.validation.invalid_counterparty_override')],
+            ]);
+        }
+    }
+
+    private function assertSubAccountBelongsToBusinessUnit(JournalProposal $journalProposal, ?int $subAccountId): void
+    {
+        if ($subAccountId === null) {
+            return;
+        }
+
+        $subAccount = SubAccount::find($subAccountId);
+
+        if (! $subAccount instanceof SubAccount || $subAccount->resolveBusinessUnit()->id !== $journalProposal->resolveBusinessUnit()->id) {
+            throw ValidationException::withMessages([
+                'sub_account_id' => [__('proposals.validation.invalid_sub_account_override')],
+            ]);
+        }
     }
 
     private function nullableString(mixed $value): ?string

@@ -13,6 +13,7 @@ use App\Services\ProposalReviewService;
 use App\Support\TaxCategory;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -179,6 +180,259 @@ class ProposalReviewServiceTest extends TestCase
     }
 
     #[Test]
+    public function transaction_proposalのoverrideを保存して解除できる(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案review保存テスト']);
+        $counterparty = Counterparty::factory()->create([
+            'business_unit_id' => $businessUnit->id,
+            'name' => '手修正取引先',
+            'formal_name' => '株式会社手修正取引先',
+            'registration_number' => null,
+        ]);
+        $proposal = $this->createTransactionProposal($businessUnit, $user);
+        $service = app(ProposalReviewService::class);
+
+        $updated = $service->saveTransactionOverrides($proposal, [
+            'date' => '2026-07-05',
+            'description' => null,
+            'counterparty_id' => $counterparty->id,
+            'counterparty_name' => '手修正取引先',
+            'counterparty_formal_name' => '株式会社手修正取引先',
+            'counterparty_invoice_number' => null,
+            'counterparty_invoice_status' => 'registered',
+        ], $user);
+
+        $this->assertTrue($updated->date_is_overridden);
+        $this->assertSame('2026-07-05', $updated->overridden_date?->toDateString());
+        $this->assertTrue($updated->description_is_overridden);
+        $this->assertNull($updated->overridden_description);
+        $this->assertTrue($updated->counterparty_id_is_overridden);
+        $this->assertSame($counterparty->id, $updated->overridden_counterparty_id);
+        $this->assertTrue($updated->counterparty_invoice_status_is_overridden);
+        $this->assertSame('registered', $updated->overridden_counterparty_invoice_status);
+
+        $review = $service->build($updated, $user);
+        $this->assertSame('overridden', $review['date']['source']);
+        $this->assertSame('2026-07-05', $review['date']['value']);
+        $this->assertSame('overridden', $review['description']['source']);
+        $this->assertNull($review['description']['value']);
+        $this->assertSame($counterparty->id, $review['counterparty']['id']['value']);
+
+        $cleared = $service->clearTransactionOverrides($updated, [
+            'date',
+            'description',
+            'counterparty_id',
+            'counterparty_name',
+            'counterparty_formal_name',
+            'counterparty_invoice_number',
+            'counterparty_invoice_status',
+        ], $user);
+
+        $this->assertFalse($cleared->date_is_overridden);
+        $this->assertNull($cleared->overridden_date);
+        $this->assertFalse($cleared->description_is_overridden);
+        $this->assertNull($cleared->overridden_description);
+        $this->assertFalse($cleared->counterparty_id_is_overridden);
+        $this->assertNull($cleared->overridden_counterparty_id);
+    }
+
+    #[Test]
+    public function journal_proposalのoverrideを保存して解除できる(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案review仕訳保存テスト']);
+        $subAccount = $businessUnit->getSubAccountByName('通信費', '通信費');
+        $proposal = $this->createTransactionProposal($businessUnit, $user);
+        $journalProposal = JournalProposal::factory()->create([
+            'transaction_proposal_id' => $proposal->id,
+            'line_order' => 1,
+            'side' => JournalProposal::SIDE_DEBIT,
+            'account_name' => '消耗品費',
+            'sub_account_name' => '消耗品費',
+            'amount' => 550,
+            'tax_category' => TaxCategory::TAXABLE_10,
+            'resolved_sub_account_id' => $businessUnit->getSubAccountByName('消耗品費', '消耗品費')?->id,
+            'resolved_tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+        ]);
+        $service = app(ProposalReviewService::class);
+
+        $updated = $service->saveJournalOverrides($journalProposal, [
+            'side' => JournalProposal::SIDE_CREDIT,
+            'sub_account_id' => $subAccount?->id,
+            'tax_type' => null,
+            'amount' => 999,
+        ], $user);
+
+        $this->assertTrue($updated->side_is_overridden);
+        $this->assertSame(JournalProposal::SIDE_CREDIT, $updated->overridden_side);
+        $this->assertTrue($updated->sub_account_id_is_overridden);
+        $this->assertSame($subAccount?->id, $updated->overridden_sub_account_id);
+        $this->assertTrue($updated->tax_type_is_overridden);
+        $this->assertNull($updated->overridden_tax_type);
+        $this->assertTrue($updated->amount_is_overridden);
+        $this->assertSame(999, $updated->overridden_amount);
+
+        $review = $service->build($proposal->fresh(), $user);
+        $reviewedJournal = $review['journal_proposals'][0];
+        $this->assertSame('overridden', $reviewedJournal['side']['source']);
+        $this->assertSame(JournalProposal::SIDE_CREDIT, $reviewedJournal['side']['value']);
+        $this->assertSame('overridden', $reviewedJournal['tax_type']['source']);
+        $this->assertNull($reviewedJournal['tax_type']['value']);
+
+        $cleared = $service->clearJournalOverrides($updated, [
+            'side',
+            'sub_account_id',
+            'tax_type',
+            'amount',
+        ], $user);
+
+        $this->assertFalse($cleared->side_is_overridden);
+        $this->assertNull($cleared->overridden_side);
+        $this->assertFalse($cleared->sub_account_id_is_overridden);
+        $this->assertNull($cleared->overridden_sub_account_id);
+        $this->assertFalse($cleared->tax_type_is_overridden);
+        $this->assertNull($cleared->overridden_tax_type);
+        $this->assertFalse($cleared->amount_is_overridden);
+        $this->assertNull($cleared->overridden_amount);
+    }
+
+    #[Test]
+    public function 他事業体の参照先はoverrideに保存できない(): void
+    {
+        $user = User::factory()->create();
+        $otherUser = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案review境界テスト']);
+        $otherBusinessUnit = $otherUser->createBusinessUnitWithDefaults(['name' => '提案review他事業体テスト']);
+        $proposal = $this->createTransactionProposal($businessUnit, $user);
+        $journalProposal = JournalProposal::factory()->create([
+            'transaction_proposal_id' => $proposal->id,
+            'line_order' => 1,
+            'side' => JournalProposal::SIDE_DEBIT,
+            'account_name' => '消耗品費',
+            'sub_account_name' => '消耗品費',
+            'amount' => 550,
+            'tax_category' => TaxCategory::TAXABLE_10,
+        ]);
+        $foreignCounterparty = Counterparty::factory()->create([
+            'business_unit_id' => $otherBusinessUnit->id,
+            'name' => '他事業体取引先',
+            'registration_number' => null,
+        ]);
+        $foreignSubAccount = $otherBusinessUnit->getSubAccountByName('消耗品費', '消耗品費');
+        $service = app(ProposalReviewService::class);
+
+        try {
+            $service->saveTransactionOverrides($proposal, [
+                'counterparty_id' => $foreignCounterparty->id,
+            ], $user);
+            $this->fail('Expected ValidationException was not thrown for counterparty override.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('counterparty_id', $exception->errors());
+        }
+
+        try {
+            $service->saveJournalOverrides($journalProposal, [
+                'sub_account_id' => $foreignSubAccount?->id,
+            ], $user);
+            $this->fail('Expected ValidationException was not thrown for sub account override.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('sub_account_id', $exception->errors());
+        }
+    }
+
+    #[Test]
+    public function 未知キーを含むoverrideは保存できない(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案review未知キー保存テスト']);
+        $proposal = $this->createTransactionProposal($businessUnit, $user);
+
+        try {
+            app(ProposalReviewService::class)->saveTransactionOverrides($proposal, [
+                'unknown_field' => 'unexpected',
+            ], $user);
+            $this->fail('Expected ValidationException was not thrown for unknown override field.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('overrides', $exception->errors());
+        }
+    }
+
+    #[Test]
+    public function 不正なenum値のoverrideは保存できない(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案review不正enumテスト']);
+        $proposal = $this->createTransactionProposal($businessUnit, $user);
+        $journalProposal = JournalProposal::factory()->create([
+            'transaction_proposal_id' => $proposal->id,
+            'line_order' => 1,
+            'side' => JournalProposal::SIDE_DEBIT,
+            'account_name' => '消耗品費',
+            'sub_account_name' => '消耗品費',
+            'amount' => 550,
+            'tax_category' => TaxCategory::TAXABLE_10,
+        ]);
+
+        try {
+            app(ProposalReviewService::class)->saveTransactionOverrides($proposal, [
+                'counterparty_invoice_status' => 'bogus',
+            ], $user);
+            $this->fail('Expected ValidationException was not thrown for invalid invoice status.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('counterparty_invoice_status', $exception->errors());
+        }
+
+        try {
+            app(ProposalReviewService::class)->saveJournalOverrides($journalProposal, [
+                'side' => 'invalid',
+                'tax_type' => 'not_a_type',
+            ], $user);
+            $this->fail('Expected ValidationException was not thrown for invalid journal enums.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('side', $exception->errors());
+            $this->assertArrayHasKey('tax_type', $exception->errors());
+        }
+    }
+
+    #[Test]
+    public function 存在しないidや上限超過金額のoverrideは保存できない(): void
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案review存在しないidテスト']);
+        $proposal = $this->createTransactionProposal($businessUnit, $user);
+        $journalProposal = JournalProposal::factory()->create([
+            'transaction_proposal_id' => $proposal->id,
+            'line_order' => 1,
+            'side' => JournalProposal::SIDE_DEBIT,
+            'account_name' => '消耗品費',
+            'sub_account_name' => '消耗品費',
+            'amount' => 550,
+            'tax_category' => TaxCategory::TAXABLE_10,
+        ]);
+
+        try {
+            app(ProposalReviewService::class)->saveTransactionOverrides($proposal, [
+                'counterparty_id' => 999999,
+            ], $user);
+            $this->fail('Expected ValidationException was not thrown for missing counterparty id.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('counterparty_id', $exception->errors());
+        }
+
+        try {
+            app(ProposalReviewService::class)->saveJournalOverrides($journalProposal, [
+                'sub_account_id' => 999999,
+                'amount' => 1000000000000,
+            ], $user);
+            $this->fail('Expected ValidationException was not thrown for invalid journal override input.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('sub_account_id', $exception->errors());
+            $this->assertArrayHasKey('amount', $exception->errors());
+        }
+    }
+
+    #[Test]
     public function 他ユーザーはレビュー表示値を解決できない(): void
     {
         $owner = User::factory()->create();
@@ -201,6 +455,20 @@ class ProposalReviewServiceTest extends TestCase
         $this->expectException(AuthorizationException::class);
 
         app(ProposalReviewService::class)->build($proposal, null);
+    }
+
+    #[Test]
+    public function actorがnullだとoverrideを保存できない(): void
+    {
+        $owner = User::factory()->create();
+        $businessUnit = $owner->createBusinessUnitWithDefaults(['name' => '提案review保存null actorテスト']);
+        $proposal = $this->createTransactionProposal($businessUnit, $owner);
+
+        $this->expectException(AuthorizationException::class);
+
+        app(ProposalReviewService::class)->saveTransactionOverrides($proposal, [
+            'description' => '手修正摘要',
+        ], null);
     }
 
     /**

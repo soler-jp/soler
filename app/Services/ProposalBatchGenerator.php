@@ -8,6 +8,7 @@ use App\Models\JournalProposal;
 use App\Models\ProposalBatch;
 use App\Models\TransactionProposal;
 use App\Models\User;
+use App\Support\InvoiceRegistrationStatus;
 use App\Support\TaxCategory;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -34,18 +35,6 @@ class ProposalBatchGenerator
     private const MAX_RECEIPT_METADATA_BYTES = 100 * 1024;
 
     private const MAX_AMOUNT = 999999999999;
-
-    private const INVOICE_STATUS_REGISTERED = 'registered';
-
-    private const INVOICE_STATUS_NOT_REGISTERED = 'not_registered';
-
-    private const INVOICE_STATUS_UNKNOWN = 'unknown';
-
-    private const INVOICE_STATUSES = [
-        self::INVOICE_STATUS_REGISTERED,
-        self::INVOICE_STATUS_NOT_REGISTERED,
-        self::INVOICE_STATUS_UNKNOWN,
-    ];
 
     /**
      * @param  array<string, mixed>  $payload
@@ -158,7 +147,7 @@ class ProposalBatchGenerator
             'transactions.*.counterparty.name' => ['required_with:transactions.*.counterparty', 'string', 'max:200'],
             'transactions.*.counterparty.formal_name' => ['nullable', 'string', 'max:200'],
             'transactions.*.counterparty.invoice_number' => ['nullable', 'string', 'max:20'],
-            'transactions.*.counterparty.invoice_status' => ['nullable', 'string', Rule::in(self::INVOICE_STATUSES)],
+            'transactions.*.counterparty.invoice_status' => ['nullable', 'string', Rule::in(InvoiceRegistrationStatus::VALUES)],
             'transactions.*.total_amount' => ['nullable', 'integer', 'min:0', 'max:'.self::MAX_AMOUNT],
             'transactions.*.entries' => ['required', 'array', 'list', 'min:1', 'max:20'],
             'transactions.*.entries.*' => ['required', 'array:side,account_name,sub_account_name,amount,tax_category'],
