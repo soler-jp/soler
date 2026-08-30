@@ -6,7 +6,6 @@
     $resetButtonClasses = 'inline-flex h-7 w-7 items-center justify-center rounded-control border border-line bg-surface text-content-muted transition hover:bg-surface-muted hover:text-content';
     $changedInputClasses = 'border-status-info-border bg-status-info/40';
     $numberInputClasses = '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
-    $expenseReviewButtons = $expenseReviewSubAccountOptions;
 @endphp
 
 <tr @class([
@@ -207,63 +206,17 @@
                 <div class="space-y-1">
                     <div class="flex items-start gap-2">
                         <div @class([
-                            'min-w-0 flex-1 space-y-2',
+                            'min-w-0 flex-1',
                             $changedInputClasses => $this->reviewJournalFieldIsChanged($debitJournalId, 'sub_account_id'),
                         ])>
-                            <div class="flex flex-wrap items-center gap-2">
-                                @foreach ($expenseReviewButtons['standard'] as $id => $label)
-                                    <button type="button"
-                                        wire:click="$set('journalForms.{{ $debitJournalId }}.sub_account_id.value', {{ $id }})"
-                                        @class([
-                                            'rounded-control border px-3 py-1.5 text-sm font-medium transition',
-                                            'border-transparent bg-action-primary font-semibold text-action-primary-fg' => (string) ($journalForms[$debitJournalId]['sub_account_id']['value'] ?? '') === (string) $id,
-                                            'border-line bg-surface text-content hover:bg-surface-muted' => (string) ($journalForms[$debitJournalId]['sub_account_id']['value'] ?? '') !== (string) $id,
-                                        ])>
-                                        {{ $label }}
-                                    </button>
-                                @endforeach
-
-                                @if ($expenseReviewButtons['unclassified'] !== [])
-                                    <span class="px-1 text-base text-content-muted" aria-hidden="true">|</span>
-
-                                    @foreach ($expenseReviewButtons['unclassified'] as $id => $label)
-                                        <button type="button"
-                                            wire:click="$set('journalForms.{{ $debitJournalId }}.sub_account_id.value', {{ $id }})"
-                                            @class([
-                                                'rounded-control border px-3 py-1.5 text-sm font-medium italic transition',
-                                                'border-transparent bg-action-primary font-semibold text-action-primary-fg' => (string) ($journalForms[$debitJournalId]['sub_account_id']['value'] ?? '') === (string) $id,
-                                                'border-line bg-surface text-content hover:bg-surface-muted' => (string) ($journalForms[$debitJournalId]['sub_account_id']['value'] ?? '') !== (string) $id,
-                                            ])>
-                                            {{ $label }}
-                                        </button>
-                                    @endforeach
-                                @endif
-
-                                @if ($expenseReviewButtons['expanded'] !== [])
-                                    <button type="button" wire:click="toggleReviewExpenseExpanded"
-                                        class="ml-1 text-sm text-link hover:underline">
-                                        {{ $showExpandedExpenseReviewAccounts
-                                            ? __('transactions.expense_form.actions.show_less')
-                                            : __('transactions.expense_form.actions.show_more') }}
-                                    </button>
-                                @endif
-                            </div>
-
-                            @if ($showExpandedExpenseReviewAccounts)
-                                <div class="flex flex-wrap items-center gap-2 border-t border-line pt-2">
-                                    @foreach ($expenseReviewButtons['expanded'] as $id => $label)
-                                        <button type="button"
-                                            wire:click="$set('journalForms.{{ $debitJournalId }}.sub_account_id.value', {{ $id }})"
-                                            @class([
-                                                'rounded-control border px-3 py-1.5 text-sm font-medium transition',
-                                                'border-transparent bg-action-primary font-semibold text-action-primary-fg' => (string) ($journalForms[$debitJournalId]['sub_account_id']['value'] ?? '') === (string) $id,
-                                                'border-line bg-surface text-content hover:bg-surface-muted' => (string) ($journalForms[$debitJournalId]['sub_account_id']['value'] ?? '') !== (string) $id,
-                                            ])>
-                                            {{ $label }}
-                                        </button>
-                                    @endforeach
-                                </div>
-                            @endif
+                            <x-ui.expense-account-selector
+                                :standard="$expenseReviewSubAccountGroups['standard']"
+                                :expanded="$expenseReviewSubAccountGroups['expanded']"
+                                :unclassified="$expenseReviewSubAccountGroups['unclassified']"
+                                :selected="$journalForms[$debitJournalId]['sub_account_id']['value'] ?? null"
+                                wire-set="journalForms.{{ $debitJournalId }}.sub_account_id.value"
+                                :show-expanded="$showExpandedExpenseReviewAccounts"
+                                toggle-action="toggleReviewExpenseExpanded" />
                         </div>
                         @if ($this->reviewJournalFieldIsChanged($debitJournalId, 'sub_account_id'))
                             <button type="button" wire:click="resetReviewJournalField({{ $debitJournalId }}, 'sub_account_id')"

@@ -92,64 +92,14 @@
                 {{ __('transactions.expense_form.sections.expense_type') }}
             </label>
 
-            <div class="flex flex-wrap items-center gap-2">
-                @foreach ($expenseSubAccountsStandard as $subAccount)
-                    <button type="button"
-                        wire:click="$set('debit_sub_account_id', {{ $subAccount->id }})"
-                        @class([
-                            'px-3 py-1.5 text-sm font-medium rounded-control border transition',
-                            'bg-action-primary text-action-primary-fg border-transparent font-semibold' =>
-                                $debit_sub_account_id === $subAccount->id,
-                            'bg-surface text-content border-line hover:bg-surface-muted' =>
-                                $debit_sub_account_id !== $subAccount->id,
-                        ])>
-                        {{ $subAccount->displayName() }}
-                    </button>
-                @endforeach
-
-                @if ($showExpanded)
-                    @foreach ($expenseSubAccountsExpanded as $subAccount)
-                        <button type="button"
-                            wire:click="$set('debit_sub_account_id', {{ $subAccount->id }})"
-                            @class([
-                                'px-3 py-1.5 text-sm font-medium rounded-control border transition',
-                                'bg-action-primary text-action-primary-fg border-transparent font-semibold' =>
-                                    $debit_sub_account_id === $subAccount->id,
-                                'bg-surface text-content border-line hover:bg-surface-muted' =>
-                                    $debit_sub_account_id !== $subAccount->id,
-                            ])>
-                            {{ $subAccount->displayName() }}
-                        </button>
-                    @endforeach
-                @endif
-
-                @if ($expenseSubAccountsUnclassified->isNotEmpty())
-                    <span class="text-content-muted text-base select-none px-1" aria-hidden="true">|</span>
-
-                    @foreach ($expenseSubAccountsUnclassified as $subAccount)
-                        <button type="button"
-                            wire:click="$set('debit_sub_account_id', {{ $subAccount->id }})"
-                            @class([
-                                'px-3 py-1.5 text-sm font-medium rounded-control border transition',
-                                'bg-action-primary text-action-primary-fg border-transparent font-semibold' =>
-                                    $debit_sub_account_id === $subAccount->id,
-                                'bg-surface text-content border-line hover:bg-surface-muted' =>
-                                    $debit_sub_account_id !== $subAccount->id,
-                            ])>
-                            <span class="italic">{{ $subAccount->displayName() }}</span>
-                        </button>
-                    @endforeach
-                @endif
-
-                @if ($expenseSubAccountsExpanded->isNotEmpty())
-                    <button type="button" wire:click="toggleExpanded"
-                        class="ml-1 text-sm text-link hover:underline">
-                        {{ $showExpanded
-                            ? __('transactions.expense_form.actions.show_less')
-                            : __('transactions.expense_form.actions.show_more') }}
-                    </button>
-                @endif
-            </div>
+            <x-ui.expense-account-selector
+                :standard="$expenseSubAccountsStandard"
+                :expanded="$expenseSubAccountsExpanded"
+                :unclassified="$expenseSubAccountsUnclassified"
+                :selected="$debit_sub_account_id"
+                wire-set="debit_sub_account_id"
+                :show-expanded="$showExpanded"
+                toggle-action="toggleExpanded" />
 
             @error('debit_sub_account_id')
                 <div class="text-xs text-status-danger-fg">{{ $message }}</div>

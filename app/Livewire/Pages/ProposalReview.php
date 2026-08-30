@@ -77,7 +77,7 @@ class ProposalReview extends Component
             'standardProposalCategoryOptions' => $this->standardProposalCategoryOptions(),
             'paymentSourceAccounts' => $this->paymentSourceAccounts(),
             'standardSimpleTaxOptions' => $this->standardSimpleTaxOptions(),
-            'expenseReviewSubAccountOptions' => $this->expenseReviewSubAccountOptions(),
+            'expenseReviewSubAccountGroups' => $this->expenseReviewSubAccountGroups(),
             'revenueReceiptSubAccountGroups' => $this->revenueReceiptSubAccountGroups(),
             'revenueTaxOptions' => $this->revenueTaxOptions(),
             'revenueJournalContext' => $this->revenueJournalContext($subAccountMeta),
@@ -599,26 +599,14 @@ class ProposalReview extends Component
 
     /**
      * @return array{
-     *     standard: array<int, string>,
-     *     expanded: array<int, string>,
-     *     unclassified: array<int, string>
+     *     standard: Collection<int, SubAccount>,
+     *     expanded: Collection<int, SubAccount>,
+     *     unclassified: Collection<int, SubAccount>
      * }
      */
-    private function expenseReviewSubAccountOptions(): array
+    private function expenseReviewSubAccountGroups(): array
     {
-        $groups = $this->proposal->resolveBusinessUnit()->expenseSubAccountGroups();
-
-        return [
-            'standard' => $groups['standard']
-                ->mapWithKeys(fn (SubAccount $subAccount) => [$subAccount->id => $subAccount->displayName()])
-                ->all(),
-            'expanded' => $groups['expanded']
-                ->mapWithKeys(fn (SubAccount $subAccount) => [$subAccount->id => $subAccount->displayName()])
-                ->all(),
-            'unclassified' => $groups['unclassified']
-                ->mapWithKeys(fn (SubAccount $subAccount) => [$subAccount->id => $subAccount->displayName()])
-                ->all(),
-        ];
+        return $this->proposal->resolveBusinessUnit()->expenseSubAccountGroups();
     }
 
     private function persistCurrentOverrides(): void
