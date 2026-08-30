@@ -16,6 +16,8 @@ use Illuminate\Support\Collection;
  *  - 受取済み売上: debit 単一の資金ありか (現金・口座・事業主借など) / credit 売上
  *  - 掛売上: debit 売掛金 / credit 売上
  *  - 源泉徴収付き売上: debit 資金ありか + 事業主貸/源泉徴収 / credit 売上
+ *  - 支払済みの経費・仕入: debit 経費 or 仕入 / credit 単一の資金ありか
+ *  - 未払・掛の経費・仕入: debit 経費 or 仕入 / credit 未払金 or 買掛金
  *
  * それ以外は汎用フォールバック文を返す (例外は投げない)。
  * サポート対象パターンは以降のリリースで段階的に追加する。
@@ -28,6 +30,13 @@ class TransactionSolerator
      * 売掛金の Account 名。掛売上判定に使う。
      */
     private const ACCOUNTS_RECEIVABLE_ACCOUNT_NAME = '売掛金';
+
+    /**
+     * 経費・仕入で「未払」扱いになる credit 側 Account 名。
+     * 未払金 = 経費の後払い / 買掛金 = 仕入の後払い。
+     * 利用者向け説明ではどちらも「代金はまだ支払っていません」で表現する。
+     */
+    private const UNPAID_CREDIT_ACCOUNT_NAMES = ['未払金', '買掛金'];
 
     /**
      * 源泉徴収を計上する SubAccount の親 Account 名。
@@ -46,10 +55,12 @@ class TransactionSolerator
 
         $transaction->loadMissing('journalEntries.subAccount.account');
 
-        // 判定は特殊なパターンから順に。最後に受取済み売上をキャッチオール的に判定する。
+        // 判定は特殊なパターンから順に。最後にフォールバックで受ける。
         $summary = $this->translateRevenueWithWithholding($transaction)
             ?? $this->translateRevenueOnCredit($transaction)
             ?? $this->translateRevenueReceived($transaction)
+            ?? $this->translateExpenseOnCredit($transaction)
+            ?? $this->translateExpensePaid($transaction)
             ?? $this->fallbackSummary($transaction);
 
         return new SolerationResult(
@@ -155,6 +166,61 @@ class TransactionSolerator
     {
         return $entry->subAccount?->account?->name === self::WITHHOLDING_ACCOUNT_NAME
             && $entry->subAccount?->name === self::WITHHOLDING_SUB_ACCOUNT_NAME;
+    }
+
+    /**
+     * 支払済みの経費・仕入: debit が経費・仕入 / credit が単一の資金ありか。
+     * 未払金・買掛金 (後払い) は除外し、専用パターンに委ねる。
+     */
+    private function translateExpensePaid(Transaction $transaction): ?string
+    {
+        if (! $transaction->is_single_pair) {
+            return null;
+        }
+
+        $debit = $transaction->debitJournalEntries()->first();
+        $credit = $transaction->creditJournalEntries()->first();
+
+        if ($debit?->subAccount?->account?->type !== Account::TYPE_EXPENSE) {
+            return null;
+        }
+
+        if (in_array($credit?->subAccount?->account?->name, self::UNPAID_CREDIT_ACCOUNT_NAMES, true)) {
+            return null;
+        }
+
+        return __('soleration.patterns.expense_paid', [
+            'item' => $debit->subAccount->displayName(),
+            'amount' => $this->formatAmount($debit->gross_amount),
+            'location' => $credit->subAccount->displayName(),
+        ]);
+    }
+
+    /**
+     * 未払・掛の経費・仕入: debit が経費・仕入 / credit が未払金 or 買掛金。
+     * credit 側の SubAccount 名は使わず、「代金はまだ支払っていません」と固定文で表現する。
+     */
+    private function translateExpenseOnCredit(Transaction $transaction): ?string
+    {
+        if (! $transaction->is_single_pair) {
+            return null;
+        }
+
+        $debit = $transaction->debitJournalEntries()->first();
+        $credit = $transaction->creditJournalEntries()->first();
+
+        if ($debit?->subAccount?->account?->type !== Account::TYPE_EXPENSE) {
+            return null;
+        }
+
+        if (! in_array($credit?->subAccount?->account?->name, self::UNPAID_CREDIT_ACCOUNT_NAMES, true)) {
+            return null;
+        }
+
+        return __('soleration.patterns.expense_on_credit', [
+            'amount' => $this->formatAmount($debit->gross_amount),
+            'item' => $debit->subAccount->displayName(),
+        ]);
     }
 
     private function fallbackSummary(Transaction $transaction): string

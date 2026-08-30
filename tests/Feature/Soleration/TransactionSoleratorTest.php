@@ -131,29 +131,111 @@ class TransactionSoleratorTest extends TestCase
     }
 
     #[Test]
+    public function 現金経費を支払済み経費として翻訳する(): void
+    {
+        [$user, $unit, $fiscalYear] = $this->createInitializedUser();
+        $expense = $unit->getSubAccountByName('消耗品費', '消耗品費');
+        $cash = $unit->getSubAccountByName('現金', '現金');
+
+        $transaction = $this->registerSingleExpense($fiscalYear, $user, $expense, $cash, gross: 300);
+
+        $result = app(TransactionSolerator::class)->solerate($transaction, $user);
+
+        $this->assertSame('消耗品費として300円を現金で支払いました。', $result->summary);
+    }
+
+    #[Test]
+    public function 口座支払経費を支払済み経費として翻訳する(): void
+    {
+        [$user, $unit, $fiscalYear] = $this->createInitializedUser();
+        $expense = $unit->getSubAccountByName('地代家賃', '地代家賃');
+        $bank = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+
+        $transaction = $this->registerSingleExpense($fiscalYear, $user, $expense, $bank, gross: 80000);
+
+        $result = app(TransactionSolerator::class)->solerate($transaction, $user);
+
+        $this->assertSame(
+            sprintf('地代家賃として80,000円を%sで支払いました。', $bank->displayName()),
+            $result->summary,
+        );
+    }
+
+    #[Test]
+    public function 個人立替経費を_sub_accountの表示名で翻訳する(): void
+    {
+        [$user, $unit, $fiscalYear] = $this->createInitializedUser();
+        $expense = $unit->getSubAccountByName('消耗品費', '消耗品費');
+        $ownerLoan = $unit->getSubAccountByName('事業主借', '事業主借');
+
+        $transaction = $this->registerSingleExpense($fiscalYear, $user, $expense, $ownerLoan, gross: 500);
+
+        $result = app(TransactionSolerator::class)->solerate($transaction, $user);
+
+        $this->assertSame(
+            sprintf('消耗品費として500円を%sで支払いました。', $ownerLoan->displayName()),
+            $result->summary,
+        );
+    }
+
+    #[Test]
+    public function 未払金の経費は代金未払いの文で翻訳する(): void
+    {
+        [$user, $unit, $fiscalYear] = $this->createInitializedUser();
+        $expense = $unit->getSubAccountByName('消耗品費', '消耗品費');
+        $payable = $unit->getSubAccountByName('未払金', '未払金');
+
+        $transaction = $this->registerSingleExpense($fiscalYear, $user, $expense, $payable, gross: 1200);
+
+        $result = app(TransactionSolerator::class)->solerate($transaction, $user);
+
+        $this->assertSame(
+            '1,200円の消耗品費を計上しました。代金はまだ支払っていません。',
+            $result->summary,
+        );
+    }
+
+    #[Test]
+    public function 買掛金の仕入は代金未払いの文で翻訳する(): void
+    {
+        [$user, $unit, $fiscalYear] = $this->createInitializedUser();
+        $purchase = $unit->getSubAccountByName('仕入金額', '仕入金額');
+        $payable = $unit->getSubAccountByName('買掛金', '買掛金');
+
+        $transaction = $this->registerSingleExpense($fiscalYear, $user, $purchase, $payable, gross: 50000);
+
+        $result = app(TransactionSolerator::class)->solerate($transaction, $user);
+
+        $this->assertSame(
+            '50,000円の仕入金額を計上しました。代金はまだ支払っていません。',
+            $result->summary,
+        );
+    }
+
+    #[Test]
     public function 対応外の仕訳は汎用フォールバックを返す(): void
     {
         [$user, $unit, $fiscalYear] = $this->createInitializedUser();
 
-        // debit: 消耗品費 / credit: 現金 は売上系パターンに該当しない (経費仕訳)。
-        $expense = $unit->getSubAccountByName('消耗品費', '消耗品費');
+        // debit: 現金 / credit: その他の預金 は資金移動 (対応パターン外)。
         $cash = $unit->getSubAccountByName('現金', '現金');
+        $bank = $unit->getSubAccountByName('その他の預金', 'その他の預金');
 
         $transaction = app(TransactionRegistrar::class)->register($fiscalYear, [
             'date' => '2025-04-01',
-            'description' => 'ペンを購入',
+            'description' => '銀行から現金を引き出し',
             'created_by' => $user->id,
         ], [
             [
-                'sub_account_id' => $expense->id,
+                'sub_account_id' => $cash->id,
                 'type' => JournalEntry::TYPE_DEBIT,
-                'gross_amount' => 300,
-                'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+                'gross_amount' => 10000,
+                'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
             [
-                'sub_account_id' => $cash->id,
+                'sub_account_id' => $bank->id,
                 'type' => JournalEntry::TYPE_CREDIT,
-                'gross_amount' => 300,
+                'gross_amount' => 10000,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
         ], $user);
@@ -161,7 +243,7 @@ class TransactionSoleratorTest extends TestCase
         $result = app(TransactionSolerator::class)->solerate($transaction, $user);
 
         $this->assertStringContainsString('2025-04-01', $result->summary);
-        $this->assertStringContainsString('300円', $result->summary);
+        $this->assertStringContainsString('10,000円', $result->summary);
         $this->assertStringContainsString('詳細は仕訳をご確認ください', $result->summary);
     }
 
@@ -230,6 +312,36 @@ class TransactionSoleratorTest extends TestCase
                 'type' => JournalEntry::TYPE_CREDIT,
                 'gross_amount' => $gross,
                 'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_SALES_10,
+            ],
+        ], $user);
+    }
+
+    /**
+     * debit: 経費 or 仕入 の SubAccount / credit: 任意の SubAccount のシンプルな支払仕訳を登録する。
+     */
+    private function registerSingleExpense(
+        FiscalYear $fiscalYear,
+        User $user,
+        SubAccount $debitSubAccount,
+        SubAccount $creditSubAccount,
+        int $gross,
+    ): Transaction {
+        return app(TransactionRegistrar::class)->register($fiscalYear, [
+            'date' => '2025-04-01',
+            'description' => '経費',
+            'created_by' => $user->id,
+        ], [
+            [
+                'sub_account_id' => $debitSubAccount->id,
+                'type' => JournalEntry::TYPE_DEBIT,
+                'gross_amount' => $gross,
+                'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+            ],
+            [
+                'sub_account_id' => $creditSubAccount->id,
+                'type' => JournalEntry::TYPE_CREDIT,
+                'gross_amount' => $gross,
+                'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
         ], $user);
     }
