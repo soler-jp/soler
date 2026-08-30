@@ -51,7 +51,7 @@ return [
             'description' => '摘要',
             'counterparty' => '支払い先 / 取引先',
             'journals' => '売上内容 / 仕訳',
-            'receipt' => '入金先',
+            'receipt' => '入出金口座',
             'actions' => '操作',
         ],
         'actions' => [
@@ -120,7 +120,9 @@ return [
             'counterparty_invoice_number' => '登録番号',
             'counterparty_invoice_status' => '登録状態',
             'receipt_sub_account_id' => '入金先',
+            'payment_source_sub_account_id' => '出金元',
             'gross_amount' => '税込価格',
+            'total_amount' => '合計金額',
             'side' => '貸借',
             'sub_account_id' => '補助科目',
             'tax_type' => '消費税区分',
@@ -171,5 +173,6 @@ return [
         'unresolved_fiscal_year' => '取引日に対応する会計年度が存在しないため承認できません。',
         'counterparty_name_required' => '新規取引先を作成するには取引先名が必要です。',
         'invalid_counterparty_invoice_number' => '取引先登録番号の形式が正しくありません。',
+        'payment_source_sub_account_required' => '出金元を選択してください。',
     ],
 ];

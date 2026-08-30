@@ -4,12 +4,14 @@ namespace App\Livewire\Pages;
 
 use App\Livewire\SolerUi\TransactionEntry\RevenueForm\Standard as RevenueFormStandard;
 use App\Models\Account;
+use App\Models\BusinessUnit;
 use App\Models\Counterparty;
 use App\Models\JournalEntry;
 use App\Models\JournalProposal;
 use App\Models\SubAccount;
 use App\Models\TransactionProposal;
 use App\Services\ProposalConfirmer;
+use App\Services\ProposalResolver;
 use App\Services\ProposalReviewService;
 use App\Support\InvoiceRegistrationStatus;
 use Illuminate\Contracts\View\View;
@@ -40,9 +42,14 @@ class ProposalReview extends Component
 
     public string $counterpartyResolutionMode = 'existing';
 
+    public bool $showExpandedExpenseReviewAccounts = false;
+
     public function mount(TransactionProposal $proposal): void
     {
-        $this->proposal = app(ProposalReviewService::class)->ensureRevenueDebitPlaceholder($proposal, auth()->user());
+        $actor = auth()->user();
+
+        $this->proposal = app(ProposalResolver::class)->resolve($proposal, $actor);
+        $this->proposal = app(ProposalReviewService::class)->ensureSimpleReviewDebitPlaceholder($this->proposal, $actor);
         $this->hydrateForms();
     }
 
@@ -64,11 +71,14 @@ class ProposalReview extends Component
             'counterpartyHasInformation' => $this->counterpartyHasInformation(),
             'counterpartyRegistrationState' => $this->counterpartyRegistrationState($view),
             'counterpartyResolutionModeOptions' => $this->counterpartyResolutionModeOptions(),
-            'proposalCategoryOptions' => $this->proposalCategoryOptions(),
-            'inferredProposalCategory' => $this->inferProposalCategoryValue($subAccountMeta),
+            'standardProposalCategoryOptions' => $this->standardProposalCategoryOptions(),
+            'paymentSourceOptions' => $this->paymentSourceOptions(),
+            'standardSimpleTaxOptions' => $this->standardSimpleTaxOptions(),
+            'expenseReviewSubAccountOptions' => $this->expenseReviewSubAccountOptions(),
             'revenueReceiptOptions' => $this->revenueReceiptOptions(),
             'revenueTaxOptions' => $this->revenueTaxOptions(),
             'revenueJournalContext' => $this->revenueJournalContext($view, $subAccountMeta),
+            'standardSimpleReviewContext' => $this->standardSimpleReviewContext($view, $subAccountMeta),
             'approveActionLabel' => $this->hasAnyOverrides()
                 ? __('proposals.review.actions.approve_with_changes')
                 : __('proposals.review.actions.approve_as_is'),
@@ -78,7 +88,7 @@ class ProposalReview extends Component
     public function updated(string $name, mixed $value): void
     {
         if (str_starts_with($name, 'journalForms.')) {
-            $this->syncRevenueAmountForms($name, $value);
+            $this->syncSimpleAmountForms($name, $value);
         }
 
         if (str_starts_with($name, 'transactionForm.') && str_ends_with($name, '.value')) {
@@ -97,7 +107,31 @@ class ProposalReview extends Component
         }
     }
 
-    public function resetRevenueTransactionField(string $field): void
+    public function updatedSelectedProposalCategory(string $value): void
+    {
+        $pair = $this->standardSimpleJournalPair();
+
+        if ($pair === null) {
+            return;
+        }
+
+        [$debitJournalId] = $pair;
+
+        $this->journalForms[$debitJournalId]['sub_account_id']['value'] = match ($value) {
+            'purchase' => $this->defaultPurchaseReviewSubAccountId(),
+            'expense' => $this->defaultExpenseReviewSubAccountId($debitJournalId),
+            default => $this->journalForms[$debitJournalId]['sub_account_id']['value'] ?? null,
+        };
+
+        $this->syncJournalOverrideState($debitJournalId, 'sub_account_id');
+    }
+
+    public function toggleReviewExpenseExpanded(): void
+    {
+        $this->showExpandedExpenseReviewAccounts = ! $this->showExpandedExpenseReviewAccounts;
+    }
+
+    public function resetReviewTransactionField(string $field): void
     {
         if (! array_key_exists($field, $this->transactionForm)) {
             return;
@@ -107,14 +141,14 @@ class ProposalReview extends Component
         $this->syncTransactionOverrideState($field);
     }
 
-    public function resetRevenueJournalField(int $journalProposalId, string $field): void
+    public function resetReviewJournalField(int $journalProposalId, string $field): void
     {
         if (! isset($this->journalForms[$journalProposalId][$field])) {
             return;
         }
 
         if ($field === 'amount') {
-            $pair = $this->revenueJournalPair();
+            $pair = $this->simpleJournalPair();
 
             if ($pair !== null) {
                 [$debitJournalId, $creditJournalId] = $pair;
@@ -132,17 +166,17 @@ class ProposalReview extends Component
         $this->syncJournalOverrideState($journalProposalId, $field);
     }
 
-    public function revenueTransactionFieldIsChanged(string $field): bool
+    public function reviewTransactionFieldIsChanged(string $field): bool
     {
         return (bool) ($this->transactionForm[$field]['is_overridden'] ?? false);
     }
 
-    public function revenueJournalFieldIsChanged(int $journalProposalId, string $field): bool
+    public function reviewJournalFieldIsChanged(int $journalProposalId, string $field): bool
     {
         return (bool) ($this->journalForms[$journalProposalId][$field]['is_overridden'] ?? false);
     }
 
-    public function revenueTransactionExtractedDisplay(string $field): string
+    public function reviewTransactionExtractedDisplay(string $field): string
     {
         $value = match ($field) {
             'date' => $this->proposal->date?->toDateString(),
@@ -155,7 +189,7 @@ class ProposalReview extends Component
         return $this->stringDisplayValue($value, __('proposals.review.labels.not_specified'));
     }
 
-    public function revenueJournalExtractedDisplay(int $journalProposalId, string $field): string
+    public function reviewJournalExtractedDisplay(int $journalProposalId, string $field): string
     {
         $journalProposal = $this->proposal->journalProposals->firstWhere('id', $journalProposalId);
 
@@ -166,7 +200,7 @@ class ProposalReview extends Component
         $value = match ($field) {
             'amount' => $journalProposal->amount,
             'tax_type' => $journalProposal->tax_category,
-            'sub_account_id' => $journalProposal->sub_account_name,
+            'sub_account_id' => $journalProposal->sub_account_name ?? $journalProposal->account_name,
             default => null,
         };
 
@@ -233,6 +267,7 @@ class ProposalReview extends Component
         $this->clearFeedback();
 
         try {
+            $this->validateSimplePaymentSourceSelection();
             $this->persistCurrentOverrides();
             $this->proposal = app(ProposalConfirmer::class)->confirm($this->proposal->fresh(), auth()->user());
             $this->hydrateForms();
@@ -508,11 +543,64 @@ class ProposalReview extends Component
     }
 
     /**
+     * @return array<int, string>
+     */
+    private function paymentSourceOptions(): array
+    {
+        return $this->proposal
+            ->resolveBusinessUnit()
+            ->paymentSourceGroups(BusinessUnit::PAYMENT_ACCOUNT_PRESET_PAYMENT)
+            ->flatMap(fn ($account) => $account->subAccounts)
+            ->mapWithKeys(fn ($subAccount) => [$subAccount->id => $subAccount->displayName])
+            ->all();
+    }
+
+    /**
      * @return list<string>
      */
     private function taxTypeOptions(): array
     {
         return JournalEntry::USER_SELECTABLE_TAX_TYPES;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function standardSimpleTaxOptions(): array
+    {
+        $translationPrefix = $this->selectedProposalCategory === 'purchase'
+            ? 'transactions.purchase_form.tax_options.'
+            : 'transactions.expense_form.tax_options.';
+
+        return [
+            JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10 => __($translationPrefix.'10'),
+            JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8 => __($translationPrefix.'8'),
+            JournalEntry::TAX_TYPE_EXEMPT => __($translationPrefix.'exempt'),
+        ];
+    }
+
+    /**
+     * @return array{
+     *     standard: array<int, string>,
+     *     expanded: array<int, string>,
+     *     unclassified: array<int, string>
+     * }
+     */
+    private function expenseReviewSubAccountOptions(): array
+    {
+        $groups = $this->proposal->resolveBusinessUnit()->expenseSubAccountGroups();
+
+        return [
+            'standard' => $groups['standard']
+                ->mapWithKeys(fn (SubAccount $subAccount) => [$subAccount->id => $subAccount->displayName()])
+                ->all(),
+            'expanded' => $groups['expanded']
+                ->mapWithKeys(fn (SubAccount $subAccount) => [$subAccount->id => $subAccount->displayName()])
+                ->all(),
+            'unclassified' => $groups['unclassified']
+                ->mapWithKeys(fn (SubAccount $subAccount) => [$subAccount->id => $subAccount->displayName()])
+                ->all(),
+        ];
     }
 
     private function persistCurrentOverrides(): void
@@ -792,12 +880,11 @@ class ProposalReview extends Component
     /**
      * @return array<string, string>
      */
-    private function proposalCategoryOptions(): array
+    private function standardProposalCategoryOptions(): array
     {
         return [
             'expense' => __('proposals.review.journal_categories.expense'),
             'purchase' => __('proposals.review.journal_categories.purchase'),
-            'revenue' => __('proposals.review.journal_categories.revenue'),
         ];
     }
 
@@ -865,9 +952,9 @@ class ProposalReview extends Component
         ];
     }
 
-    private function syncRevenueAmountForms(string $name, mixed $value): void
+    private function syncSimpleAmountForms(string $name, mixed $value): void
     {
-        $pair = $this->revenueJournalPair();
+        $pair = $this->simpleJournalPair();
 
         if ($pair === null) {
             return;
@@ -892,12 +979,8 @@ class ProposalReview extends Component
     /**
      * @return array{0: int, 1: int}|null
      */
-    private function revenueJournalPair(): ?array
+    private function simpleJournalPair(): ?array
     {
-        if (! $this->isRevenueProposal($this->subAccountMeta())) {
-            return null;
-        }
-
         if ($this->proposal->journalProposals->count() !== 2) {
             return null;
         }
@@ -912,10 +995,108 @@ class ProposalReview extends Component
         return [(int) $debitJournal->id, (int) $creditJournal->id];
     }
 
+    /**
+     * @param  array<string, mixed>  $reviewView
+     * @param  array<int, array{label: string, account_name: string, account_type: string}>  $subAccountMeta
+     * @return array{
+     *     enabled: bool,
+     *     debit_journal_id: ?int,
+     *     credit_journal_id: ?int,
+     * }
+     */
+    private function standardSimpleReviewContext(array $reviewView, array $subAccountMeta): array
+    {
+        if ($this->isRevenueProposal($subAccountMeta)) {
+            return [
+                'enabled' => false,
+                'debit_journal_id' => null,
+                'credit_journal_id' => null,
+            ];
+        }
+
+        $pair = $this->simpleJournalPair();
+
+        if ($pair === null) {
+            return [
+                'enabled' => false,
+                'debit_journal_id' => null,
+                'credit_journal_id' => null,
+            ];
+        }
+
+        return [
+            'enabled' => true,
+            'debit_journal_id' => $pair[0],
+            'credit_journal_id' => $pair[1],
+        ];
+    }
+
+    /**
+     * @return array{0: int, 1: int}|null
+     */
+    private function standardSimpleJournalPair(): ?array
+    {
+        if ($this->isRevenueProposal($this->subAccountMeta())) {
+            return null;
+        }
+
+        return $this->simpleJournalPair();
+    }
+
+    private function defaultPurchaseReviewSubAccountId(): ?int
+    {
+        return $this->proposal->resolveBusinessUnit()->defaultPurchaseSubAccount()?->id;
+    }
+
+    private function defaultExpenseReviewSubAccountId(int $debitJournalId): ?int
+    {
+        $journalProposal = $this->proposal->journalProposals->firstWhere('id', $debitJournalId);
+
+        if ($journalProposal instanceof JournalProposal && $journalProposal->resolved_sub_account_id !== null) {
+            $meta = $this->subAccountMeta()[$journalProposal->resolved_sub_account_id] ?? null;
+
+            if (($meta['account_type'] ?? null) === Account::TYPE_EXPENSE
+                && ($meta['account_name'] ?? null) !== '仕入金額') {
+                return (int) $journalProposal->resolved_sub_account_id;
+            }
+        }
+
+        $groups = $this->proposal->resolveBusinessUnit()->expenseSubAccountGroups();
+
+        return $groups['unclassified']->first()?->id
+            ?? $groups['standard']->first()?->id
+            ?? $groups['expanded']->first()?->id
+            ?? null;
+    }
+
     private function clearFeedback(): void
     {
         $this->flashMessage = null;
         $this->errorMessage = null;
+    }
+
+    private function validateSimplePaymentSourceSelection(): void
+    {
+        $pair = $this->standardSimpleJournalPair();
+
+        if ($pair === null) {
+            return;
+        }
+
+        [, $creditJournalId] = $pair;
+        $selectedSubAccountId = $this->journalForms[$creditJournalId]['sub_account_id']['value'] ?? null;
+
+        if ($selectedSubAccountId === null || $selectedSubAccountId === '') {
+            throw ValidationException::withMessages([
+                'journal_proposals' => [__('proposals.validation.payment_source_sub_account_required')],
+            ]);
+        }
+
+        if (! array_key_exists((int) $selectedSubAccountId, $this->paymentSourceOptions())) {
+            throw ValidationException::withMessages([
+                'journal_proposals' => [__('proposals.validation.payment_source_sub_account_required')],
+            ]);
+        }
     }
 
     private function firstValidationMessage(ValidationException $exception): string

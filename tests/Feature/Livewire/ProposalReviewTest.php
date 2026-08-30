@@ -9,6 +9,7 @@ use App\Models\JournalProposal;
 use App\Models\ProposalBatch;
 use App\Models\TransactionProposal;
 use App\Models\User;
+use App\Support\TaxCategory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Test;
@@ -30,8 +31,25 @@ class ProposalReviewTest extends TestCase
 
         $this->assertSame('ノートとペンの購入', $component->get('transactionForm.description.value'));
         $this->assertSame('2026-07-02', $component->get('transactionForm.date.value'));
-        $this->assertSame('サンプル百貨店', $component->get('transactionForm.counterparty_name.value'));
+        $this->assertSame('テスト店舗A', $component->get('transactionForm.counterparty_name.value'));
         $this->assertCount(2, $component->get('journalForms'));
+    }
+
+    #[Test]
+    public function 経費仕入proposalでは種別segmentに経費と仕入を表示する(): void
+    {
+        [$user, $businessUnit, $proposal] = $this->makeReviewableProposal();
+        $this->actingAs($user);
+        $user->update(['selected_business_unit_id' => $businessUnit->id]);
+
+        Livewire::test(ProposalReview::class, ['proposal' => $proposal])
+            ->assertSee(__('proposals.review.journal_categories.expense'))
+            ->assertSee(__('proposals.review.journal_categories.purchase'))
+            ->assertSee(__('proposals.review.labels.total_amount'))
+            ->assertSee(__('transactions.expense_form.tax_options.10'))
+            ->assertSee('消耗品費')
+            ->assertSee(__('proposals.review.labels.payment_source_sub_account_id'))
+            ->assertDontSee(__('proposals.review.labels.side'));
     }
 
     #[Test]
@@ -161,6 +179,80 @@ class ProposalReviewTest extends TestCase
     }
 
     #[Test]
+    public function creditのみの経費proposalでもsimple_u_iを表示できる(): void
+    {
+        [$user, $businessUnit, $proposal] = $this->makeReviewableCreditOnlyExpenseProposal();
+        $this->actingAs($user);
+        $user->update(['selected_business_unit_id' => $businessUnit->id]);
+
+        $component = Livewire::test(ProposalReview::class, ['proposal' => $proposal])
+            ->assertSee(__('proposals.review.journal_categories.expense'))
+            ->assertSee(__('proposals.review.journal_categories.purchase'))
+            ->assertSee(__('proposals.review.labels.total_amount'))
+            ->assertSee(__('transactions.expense_form.tax_options.10'))
+            ->assertSee('消耗品費')
+            ->assertSee(__('proposals.review.labels.payment_source_sub_account_id'))
+            ->assertDontSee(__('proposals.review.labels.side'));
+
+        $this->assertCount(2, $component->get('journalForms'));
+
+        $debitJournal = $proposal->fresh()->journalProposals()->where('side', JournalProposal::SIDE_DEBIT)->first();
+        $creditJournalId = $proposal->fresh()->journalProposals()->where('side', JournalProposal::SIDE_CREDIT)->value('id');
+        $cashSubAccount = $businessUnit->getSubAccountByName('現金', '現金');
+
+        $this->assertInstanceOf(JournalProposal::class, $debitJournal);
+        $this->assertSame(TaxCategory::TAXABLE_10, $debitJournal->tax_category);
+        $this->assertSame(JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10, $debitJournal->resolved_tax_type);
+        $this->assertSame($cashSubAccount?->id, $component->get('journalForms.'.$creditJournalId.'.sub_account_id.value'));
+    }
+
+    #[Test]
+    public function sub_account_nameがなくてもaccount_nameが現金なら出金元を初期解決できる(): void
+    {
+        [$user, $businessUnit, $proposal] = $this->makeReviewableResolvedByAccountNameExpenseProposal();
+        $this->actingAs($user);
+        $user->update(['selected_business_unit_id' => $businessUnit->id]);
+
+        $creditJournalId = $proposal->journalProposals()->where('side', JournalProposal::SIDE_CREDIT)->value('id');
+        $cashSubAccount = $businessUnit->getSubAccountByName('現金', '現金');
+
+        Livewire::test(ProposalReview::class, ['proposal' => $proposal])
+            ->assertSet('journalForms.'.$creditJournalId.'.sub_account_id.value', $cashSubAccount?->id);
+    }
+
+    #[Test]
+    public function raw表示はsub_account_nameがなくてもaccount_nameを表示する(): void
+    {
+        [$user, $businessUnit, $proposal] = $this->makeReviewableResolvedByAccountNameExpenseProposal();
+        $this->actingAs($user);
+        $user->update(['selected_business_unit_id' => $businessUnit->id]);
+
+        $creditJournalId = $proposal->journalProposals()->where('side', JournalProposal::SIDE_CREDIT)->value('id');
+
+        Livewire::test(ProposalReview::class, ['proposal' => $proposal])
+            ->assertSee('現金')
+            ->assertDontSee(__('proposals.review.labels.not_specified'))
+            ->assertSet('journalForms.'.$creditJournalId.'.sub_account_id.value', $businessUnit->getSubAccountByName('現金', '現金')?->id);
+    }
+
+    #[Test]
+    public function simple経費で出金元が選択肢にない場合は承認できない(): void
+    {
+        [$user, $businessUnit, $proposal] = $this->makeReviewableProposal();
+        $unselectableSubAccount = $businessUnit->getSubAccountByName('通信費', '通信費');
+        $this->actingAs($user);
+        $user->update(['selected_business_unit_id' => $businessUnit->id]);
+
+        $creditJournalId = $proposal->journalProposals()->where('side', JournalProposal::SIDE_CREDIT)->value('id');
+
+        Livewire::test(ProposalReview::class, ['proposal' => $proposal])
+            ->set('journalForms.'.$creditJournalId.'.sub_account_id.value', $unselectableSubAccount?->id)
+            ->call('approve')
+            ->assertNotDispatched('proposal-finalized')
+            ->assertSet('errorMessage', __('proposals.validation.payment_source_sub_account_required'));
+    }
+
+    #[Test]
     public function 取引先情報ありのproposalは紐づけか新規登録かを選べる(): void
     {
         [$user, $businessUnit, $proposal] = $this->makeReviewableProposal();
@@ -219,10 +311,10 @@ class ProposalReviewTest extends TestCase
             ->set('journalForms.'.$creditJournalId.'.amount.value', 2200)
             ->assertSet('journalForms.'.$creditJournalId.'.amount.is_overridden', true)
             ->assertSet('journalForms.'.$debitJournalId.'.amount.is_overridden', true)
-            ->call('resetRevenueTransactionField', 'description')
+            ->call('resetReviewTransactionField', 'description')
             ->assertSet('transactionForm.description.value', '7月分の請求')
             ->assertSet('transactionForm.description.is_overridden', false)
-            ->call('resetRevenueJournalField', $creditJournalId, 'amount')
+            ->call('resetReviewJournalField', $creditJournalId, 'amount')
             ->assertSet('journalForms.'.$creditJournalId.'.amount.value', 1100)
             ->assertSet('journalForms.'.$creditJournalId.'.amount.is_overridden', false)
             ->assertSet('journalForms.'.$debitJournalId.'.amount.value', 1100)
@@ -253,8 +345,8 @@ class ProposalReviewTest extends TestCase
             'date' => '2026-07-02',
             'description' => 'ノートとペンの購入',
             'counterparty_snapshot' => [
-                'name' => 'サンプル百貨店',
-                'formal_name' => '株式会社サンプルストア',
+                'name' => 'テスト店舗A',
+                'formal_name' => 'テスト店舗A運営',
                 'invoice_number' => null,
                 'invoice_status' => 'unknown',
             ],
@@ -269,6 +361,7 @@ class ProposalReviewTest extends TestCase
             'line_order' => 1,
             'side' => JournalProposal::SIDE_DEBIT,
             'account_name' => '消耗品費',
+            'sub_account_name' => $unresolvedDebitSubAccount ? '未解決補助' : null,
             'amount' => 550,
             'resolved_sub_account_id' => $unresolvedDebitSubAccount ? null : $debitSubAccount?->id,
             'resolved_tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
@@ -311,8 +404,8 @@ class ProposalReviewTest extends TestCase
             'date' => '2026-07-02',
             'description' => '7月分の請求',
             'counterparty_snapshot' => [
-                'name' => 'サンプル商事',
-                'formal_name' => '株式会社サンプル商事',
+                'name' => 'テスト取引先B',
+                'formal_name' => 'テスト取引先B法人',
                 'invoice_number' => null,
                 'invoice_status' => 'registered',
             ],
@@ -389,8 +482,8 @@ class ProposalReviewTest extends TestCase
             'date' => '2026-08-28',
             'description' => '特別ページ対応',
             'counterparty_snapshot' => [
-                'name' => 'aaa株式会社',
-                'formal_name' => 'aaa株式会社',
+                'name' => 'テスト取引先C',
+                'formal_name' => 'テスト取引先C法人',
                 'invoice_number' => null,
                 'invoice_status' => 'unknown',
             ],
@@ -411,5 +504,79 @@ class ProposalReviewTest extends TestCase
         ]);
 
         return [$user, $businessUnit, $proposal];
+    }
+
+    /**
+     * @return array{0: User, 1: BusinessUnit, 2: TransactionProposal}
+     */
+    private function makeReviewableCreditOnlyExpenseProposal(): array
+    {
+        $user = User::factory()->create();
+        $businessUnit = $user->createBusinessUnitWithDefaults(['name' => '提案review経費片側UIテスト']);
+        $fiscalYear = $businessUnit->createFiscalYear(2026, $user);
+        $fiscalYear->forceFill(['is_taxable' => true])->save();
+
+        $batch = ProposalBatch::factory()->create([
+            'business_unit_id' => $businessUnit->id,
+            'created_by' => $user->id,
+            'status' => ProposalBatch::STATUS_REVIEWING,
+        ]);
+        $proposal = TransactionProposal::factory()->create([
+            'proposal_batch_id' => $batch->id,
+            'fiscal_year_id' => $fiscalYear->id,
+            'date' => '2026-01-20',
+            'description' => '駐車料金',
+            'counterparty_snapshot' => [
+                'name' => 'テスト駐車場D',
+                'formal_name' => null,
+                'invoice_number' => 'T8480001001909',
+                'invoice_status' => 'registered',
+            ],
+            'tax_details' => [
+                ['tax_category' => TaxCategory::TAXABLE_10, 'taxable_amount' => 300, 'tax_amount' => null],
+            ],
+            'line_items' => [
+                ['description' => '1日有効券', 'amount' => 300, 'tax_category' => TaxCategory::TAXABLE_10],
+            ],
+            'receipt_metadata' => [
+                'valid_from' => '2026-01-20 13:37',
+                'vehicle_number' => '0-08',
+                'cash_tendered' => 300,
+                'change' => 0,
+                'receipt_number' => '006722',
+            ],
+            'status' => TransactionProposal::STATUS_UNREVIEWED,
+        ]);
+
+        JournalProposal::factory()->create([
+            'transaction_proposal_id' => $proposal->id,
+            'line_order' => 1,
+            'side' => JournalProposal::SIDE_CREDIT,
+            'account_name' => '現金',
+            'amount' => 300,
+            'tax_category' => null,
+            'resolved_sub_account_id' => null,
+            'resolved_tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+        ]);
+
+        return [$user, $businessUnit, $proposal];
+    }
+
+    /**
+     * @return array{0: User, 1: BusinessUnit, 2: TransactionProposal}
+     */
+    private function makeReviewableResolvedByAccountNameExpenseProposal(): array
+    {
+        [$user, $businessUnit, $proposal] = $this->makeReviewableProposal();
+
+        $creditJournal = $proposal->journalProposals()->where('side', JournalProposal::SIDE_CREDIT)->firstOrFail();
+        $creditJournal->forceFill([
+            'account_name' => '現金',
+            'sub_account_name' => null,
+            'resolved_sub_account_id' => null,
+            'resolved_tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+        ])->save();
+
+        return [$user, $businessUnit, $proposal->fresh(['journalProposals'])];
     }
 }

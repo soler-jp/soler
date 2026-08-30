@@ -10,6 +10,7 @@ use App\Models\SubAccount;
 use App\Models\TransactionProposal;
 use App\Models\User;
 use App\Support\InvoiceRegistrationStatus;
+use App\Support\TaxCategory;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -45,7 +46,7 @@ class ProposalReviewService
 
     private const MAX_AMOUNT = 999999999999;
 
-    public function ensureRevenueDebitPlaceholder(TransactionProposal $proposal, ?User $actor): TransactionProposal
+    public function ensureSimpleReviewDebitPlaceholder(TransactionProposal $proposal, ?User $actor): TransactionProposal
     {
         $this->authorizeBusinessUnitAccess($proposal, $actor, __('proposals.validation.business_unit_forbidden'));
 
@@ -58,10 +59,13 @@ class ProposalReviewService
             return $proposal;
         }
 
+        if ($proposal->journalProposals->count() !== 1) {
+            return $proposal;
+        }
+
         $creditJournal = $proposal->journalProposals
             ->sortBy('line_order')
-            ->first(fn (JournalProposal $journalProposal): bool => $journalProposal->side === JournalProposal::SIDE_CREDIT
-                && $journalProposal->account_name === '売上高');
+            ->first(fn (JournalProposal $journalProposal): bool => $journalProposal->side === JournalProposal::SIDE_CREDIT);
 
         if (! $creditJournal instanceof JournalProposal) {
             return $proposal;
@@ -69,6 +73,8 @@ class ProposalReviewService
 
         return DB::transaction(function () use ($proposal, $creditJournal): TransactionProposal {
             $nextLineOrder = (int) $proposal->journalProposals->max('line_order') + 1;
+            $isRevenueJournal = $creditJournal->account_name === '売上高';
+            $taxCategory = $isRevenueJournal ? null : $this->simpleReviewDebitTaxCategory($proposal, $creditJournal);
 
             $proposal->journalProposals()->create([
                 'line_order' => $nextLineOrder,
@@ -76,12 +82,56 @@ class ProposalReviewService
                 'account_name' => null,
                 'sub_account_name' => null,
                 'amount' => $creditJournal->amount,
-                'tax_category' => null,
-                'resolved_tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+                'tax_category' => $taxCategory,
+                'resolved_tax_type' => $isRevenueJournal
+                    ? JournalEntry::TAX_TYPE_OUT_OF_SCOPE
+                    : $this->simpleReviewDebitResolvedTaxType($taxCategory),
             ]);
 
             return $proposal->fresh(['journalProposals']);
         });
+    }
+
+    private function simpleReviewDebitTaxCategory(TransactionProposal $proposal, JournalProposal $creditJournal): ?string
+    {
+        if (is_string($creditJournal->tax_category) && $creditJournal->tax_category !== '') {
+            return $creditJournal->tax_category;
+        }
+
+        $taxDetails = is_array($proposal->tax_details) ? $proposal->tax_details : [];
+
+        foreach ($taxDetails as $taxDetail) {
+            $taxCategory = $taxDetail['tax_category'] ?? null;
+
+            if (is_string($taxCategory) && $taxCategory !== '') {
+                return $taxCategory;
+            }
+        }
+
+        $lineItems = is_array($proposal->line_items) ? $proposal->line_items : [];
+
+        foreach ($lineItems as $lineItem) {
+            $taxCategory = $lineItem['tax_category'] ?? null;
+
+            if (is_string($taxCategory) && $taxCategory !== '') {
+                return $taxCategory;
+            }
+        }
+
+        return null;
+    }
+
+    private function simpleReviewDebitResolvedTaxType(?string $taxCategory): ?string
+    {
+        return match ($taxCategory) {
+            null => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            TaxCategory::TAXABLE_10 => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+            TaxCategory::REDUCED_8 => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_8,
+            TaxCategory::EXEMPT => JournalEntry::TAX_TYPE_EXEMPT,
+            TaxCategory::OUT_OF_SCOPE => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            TaxCategory::ZERO_RATED => JournalEntry::TAX_TYPE_ZERO_RATED,
+            default => null,
+        };
     }
 
     /**
@@ -320,7 +370,7 @@ class ProposalReviewService
         return $this->state(
             source: self::SOURCE_RAW,
             value: null,
-            displayValue: $this->nullableString($journalProposal->sub_account_name),
+            displayValue: $this->nullableString($journalProposal->sub_account_name ?? $journalProposal->account_name),
             isUnresolved: true,
         );
     }
