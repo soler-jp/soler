@@ -351,14 +351,12 @@ class TransactionSoleratorTest extends TestCase
     }
 
     #[Test]
-    public function 対応外の仕訳は汎用フォールバックを返す(): void
+    public function 家事按分の複合仕訳を事業分と個人分に分けて翻訳する(): void
     {
         [$user, $unit, $fiscalYear] = $this->createInitializedUser();
-
-        // 家事按分 (経費+事業主貸/credit 現金) は複合仕訳で未対応 (PR5 の対象)。
         $expense = $unit->getSubAccountByName('消耗品費', '消耗品費');
         $ownerDraw = $unit->getSubAccountByName('事業主貸', '事業主貸');
-        $cash = $unit->getSubAccountByName('現金', '現金');
+        $bank = $unit->getSubAccountByName('その他の預金', 'その他の預金');
 
         $transaction = app(TransactionRegistrar::class)->register($fiscalYear, [
             'date' => '2025-04-01',
@@ -368,13 +366,66 @@ class TransactionSoleratorTest extends TestCase
             [
                 'sub_account_id' => $expense->id,
                 'type' => JournalEntry::TYPE_DEBIT,
-                'gross_amount' => 400,
+                'gross_amount' => 4000,
                 'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
             ],
             [
                 'sub_account_id' => $ownerDraw->id,
                 'type' => JournalEntry::TYPE_DEBIT,
-                'gross_amount' => 600,
+                'gross_amount' => 6000,
+                'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            ],
+            [
+                'sub_account_id' => $bank->id,
+                'type' => JournalEntry::TYPE_CREDIT,
+                'gross_amount' => 10000,
+                'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            ],
+        ], $user);
+
+        $result = app(TransactionSolerator::class)->solerate($transaction, $user);
+
+        $this->assertSame(
+            sprintf(
+                '%sから10,000円を支払い、そのうち4,000円を消耗品費として経費にしました。',
+                $bank->displayName(),
+            ),
+            $result->summary,
+        );
+    }
+
+    #[Test]
+    public function 対応外の仕訳は汎用フォールバックを返す(): void
+    {
+        [$user, $unit, $fiscalYear] = $this->createInitializedUser();
+
+        // 家事按分の debit が2件を超える複合仕訳は MVP スコープ外でフォールバックに落ちる。
+        $expenseA = $unit->getSubAccountByName('消耗品費', '消耗品費');
+        $expenseB = $unit->getSubAccountByName('通信費', '通信費');
+        $ownerDraw = $unit->getSubAccountByName('事業主貸', '事業主貸');
+        $cash = $unit->getSubAccountByName('現金', '現金');
+
+        $transaction = app(TransactionRegistrar::class)->register($fiscalYear, [
+            'date' => '2025-04-01',
+            'description' => '複数費目の家事按分',
+            'created_by' => $user->id,
+        ], [
+            [
+                'sub_account_id' => $expenseA->id,
+                'type' => JournalEntry::TYPE_DEBIT,
+                'gross_amount' => 200,
+                'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+            ],
+            [
+                'sub_account_id' => $expenseB->id,
+                'type' => JournalEntry::TYPE_DEBIT,
+                'gross_amount' => 300,
+                'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+            ],
+            [
+                'sub_account_id' => $ownerDraw->id,
+                'type' => JournalEntry::TYPE_DEBIT,
+                'gross_amount' => 500,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
             [

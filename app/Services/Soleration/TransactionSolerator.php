@@ -21,6 +21,7 @@ use Illuminate\Support\Collection;
  *  - 売掛金の回収: debit 資金ありか / credit 売掛金
  *  - 未払金・買掛金の支払: debit 未払金 or 買掛金 / credit 資金ありか
  *  - 資金移動: 収益・費用・債権債務を含まない single pair (口座間・事業主借/貸を統合)
+ *  - 家事按分: 単一 credit + 2 debits (経費 + 事業主貸 の家事分)
  *
  * それ以外は汎用フォールバック文を返す (例外は投げない)。
  * サポート対象パターンは以降のリリースで段階的に追加する。
@@ -42,13 +43,16 @@ class TransactionSolerator
     private const UNPAID_CREDIT_ACCOUNT_NAMES = ['未払金', '買掛金'];
 
     /**
-     * 源泉徴収を計上する SubAccount の親 Account 名。
-     * app/Models/RecurringTransactionPlan.php や app/Services/ProposalConfirmer.php と同じ規約。
+     * 事業主貸 (owner draw) の Account 名。
+     * SubAccount 名でさらに用途を分岐する:
+     *   - 源泉徴収 (WITHHOLDING_SUB_ACCOUNT_NAME): 源泉徴収付き売上
+     *   - それ以外: 家事按分の「家事分」
      */
-    private const WITHHOLDING_ACCOUNT_NAME = '事業主貸';
+    private const OWNER_DRAW_ACCOUNT_NAME = '事業主貸';
 
     /**
-     * 源泉徴収を計上する SubAccount 名。上記 Account 内で名前一致で識別する。
+     * 源泉徴収を計上する SubAccount 名。事業主貸 (OWNER_DRAW) の下で名前一致で識別する。
+     * app/Models/RecurringTransactionPlan.php や app/Services/ProposalConfirmer.php と同じ規約。
      */
     private const WITHHOLDING_SUB_ACCOUNT_NAME = '源泉徴収';
 
@@ -61,6 +65,7 @@ class TransactionSolerator
         // 判定は特殊なパターンから順に。最後にフォールバックで受ける。
         // 資金移動はキャッチオール的なので、他の decode を試した後、フォールバック直前に置く。
         $summary = $this->translateRevenueWithWithholding($transaction)
+            ?? $this->translateHouseholdAllocation($transaction)
             ?? $this->translateRevenueOnCredit($transaction)
             ?? $this->translateRevenueReceived($transaction)
             ?? $this->translateExpenseOnCredit($transaction)
@@ -171,8 +176,14 @@ class TransactionSolerator
 
     private function isWithholdingEntry(JournalEntry $entry): bool
     {
-        return $entry->subAccount?->account?->name === self::WITHHOLDING_ACCOUNT_NAME
+        return $entry->subAccount?->account?->name === self::OWNER_DRAW_ACCOUNT_NAME
             && $entry->subAccount?->name === self::WITHHOLDING_SUB_ACCOUNT_NAME;
+    }
+
+    private function isHouseholdAllocationEntry(JournalEntry $entry): bool
+    {
+        return $entry->subAccount?->account?->name === self::OWNER_DRAW_ACCOUNT_NAME
+            && $entry->subAccount?->name !== self::WITHHOLDING_SUB_ACCOUNT_NAME;
     }
 
     /**
@@ -273,6 +284,48 @@ class TransactionSolerator
         return __('soleration.patterns.payable_settlement', [
             'amount' => $this->formatAmount($credit->gross_amount),
             'location' => $credit->subAccount->displayName(),
+        ]);
+    }
+
+    /**
+     * 家事按分: credit 単一の支払手段 / debit ちょうど2件 (経費 + 事業主貸/家事分)。
+     * 事業主貸/源泉徴収は含まない (それは源泉徴収パターン)。
+     * より複雑な複合仕訳 (3+ debit) は MVP スコープ外でフォールバックに委ねる。
+     */
+    private function translateHouseholdAllocation(Transaction $transaction): ?string
+    {
+        $credits = $transaction->creditJournalEntries();
+        $debits = $transaction->debitJournalEntries();
+
+        if ($credits->count() !== 1 || $debits->count() !== 2) {
+            return null;
+        }
+
+        $credit = $credits->first();
+
+        // credit 側は支払手段 (=収益・費用ではない)。
+        $creditType = $credit?->subAccount?->account?->type;
+        if ($creditType === Account::TYPE_REVENUE || $creditType === Account::TYPE_EXPENSE) {
+            return null;
+        }
+
+        $householdEntry = $debits->first(fn (JournalEntry $entry): bool => $this->isHouseholdAllocationEntry($entry));
+
+        if ($householdEntry === null) {
+            return null;
+        }
+
+        $expenseEntry = $debits->first(fn (JournalEntry $entry): bool => $entry->id !== $householdEntry->id);
+
+        if ($expenseEntry?->subAccount?->account?->type !== Account::TYPE_EXPENSE) {
+            return null;
+        }
+
+        return __('soleration.patterns.household_allocation', [
+            'source' => $credit->subAccount->displayName(),
+            'total' => $this->formatAmount($credit->gross_amount),
+            'business_amount' => $this->formatAmount($expenseEntry->gross_amount),
+            'item' => $expenseEntry->subAccount->displayName(),
         ]);
     }
 
