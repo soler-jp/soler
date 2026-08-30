@@ -7,11 +7,6 @@
         JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10 => __('recurring_transaction_plans.todo_card.options.tax_type.taxable_10'),
         JournalEntry::TAX_TYPE_EXEMPT => __('recurring_transaction_plans.todo_card.options.tax_type.exempt'),
     ];
-
-    $creditSubAccountOptions = collect($creditAccounts)
-        ->flatMap(fn ($account) => $account->subAccounts)
-        ->mapWithKeys(fn ($subAccount) => [$subAccount->id => $subAccount->displayName])
-        ->all();
 @endphp
 
 <div class="px-4 pb-4 pt-1 space-y-3">
@@ -25,7 +20,7 @@
 
     <x-ui.field :label="__('recurring_expense_form.fields.credit_sub_account_id')"
         :error="$errors->first('form.credit_sub_account_id')">
-        <x-ui.option-group :options="$creditSubAccountOptions" :selected="$form['credit_sub_account_id']"
+        <x-ui.payment-source-selector :accounts="$creditAccounts" :selected="$form['credit_sub_account_id']"
             wire-set="form.credit_sub_account_id" />
     </x-ui.field>
 

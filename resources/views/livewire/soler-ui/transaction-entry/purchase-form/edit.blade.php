@@ -64,23 +64,10 @@
                 <label class="block text-sm font-semibold text-content mb-1">
                     {{ __('transactions.purchase_form.sections.payment_method') }}
                 </label>
-                <div class="flex flex-wrap gap-2">
-                    @foreach ($creditAccounts as $account)
-                        @foreach ($account->subAccounts as $subAccount)
-                            <button type="button"
-                                wire:click="$set('credit_sub_account_id', {{ $subAccount->id }})"
-                                @class([
-                                    'px-3 py-1.5 text-sm font-medium rounded-control border transition',
-                                    'bg-action-primary text-action-primary-fg border-transparent font-semibold' =>
-                                        $credit_sub_account_id === $subAccount->id,
-                                    'bg-surface text-content border-line hover:bg-surface-muted' =>
-                                        $credit_sub_account_id !== $subAccount->id,
-                                ])>
-                                {{ $subAccount->displayName }}
-                            </button>
-                        @endforeach
-                    @endforeach
-                </div>
+                <x-ui.payment-source-selector
+                    :accounts="$creditAccounts"
+                    :selected="$credit_sub_account_id"
+                    wire-set="credit_sub_account_id" />
             </div>
         </div>
         @error('date_input')

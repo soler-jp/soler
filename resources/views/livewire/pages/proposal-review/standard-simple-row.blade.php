@@ -290,8 +290,8 @@
                 @endif
             </div>
             <div class="flex items-start gap-2">
-                <x-ui.option-group
-                    :options="$paymentSourceOptions"
+                <x-ui.payment-source-selector
+                    :accounts="$paymentSourceAccounts"
                     :selected="$journalForms[$creditJournalId]['sub_account_id']['value']"
                     wire-set="journalForms.{{ $creditJournalId }}.sub_account_id.value"
                     @class([$changedInputClasses => $this->reviewJournalFieldIsChanged($creditJournalId, 'sub_account_id')]) />

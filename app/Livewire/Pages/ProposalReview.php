@@ -15,6 +15,7 @@ use App\Services\ProposalResolver;
 use App\Services\ProposalReviewService;
 use App\Support\InvoiceRegistrationStatus;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
@@ -74,7 +75,7 @@ class ProposalReview extends Component
             'counterpartyRegistrationState' => $this->counterpartyRegistrationState($view),
             'counterpartyResolutionModeOptions' => $this->counterpartyResolutionModeOptions(),
             'standardProposalCategoryOptions' => $this->standardProposalCategoryOptions(),
-            'paymentSourceOptions' => $this->paymentSourceOptions(),
+            'paymentSourceAccounts' => $this->paymentSourceAccounts(),
             'standardSimpleTaxOptions' => $this->standardSimpleTaxOptions(),
             'expenseReviewSubAccountOptions' => $this->expenseReviewSubAccountOptions(),
             'revenueReceiptSubAccountGroups' => $this->revenueReceiptSubAccountGroups(),
@@ -552,13 +553,21 @@ class ProposalReview extends Component
     }
 
     /**
+     * @return Collection<int, Account>
+     */
+    private function paymentSourceAccounts(): Collection
+    {
+        return $this->proposal
+            ->resolveBusinessUnit()
+            ->paymentSourceGroups(BusinessUnit::PAYMENT_ACCOUNT_PRESET_PAYMENT);
+    }
+
+    /**
      * @return array<int, string>
      */
     private function paymentSourceOptions(): array
     {
-        return $this->proposal
-            ->resolveBusinessUnit()
-            ->paymentSourceGroups(BusinessUnit::PAYMENT_ACCOUNT_PRESET_PAYMENT)
+        return $this->paymentSourceAccounts()
             ->flatMap(fn ($account) => $account->subAccounts)
             ->mapWithKeys(fn ($subAccount) => [$subAccount->id => $subAccount->displayName])
             ->all();

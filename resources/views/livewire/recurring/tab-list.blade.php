@@ -86,27 +86,10 @@
                                     {{-- 支払元 --}}
                                     <td class="px-3 py-3 align-middle">
                                         @if ($tx->is_planned && ! $tx->is_skipped)
-                                            <div class="flex flex-wrap items-center gap-1.5">
-                                                @foreach ($creditAccounts as $group)
-                                                    @foreach ($group->subAccounts as $subAccount)
-                                                        @php
-                                                            $selected = data_get($inputs, "{$tx->id}.credit_sub_account_id") == $subAccount->id;
-                                                        @endphp
-                                                        <button type="button"
-                                                            wire:click="$set('inputs.{{ $tx->id }}.credit_sub_account_id', {{ $subAccount->id }})"
-                                                            @class([
-                                                                'inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-control border transition focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1',
-                                                                'bg-surface-selected border-brand text-content font-semibold hover:bg-surface-muted' => $selected,
-                                                                'bg-surface text-content border-line font-medium hover:bg-surface-muted hover:border-content-muted hover:shadow-sm' => ! $selected,
-                                                            ])>
-                                                            @if ($selected)
-                                                                <span class="text-brand" aria-hidden="true">✓</span>
-                                                            @endif
-                                                            {{ $subAccount->displayName }}
-                                                        </button>
-                                                    @endforeach
-                                                @endforeach
-                                            </div>
+                                            <x-ui.payment-source-selector
+                                                :accounts="$creditAccounts"
+                                                :selected="data_get($inputs, $tx->id . '.credit_sub_account_id')"
+                                                wire-set="inputs.{{ $tx->id }}.credit_sub_account_id" />
                                             @error("inputs.{$tx->id}.credit_sub_account_id")
                                                 <p class="mt-1 text-xs text-status-danger">{{ $message }}</p>
                                             @enderror

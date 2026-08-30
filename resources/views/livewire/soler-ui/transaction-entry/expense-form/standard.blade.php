@@ -19,11 +19,6 @@
             $taxOptions = collect(\App\Livewire\SolerUi\TransactionEntry\ExpenseForm\Standard::TAX_OPTIONS)
                 ->mapWithKeys(fn ($opt) => [$opt => __('transactions.expense_form.tax_options.'.$opt)])
                 ->all();
-
-            $paymentOptions = collect($creditAccounts)
-                ->flatMap(fn ($account) => $account->subAccounts)
-                ->mapWithKeys(fn ($subAccount) => [$subAccount->id => $subAccount->displayName])
-                ->all();
         @endphp
         <div class="flex flex-wrap items-end gap-3">
             <x-ui.field
@@ -60,8 +55,8 @@
             <x-ui.field
                 :label="__('transactions.expense_form.sections.payment_method')"
                 :error="$errors->first('credit_sub_account_id')">
-                <x-ui.option-group
-                    :options="$paymentOptions"
+                <x-ui.payment-source-selector
+                    :accounts="$creditAccounts"
                     :selected="$credit_sub_account_id"
                     wire-set="credit_sub_account_id" />
             </x-ui.field>
