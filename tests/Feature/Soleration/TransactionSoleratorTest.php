@@ -25,8 +25,9 @@ class TransactionSoleratorTest extends TestCase
     public function 現金売上を日常語に翻訳する(): void
     {
         [$user, $unit, $fiscalYear] = $this->createInitializedUser();
+        $cash = $unit->getSubAccountByName('現金', '現金');
 
-        $transaction = $this->registerCashSale($fiscalYear, $user, gross: 5000);
+        $transaction = $this->registerSingleRevenue($fiscalYear, $user, $cash, gross: 5000);
 
         $result = app(TransactionSolerator::class)->solerate($transaction, $user);
 
@@ -37,11 +38,104 @@ class TransactionSoleratorTest extends TestCase
     }
 
     #[Test]
+    public function 銀行口座への売上を_sub_accountの表示名で翻訳する(): void
+    {
+        [$user, $unit, $fiscalYear] = $this->createInitializedUser();
+        $bank = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+
+        $transaction = $this->registerSingleRevenue($fiscalYear, $user, $bank, gross: 8000);
+
+        $result = app(TransactionSolerator::class)->solerate($transaction, $user);
+
+        $this->assertSame(
+            sprintf('8,000円の売上を%sで受け取りました。', $bank->displayName()),
+            $result->summary,
+        );
+    }
+
+    #[Test]
+    public function 事業主借での個人受取売上を_sub_accountの表示名で翻訳する(): void
+    {
+        [$user, $unit, $fiscalYear] = $this->createInitializedUser();
+        $ownerLoan = $unit->getSubAccountByName('事業主借', '事業主借');
+
+        $transaction = $this->registerSingleRevenue($fiscalYear, $user, $ownerLoan, gross: 3000);
+
+        $result = app(TransactionSolerator::class)->solerate($transaction, $user);
+
+        // 事業主借のデフォルト SubAccount は ui_label 「その他」を持つ。
+        $this->assertSame(
+            sprintf('3,000円の売上を%sで受け取りました。', $ownerLoan->displayName()),
+            $result->summary,
+        );
+    }
+
+    #[Test]
+    public function 掛売上は代金未受領の文で翻訳する(): void
+    {
+        [$user, $unit, $fiscalYear] = $this->createInitializedUser();
+        $receivable = $unit->getSubAccountByName('売掛金', '売掛金');
+
+        $transaction = $this->registerSingleRevenue($fiscalYear, $user, $receivable, gross: 10000);
+
+        $result = app(TransactionSolerator::class)->solerate($transaction, $user);
+
+        $this->assertSame(
+            '10,000円の売上を計上しました。代金はまだ受け取っていません。',
+            $result->summary,
+        );
+    }
+
+    #[Test]
+    public function 源泉徴収付き売上は差引後の入金額を含めて翻訳する(): void
+    {
+        [$user, $unit, $fiscalYear] = $this->createInitializedUser();
+        $bank = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+        $withholding = $unit->getSubAccountByName('事業主貸', '源泉徴収');
+        $revenue = $this->firstRevenueSubAccount($unit);
+
+        $transaction = app(TransactionRegistrar::class)->register($fiscalYear, [
+            'date' => '2025-04-30',
+            'description' => '講師料入金 (源泉徴収控除後)',
+            'created_by' => $user->id,
+        ], [
+            [
+                'sub_account_id' => $bank->id,
+                'type' => JournalEntry::TYPE_DEBIT,
+                'gross_amount' => 44_895,
+                'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            ],
+            [
+                'sub_account_id' => $withholding->id,
+                'type' => JournalEntry::TYPE_DEBIT,
+                'gross_amount' => 5_105,
+                'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            ],
+            [
+                'sub_account_id' => $revenue->id,
+                'type' => JournalEntry::TYPE_CREDIT,
+                'gross_amount' => 50_000,
+                'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_SALES_10,
+            ],
+        ], $user);
+
+        $result = app(TransactionSolerator::class)->solerate($transaction, $user);
+
+        $this->assertSame(
+            sprintf(
+                '50,000円の売上のうち、源泉徴収で5,105円が差し引かれ、44,895円を%sで受け取りました。',
+                $bank->displayName(),
+            ),
+            $result->summary,
+        );
+    }
+
+    #[Test]
     public function 対応外の仕訳は汎用フォールバックを返す(): void
     {
         [$user, $unit, $fiscalYear] = $this->createInitializedUser();
 
-        // debit: 消耗品費 / credit: 現金 は現金売上パターンに該当しない (経費仕訳)。
+        // debit: 消耗品費 / credit: 現金 は売上系パターンに該当しない (経費仕訳)。
         $expense = $unit->getSubAccountByName('消耗品費', '消耗品費');
         $cash = $unit->getSubAccountByName('現金', '現金');
 
@@ -75,8 +169,9 @@ class TransactionSoleratorTest extends TestCase
     public function actorがnullなら_authorization_exception(): void
     {
         [$user, $unit, $fiscalYear] = $this->createInitializedUser();
+        $cash = $unit->getSubAccountByName('現金', '現金');
 
-        $transaction = $this->registerCashSale($fiscalYear, $user, gross: 5000);
+        $transaction = $this->registerSingleRevenue($fiscalYear, $user, $cash, gross: 5000);
 
         $this->expectException(AuthorizationException::class);
         app(TransactionSolerator::class)->solerate($transaction, null);
@@ -85,10 +180,11 @@ class TransactionSoleratorTest extends TestCase
     #[Test]
     public function 他_business_unitのactorでは_authorization_exception(): void
     {
-        [$owner, , $fiscalYear] = $this->createInitializedUser();
+        [$owner, $unit, $fiscalYear] = $this->createInitializedUser();
         [$other] = $this->createInitializedUser('他事業');
+        $cash = $unit->getSubAccountByName('現金', '現金');
 
-        $transaction = $this->registerCashSale($fiscalYear, $owner, gross: 5000);
+        $transaction = $this->registerSingleRevenue($fiscalYear, $owner, $cash, gross: 5000);
 
         $this->expectException(AuthorizationException::class);
         app(TransactionSolerator::class)->solerate($transaction, $other);
@@ -107,19 +203,24 @@ class TransactionSoleratorTest extends TestCase
         return [$user, $unit, $fiscalYear];
     }
 
-    private function registerCashSale(FiscalYear $fiscalYear, User $user, int $gross): Transaction
-    {
-        $unit = $fiscalYear->businessUnit;
-        $cash = $unit->getSubAccountByName('現金', '現金');
-        $revenue = $this->firstRevenueSubAccount($unit);
+    /**
+     * debit: 任意の SubAccount / credit: 先頭の売上 SubAccount のシンプルな売上仕訳を登録する。
+     */
+    private function registerSingleRevenue(
+        FiscalYear $fiscalYear,
+        User $user,
+        SubAccount $debitSubAccount,
+        int $gross,
+    ): Transaction {
+        $revenue = $this->firstRevenueSubAccount($fiscalYear->businessUnit);
 
         return app(TransactionRegistrar::class)->register($fiscalYear, [
             'date' => '2025-04-01',
-            'description' => '現金売上',
+            'description' => '売上',
             'created_by' => $user->id,
         ], [
             [
-                'sub_account_id' => $cash->id,
+                'sub_account_id' => $debitSubAccount->id,
                 'type' => JournalEntry::TYPE_DEBIT,
                 'gross_amount' => $gross,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,

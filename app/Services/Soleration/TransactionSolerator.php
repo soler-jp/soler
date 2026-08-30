@@ -4,6 +4,7 @@ namespace App\Services\Soleration;
 
 use App\Concerns\AuthorizesBusinessUnitAccess;
 use App\Models\Account;
+use App\Models\JournalEntry;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Support\Collection;
@@ -12,7 +13,9 @@ use Illuminate\Support\Collection;
  * 1件の Transaction を利用者向けの日常語へ翻訳する (Soleration MVP)。
  *
  * MVP でサポートするパターン:
- *  - 現金売上: debit 現金 / credit 売上
+ *  - 受取済み売上: debit 単一の資金ありか (現金・口座・事業主借など) / credit 売上
+ *  - 掛売上: debit 売掛金 / credit 売上
+ *  - 源泉徴収付き売上: debit 資金ありか + 事業主貸/源泉徴収 / credit 売上
  *
  * それ以外は汎用フォールバック文を返す (例外は投げない)。
  * サポート対象パターンは以降のリリースで段階的に追加する。
@@ -22,11 +25,20 @@ class TransactionSolerator
     use AuthorizesBusinessUnitAccess;
 
     /**
-     * 現金売上パターンの debit 側 Account 名。
-     * SubAccount 名ではなく Account 名で判定する (SubAccount 名は
-     * 「お金のありか」なので利用者が任意にリネーム可能)。
+     * 売掛金の Account 名。掛売上判定に使う。
      */
-    private const CASH_ACCOUNT_NAME = '現金';
+    private const ACCOUNTS_RECEIVABLE_ACCOUNT_NAME = '売掛金';
+
+    /**
+     * 源泉徴収を計上する SubAccount の親 Account 名。
+     * app/Models/RecurringTransactionPlan.php や app/Services/ProposalConfirmer.php と同じ規約。
+     */
+    private const WITHHOLDING_ACCOUNT_NAME = '事業主貸';
+
+    /**
+     * 源泉徴収を計上する SubAccount 名。上記 Account 内で名前一致で識別する。
+     */
+    private const WITHHOLDING_SUB_ACCOUNT_NAME = '源泉徴収';
 
     public function solerate(Transaction $transaction, ?User $actor): SolerationResult
     {
@@ -34,7 +46,10 @@ class TransactionSolerator
 
         $transaction->loadMissing('journalEntries.subAccount.account');
 
-        $summary = $this->translateCashSale($transaction)
+        // 判定は特殊なパターンから順に。最後に受取済み売上をキャッチオール的に判定する。
+        $summary = $this->translateRevenueWithWithholding($transaction)
+            ?? $this->translateRevenueOnCredit($transaction)
+            ?? $this->translateRevenueReceived($transaction)
             ?? $this->fallbackSummary($transaction);
 
         return new SolerationResult(
@@ -44,10 +59,11 @@ class TransactionSolerator
     }
 
     /**
-     * 単純な現金売上: debit 現金 / credit 売上。
-     * 判定を通らなければ null を返し、他のパターンまたはフォールバックに委ねる。
+     * 受取済み売上: debit が単一の資金ありか / credit が売上。
+     * 現金・銀行口座・事業主借など、SubAccount 名を「お金のありか」として素直に出す。
+     * 売掛金 (掛売上) は除外し、専用パターンに委ねる。
      */
-    private function translateCashSale(Transaction $transaction): ?string
+    private function translateRevenueReceived(Transaction $transaction): ?string
     {
         if (! $transaction->is_single_pair) {
             return null;
@@ -56,7 +72,34 @@ class TransactionSolerator
         $debit = $transaction->debitJournalEntries()->first();
         $credit = $transaction->creditJournalEntries()->first();
 
-        if ($debit?->subAccount?->account?->name !== self::CASH_ACCOUNT_NAME) {
+        if ($credit?->subAccount?->account?->type !== Account::TYPE_REVENUE) {
+            return null;
+        }
+
+        if ($debit?->subAccount?->account?->name === self::ACCOUNTS_RECEIVABLE_ACCOUNT_NAME) {
+            return null;
+        }
+
+        return __('soleration.patterns.revenue_received', [
+            'amount' => $this->formatAmount($credit->gross_amount),
+            'location' => $debit->subAccount->displayName(),
+        ]);
+    }
+
+    /**
+     * 掛売上: debit 売掛金 / credit 売上。
+     * SubAccount 名は使わず、「代金はまだ受け取っていません」と固定文で表現する。
+     */
+    private function translateRevenueOnCredit(Transaction $transaction): ?string
+    {
+        if (! $transaction->is_single_pair) {
+            return null;
+        }
+
+        $debit = $transaction->debitJournalEntries()->first();
+        $credit = $transaction->creditJournalEntries()->first();
+
+        if ($debit?->subAccount?->account?->name !== self::ACCOUNTS_RECEIVABLE_ACCOUNT_NAME) {
             return null;
         }
 
@@ -64,10 +107,54 @@ class TransactionSolerator
             return null;
         }
 
-        return __('soleration.patterns.cash_sale', [
+        return __('soleration.patterns.revenue_on_credit', [
             'amount' => $this->formatAmount($credit->gross_amount),
-            'location' => $debit->subAccount->displayName(),
         ]);
+    }
+
+    /**
+     * 源泉徴収付き売上: credit が単一の売上、debit が2件で片方が事業主貸/源泉徴収。
+     * もう片方 (資金ありか) が受取額の入金先になる。
+     */
+    private function translateRevenueWithWithholding(Transaction $transaction): ?string
+    {
+        $credits = $transaction->creditJournalEntries();
+        $debits = $transaction->debitJournalEntries();
+
+        if ($credits->count() !== 1 || $debits->count() !== 2) {
+            return null;
+        }
+
+        $credit = $credits->first();
+
+        if ($credit?->subAccount?->account?->type !== Account::TYPE_REVENUE) {
+            return null;
+        }
+
+        $withholding = $debits->first(fn (JournalEntry $entry): bool => $this->isWithholdingEntry($entry));
+
+        if ($withholding === null) {
+            return null;
+        }
+
+        $receipt = $debits->first(fn (JournalEntry $entry): bool => $entry->id !== $withholding->id);
+
+        if ($receipt === null) {
+            return null;
+        }
+
+        return __('soleration.patterns.revenue_with_withholding', [
+            'amount' => $this->formatAmount($credit->gross_amount),
+            'withheld' => $this->formatAmount($withholding->gross_amount),
+            'net' => $this->formatAmount($receipt->gross_amount),
+            'location' => $receipt->subAccount->displayName(),
+        ]);
+    }
+
+    private function isWithholdingEntry(JournalEntry $entry): bool
+    {
+        return $entry->subAccount?->account?->name === self::WITHHOLDING_ACCOUNT_NAME
+            && $entry->subAccount?->name === self::WITHHOLDING_SUB_ACCOUNT_NAME;
     }
 
     private function fallbackSummary(Transaction $transaction): string
