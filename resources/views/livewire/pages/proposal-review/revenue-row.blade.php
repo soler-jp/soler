@@ -1,6 +1,7 @@
 @php
-    $debitJournalId = $revenueJournalContext['debit_journal_id'];
+    $debitJournalId = $revenueJournalContext['receipt_journal_id'];
     $creditJournalId = $revenueJournalContext['credit_journal_id'];
+    $withholdingJournalId = $revenueJournalContext['withholding_journal_id'];
     $changedBadgeClasses = 'inline-flex items-center rounded-badge border border-status-info-border bg-status-info px-2 py-0.5 text-[10px] font-semibold text-status-info-fg';
     $extractBadgeClasses = 'inline-flex items-center rounded-badge border border-line bg-surface-muted px-2 py-0.5 text-[10px] text-content-muted';
     $resetButtonClasses = 'inline-flex h-7 w-7 items-center justify-center rounded-control border border-line bg-surface text-content-muted transition hover:bg-surface-muted hover:text-content';
@@ -203,6 +204,42 @@
                     {{ $this->reviewJournalExtractedDisplay($creditJournalId, 'tax_type') }}
                 </div>
             </div>
+
+            @if ($withholdingJournalId !== null)
+                <div class="space-y-2" x-data>
+                    <div class="flex items-center justify-between gap-2">
+                        <label class="inline-flex items-center gap-2 text-sm font-semibold text-content">
+                            <input type="checkbox" wire:model.live="revenueWithholding"
+                                class="rounded border-line text-action-primary focus:ring-focus">
+                            {{ __('transactions.revenue_form.fields.withholding') }}
+                        </label>
+                        @if ($this->reviewJournalFieldIsChanged($withholdingJournalId, 'amount'))
+                            <span class="{{ $changedBadgeClasses }}">{{ __('proposals.review.labels.changed') }}</span>
+                        @endif
+                    </div>
+
+                    <div x-show="$wire.revenueWithholding" x-cloak class="space-y-1">
+                        <div class="flex items-center gap-2">
+                            <x-ui.input type="number" min="0"
+                                wire:model.live="journalForms.{{ $withholdingJournalId }}.amount.value"
+                                @class(['max-w-[10rem] text-right', $numberInputClasses, $changedInputClasses => $this->reviewJournalFieldIsChanged($withholdingJournalId, 'amount')]) />
+                            @if ($this->reviewJournalFieldIsChanged($withholdingJournalId, 'amount'))
+                                <button type="button" wire:click="resetReviewJournalField({{ $withholdingJournalId }}, 'amount')"
+                                    class="{{ $resetButtonClasses }}"
+                                    aria-label="{{ __('proposals.review.actions.reset_field') }}">
+                                    <x-ui.icon name="arrow-path" class="h-4 w-4" />
+                                </button>
+                            @endif
+                        </div>
+                        <div class="text-[11px] font-semibold text-content-muted">
+                            {{ __('transactions.revenue_form.fields.withholding_amount') }}
+                        </div>
+                        <div class="{{ $extractBadgeClasses }}">
+                            {{ $this->reviewJournalExtractedDisplay($withholdingJournalId, 'amount') }}
+                        </div>
+                    </div>
+                </div>
+            @endif
         </div>
     </td>
 

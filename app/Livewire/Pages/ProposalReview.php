@@ -44,6 +44,8 @@ class ProposalReview extends Component
 
     public bool $showExpandedExpenseReviewAccounts = false;
 
+    public bool $revenueWithholding = false;
+
     public function mount(TransactionProposal $proposal): void
     {
         $actor = auth()->user();
@@ -77,7 +79,7 @@ class ProposalReview extends Component
             'expenseReviewSubAccountOptions' => $this->expenseReviewSubAccountOptions(),
             'revenueReceiptOptions' => $this->revenueReceiptOptions(),
             'revenueTaxOptions' => $this->revenueTaxOptions(),
-            'revenueJournalContext' => $this->revenueJournalContext($view, $subAccountMeta),
+            'revenueJournalContext' => $this->revenueJournalContext($subAccountMeta),
             'standardSimpleReviewContext' => $this->standardSimpleReviewContext($view, $subAccountMeta),
             'approveActionLabel' => $this->hasAnyOverrides()
                 ? __('proposals.review.actions.approve_with_changes')
@@ -104,6 +106,10 @@ class ProposalReview extends Component
                 $field = $segments[2];
                 $this->syncJournalOverrideState($journalProposalId, $field);
             }
+        }
+
+        if ($name === 'revenueWithholding' || str_starts_with($name, 'journalForms.')) {
+            $this->syncRevenueWithholdingForms($name);
         }
     }
 
@@ -370,8 +376,11 @@ class ProposalReview extends Component
             ];
         }
 
-        $this->selectedProposalCategory = $this->inferProposalCategoryValue($this->subAccountMeta());
+        $subAccountMeta = $this->subAccountMeta();
+
+        $this->selectedProposalCategory = $this->inferProposalCategoryValue($subAccountMeta);
         $this->counterpartyResolutionMode = $this->inferCounterpartyResolutionMode();
+        $this->revenueWithholding = $this->revenueWithholdingEnabled($this->revenueJournalContext($subAccountMeta));
     }
 
     private function snapshotValue(string $key): ?string
@@ -605,6 +614,8 @@ class ProposalReview extends Component
 
     private function persistCurrentOverrides(): void
     {
+        $this->validateRevenueWithholdingSelection();
+
         DB::transaction(function (): void {
             $service = app(ProposalReviewService::class);
             $actor = auth()->user();
@@ -914,41 +925,78 @@ class ProposalReview extends Component
     }
 
     /**
-     * @param  array<string, mixed>  $reviewView
      * @param  array<int, array{label: string, account_name: string, account_type: string}>  $subAccountMeta
      * @return array{
      *     enabled: bool,
-     *     debit_journal_id: ?int,
+     *     receipt_journal_id: ?int,
      *     credit_journal_id: ?int,
+     *     withholding_journal_id: ?int,
      * }
      */
-    private function revenueJournalContext(array $reviewView, array $subAccountMeta): array
+    private function revenueJournalContext(array $subAccountMeta): array
     {
         if (! $this->isRevenueProposal($subAccountMeta)) {
             return [
                 'enabled' => false,
-                'debit_journal_id' => null,
+                'receipt_journal_id' => null,
                 'credit_journal_id' => null,
+                'withholding_journal_id' => null,
             ];
         }
 
-        $debitJournal = collect($reviewView['journal_proposals'])
-            ->first(fn (array $journal): bool => ($journal['side']['value'] ?? null) === JournalProposal::SIDE_DEBIT);
-        $creditJournal = collect($reviewView['journal_proposals'])
-            ->first(fn (array $journal): bool => ($journal['side']['value'] ?? null) === JournalProposal::SIDE_CREDIT);
+        $creditJournal = $this->proposal->journalProposals
+            ->firstWhere('side', JournalProposal::SIDE_CREDIT);
+        $debitJournals = $this->proposal->journalProposals
+            ->where('side', JournalProposal::SIDE_DEBIT)
+            ->sortBy('line_order')
+            ->values();
 
-        if (! is_array($debitJournal) || ! is_array($creditJournal) || count($reviewView['journal_proposals']) !== 2) {
+        if (! $creditJournal instanceof JournalProposal || $debitJournals->isEmpty()) {
             return [
                 'enabled' => false,
-                'debit_journal_id' => null,
+                'receipt_journal_id' => null,
                 'credit_journal_id' => null,
+                'withholding_journal_id' => null,
+            ];
+        }
+
+        if ($this->proposal->journalProposals->count() === 2 && $debitJournals->count() === 1) {
+            return [
+                'enabled' => true,
+                'receipt_journal_id' => (int) $debitJournals->first()->id,
+                'credit_journal_id' => (int) $creditJournal->id,
+                'withholding_journal_id' => null,
+            ];
+        }
+
+        if ($this->proposal->journalProposals->count() !== 3 || $debitJournals->count() !== 2) {
+            return [
+                'enabled' => false,
+                'receipt_journal_id' => null,
+                'credit_journal_id' => null,
+                'withholding_journal_id' => null,
+            ];
+        }
+
+        $withholdingJournal = $debitJournals
+            ->first(fn (JournalProposal $journalProposal): bool => $this->isRevenueWithholdingJournal($journalProposal));
+        $receiptJournal = $debitJournals
+            ->first(fn (JournalProposal $journalProposal): bool => ! $this->isRevenueWithholdingJournal($journalProposal));
+
+        if (! $withholdingJournal instanceof JournalProposal || ! $receiptJournal instanceof JournalProposal) {
+            return [
+                'enabled' => false,
+                'receipt_journal_id' => null,
+                'credit_journal_id' => null,
+                'withholding_journal_id' => null,
             ];
         }
 
         return [
             'enabled' => true,
-            'debit_journal_id' => (int) $debitJournal['id'],
-            'credit_journal_id' => (int) $creditJournal['id'],
+            'receipt_journal_id' => (int) $receiptJournal->id,
+            'credit_journal_id' => (int) $creditJournal->id,
+            'withholding_journal_id' => (int) $withholdingJournal->id,
         ];
     }
 
@@ -1097,6 +1145,103 @@ class ProposalReview extends Component
                 'journal_proposals' => [__('proposals.validation.payment_source_sub_account_required')],
             ]);
         }
+    }
+
+    private function syncRevenueWithholdingForms(string $name): void
+    {
+        $context = $this->revenueJournalContext($this->subAccountMeta());
+        $withholdingJournalId = $context['withholding_journal_id'];
+
+        if (! $context['enabled'] || $withholdingJournalId === null) {
+            return;
+        }
+
+        $creditAmountField = 'journalForms.'.$context['credit_journal_id'].'.amount.value';
+        $withholdingAmountField = 'journalForms.'.$withholdingJournalId.'.amount.value';
+
+        if (! in_array($name, [$creditAmountField, $withholdingAmountField, 'revenueWithholding'], true)) {
+            return;
+        }
+
+        if ($name === 'revenueWithholding') {
+            if ($this->revenueWithholding) {
+                $currentWithholdingAmount = (int) ($this->journalForms[$withholdingJournalId]['amount']['value'] ?? 0);
+
+                if ($currentWithholdingAmount <= 0) {
+                    $this->journalForms[$withholdingJournalId]['amount']['value'] = $this->revenueWithholdingBaseAmount($withholdingJournalId);
+                }
+            } else {
+                $this->journalForms[$withholdingJournalId]['amount']['value'] = 0;
+            }
+
+            $this->syncJournalOverrideState($withholdingJournalId, 'amount');
+        }
+
+        $creditAmount = max(0, (int) ($this->journalForms[$context['credit_journal_id']]['amount']['value'] ?? 0));
+        $withholdingAmount = $this->revenueWithholding
+            ? max(0, (int) ($this->journalForms[$withholdingJournalId]['amount']['value'] ?? 0))
+            : 0;
+
+        $this->journalForms[$context['receipt_journal_id']]['amount']['value'] = max(0, $creditAmount - $withholdingAmount);
+        $this->syncJournalOverrideState($context['receipt_journal_id'], 'amount');
+        $this->syncJournalOverrideState($withholdingJournalId, 'amount');
+    }
+
+    private function revenueWithholdingEnabled(array $context): bool
+    {
+        $withholdingJournalId = $context['withholding_journal_id'];
+
+        if (! $context['enabled'] || $withholdingJournalId === null) {
+            return false;
+        }
+
+        return (int) ($this->journalForms[$withholdingJournalId]['amount']['value'] ?? 0) > 0;
+    }
+
+    private function revenueWithholdingBaseAmount(int $withholdingJournalId): int
+    {
+        $baseAmount = (int) ($this->journalBaseValue($withholdingJournalId, 'amount') ?? 0);
+
+        if ($baseAmount > 0) {
+            return $baseAmount;
+        }
+
+        return max(0, (int) (data_get($this->proposal->receipt_metadata, 'withholding_tax') ?? 0));
+    }
+
+    private function validateRevenueWithholdingSelection(): void
+    {
+        $context = $this->revenueJournalContext($this->subAccountMeta());
+        $withholdingJournalId = $context['withholding_journal_id'];
+
+        if (! $context['enabled'] || $withholdingJournalId === null || ! $this->revenueWithholding) {
+            return;
+        }
+
+        $creditAmount = (int) ($this->journalForms[$context['credit_journal_id']]['amount']['value'] ?? 0);
+        $withholdingAmount = (int) ($this->journalForms[$withholdingJournalId]['amount']['value'] ?? 0);
+
+        if ($withholdingAmount <= 0) {
+            throw ValidationException::withMessages([
+                'revenue_withholding' => [__('transactions.revenue_form.errors.withholding_amount_required')],
+            ]);
+        }
+
+        if ($withholdingAmount >= $creditAmount) {
+            throw ValidationException::withMessages([
+                'revenue_withholding' => [__('transactions.revenue_form.errors.withholding_amount_too_large')],
+            ]);
+        }
+    }
+
+    private function isRevenueWithholdingJournal(JournalProposal $journalProposal): bool
+    {
+        if ($journalProposal->side !== JournalProposal::SIDE_DEBIT) {
+            return false;
+        }
+
+        return $journalProposal->sub_account_name === '源泉徴収'
+            || $journalProposal->account_name === '事業主貸';
     }
 
     private function firstValidationMessage(ValidationException $exception): string

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Concerns\AuthorizesBusinessUnitAccess;
 use App\Models\Counterparty;
 use App\Models\FiscalYear;
+use App\Models\JournalEntry;
 use App\Models\JournalProposal;
 use App\Models\ProposalBatch;
 use App\Models\TransactionProposal;
@@ -23,6 +24,10 @@ class ProposalConfirmer
         TransactionProposal::STATUS_DUPLICATE,
         TransactionProposal::STATUS_IGNORED,
     ];
+
+    private const WITHHOLDING_ACCOUNT_NAME = '事業主貸';
+
+    private const WITHHOLDING_SUB_ACCOUNT_NAME = '源泉徴収';
 
     public function __construct(
         private readonly TransactionRegistrar $transactionRegistrar,
@@ -147,10 +152,23 @@ class ProposalConfirmer
     private function buildJournalEntriesData(TransactionProposal $proposal): array
     {
         $journalEntriesData = [];
+        $withholdingSubAccountId = $proposal->proposalBatch->businessUnit
+            ->getSubAccountByName(self::WITHHOLDING_ACCOUNT_NAME, self::WITHHOLDING_SUB_ACCOUNT_NAME)
+            ?->id;
 
         foreach ($proposal->journalProposals->sortBy('line_order') as $journalProposal) {
             $subAccountId = $this->finalSubAccountId($journalProposal);
             $taxType = $this->finalTaxType($journalProposal);
+            $amount = $this->finalAmount($journalProposal);
+
+            if ($this->isWithholdingJournalProposal($journalProposal)) {
+                $subAccountId = $withholdingSubAccountId ?? $subAccountId;
+                $taxType = JournalEntry::TAX_TYPE_OUT_OF_SCOPE;
+
+                if ($amount <= 0) {
+                    continue;
+                }
+            }
 
             if ($subAccountId === null) {
                 throw ValidationException::withMessages([
@@ -167,7 +185,7 @@ class ProposalConfirmer
             $journalEntriesData[] = [
                 'sub_account_id' => $subAccountId,
                 'type' => $this->finalSide($journalProposal),
-                'gross_amount' => $this->finalAmount($journalProposal),
+                'gross_amount' => $amount,
                 'tax_type' => $taxType,
             ];
         }
@@ -429,6 +447,13 @@ class ProposalConfirmer
         return (int) ((bool) $journalProposal->amount_is_overridden
             ? $journalProposal->overridden_amount
             : $journalProposal->amount);
+    }
+
+    private function isWithholdingJournalProposal(JournalProposal $journalProposal): bool
+    {
+        return $journalProposal->side === JournalProposal::SIDE_DEBIT
+            && ($journalProposal->sub_account_name === self::WITHHOLDING_SUB_ACCOUNT_NAME
+                || $journalProposal->account_name === self::WITHHOLDING_ACCOUNT_NAME);
     }
 
     private function normalizeOptionalString(mixed $value): ?string

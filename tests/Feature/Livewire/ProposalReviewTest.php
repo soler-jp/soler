@@ -148,6 +148,65 @@ class ProposalReviewTest extends TestCase
     }
 
     #[Test]
+    public function 源泉徴収付き売上proposalは専用_u_iにチェックボックスと金額欄を表示する(): void
+    {
+        [$user, $businessUnit, $proposal] = $this->makeReviewableWithholdingRevenueProposal();
+        $this->actingAs($user);
+        $user->update(['selected_business_unit_id' => $businessUnit->id]);
+
+        Livewire::test(ProposalReview::class, ['proposal' => $proposal])
+            ->assertSet('revenueWithholding', true)
+            ->assertSee(__('transactions.revenue_form.fields.withholding'))
+            ->assertSee(__('transactions.revenue_form.fields.withholding_amount'));
+    }
+
+    #[Test]
+    public function 源泉徴収付き売上proposalを承認すると源泉徴収補助科目つきの3行で登録される(): void
+    {
+        [$user, $businessUnit, $proposal] = $this->makeReviewableWithholdingRevenueProposal();
+        $withholdingSubAccount = $businessUnit->getSubAccountByName('事業主貸', '源泉徴収');
+        $this->actingAs($user);
+        $user->update(['selected_business_unit_id' => $businessUnit->id]);
+
+        Livewire::test(ProposalReview::class, ['proposal' => $proposal])
+            ->call('approve')
+            ->assertDispatched('proposal-finalized', proposalId: $proposal->id, outcome: 'approved');
+
+        $transaction = $proposal->fresh()->transaction()->with('journalEntries')->firstOrFail();
+
+        $this->assertCount(3, $transaction->journalEntries);
+        $this->assertDatabaseHas('journal_entries', [
+            'transaction_id' => $transaction->id,
+            'sub_account_id' => $withholdingSubAccount?->id,
+            'type' => JournalEntry::TYPE_DEBIT,
+            'net_amount' => 1000,
+        ]);
+    }
+
+    #[Test]
+    public function 源泉徴収付き売上proposalでチェックを外すと2行で登録される(): void
+    {
+        [$user, $businessUnit, $proposal] = $this->makeReviewableWithholdingRevenueProposal();
+        $withholdingSubAccount = $businessUnit->getSubAccountByName('事業主貸', '源泉徴収');
+        $this->actingAs($user);
+        $user->update(['selected_business_unit_id' => $businessUnit->id]);
+
+        Livewire::test(ProposalReview::class, ['proposal' => $proposal])
+            ->set('revenueWithholding', false)
+            ->call('approve')
+            ->assertDispatched('proposal-finalized', proposalId: $proposal->id, outcome: 'approved');
+
+        $transaction = $proposal->fresh()->transaction()->with('journalEntries')->firstOrFail();
+
+        $this->assertCount(2, $transaction->journalEntries);
+        $this->assertDatabaseMissing('journal_entries', [
+            'transaction_id' => $transaction->id,
+            'sub_account_id' => $withholdingSubAccount?->id,
+            'type' => JournalEntry::TYPE_DEBIT,
+        ]);
+    }
+
+    #[Test]
     public function 売上補助科目が未解決でも売上専用_u_iを表示する(): void
     {
         [$user, $businessUnit, $proposal] = $this->makeReviewableRevenueProposal(resolveRevenueSubAccount: false);
@@ -435,6 +494,37 @@ class ProposalReviewTest extends TestCase
         ]);
 
         return [$user, $businessUnit, $proposal];
+    }
+
+    /**
+     * @return array{0: User, 1: BusinessUnit, 2: TransactionProposal}
+     */
+    private function makeReviewableWithholdingRevenueProposal(): array
+    {
+        [$user, $businessUnit, $proposal] = $this->makeReviewableRevenueProposal();
+        $receiptJournal = $proposal->journalProposals()->where('side', JournalProposal::SIDE_DEBIT)->firstOrFail();
+        $receiptJournal->forceFill([
+            'amount' => 10000,
+        ])->save();
+
+        $proposal->journalProposals()->where('side', JournalProposal::SIDE_CREDIT)->firstOrFail()->forceFill([
+            'line_order' => 3,
+            'amount' => 11000,
+        ])->save();
+
+        JournalProposal::factory()->create([
+            'transaction_proposal_id' => $proposal->id,
+            'line_order' => 2,
+            'side' => JournalProposal::SIDE_DEBIT,
+            'account_name' => '事業主貸',
+            'sub_account_name' => null,
+            'amount' => 1000,
+            'tax_category' => null,
+            'resolved_sub_account_id' => null,
+            'resolved_tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+        ]);
+
+        return [$user, $businessUnit, $proposal->fresh(['journalProposals'])];
     }
 
     /**
