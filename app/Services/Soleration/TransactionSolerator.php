@@ -18,6 +18,9 @@ use Illuminate\Support\Collection;
  *  - 源泉徴収付き売上: debit 資金ありか + 事業主貸/源泉徴収 / credit 売上
  *  - 支払済みの経費・仕入: debit 経費 or 仕入 / credit 単一の資金ありか
  *  - 未払・掛の経費・仕入: debit 経費 or 仕入 / credit 未払金 or 買掛金
+ *  - 売掛金の回収: debit 資金ありか / credit 売掛金
+ *  - 未払金・買掛金の支払: debit 未払金 or 買掛金 / credit 資金ありか
+ *  - 資金移動: 収益・費用・債権債務を含まない single pair (口座間・事業主借/貸を統合)
  *
  * それ以外は汎用フォールバック文を返す (例外は投げない)。
  * サポート対象パターンは以降のリリースで段階的に追加する。
@@ -56,11 +59,15 @@ class TransactionSolerator
         $transaction->loadMissing('journalEntries.subAccount.account');
 
         // 判定は特殊なパターンから順に。最後にフォールバックで受ける。
+        // 資金移動はキャッチオール的なので、他の decode を試した後、フォールバック直前に置く。
         $summary = $this->translateRevenueWithWithholding($transaction)
             ?? $this->translateRevenueOnCredit($transaction)
             ?? $this->translateRevenueReceived($transaction)
             ?? $this->translateExpenseOnCredit($transaction)
             ?? $this->translateExpensePaid($transaction)
+            ?? $this->translateReceivableSettlement($transaction)
+            ?? $this->translatePayableSettlement($transaction)
+            ?? $this->translateFundTransfer($transaction)
             ?? $this->fallbackSummary($transaction);
 
         return new SolerationResult(
@@ -220,6 +227,84 @@ class TransactionSolerator
         return __('soleration.patterns.expense_on_credit', [
             'amount' => $this->formatAmount($debit->gross_amount),
             'item' => $debit->subAccount->displayName(),
+        ]);
+    }
+
+    /**
+     * 売掛金の回収: debit 資金ありか / credit 売掛金。
+     * credit 側の SubAccount 名は使わず、固定文で「まだ受け取ってなかった」と表現する。
+     */
+    private function translateReceivableSettlement(Transaction $transaction): ?string
+    {
+        if (! $transaction->is_single_pair) {
+            return null;
+        }
+
+        $debit = $transaction->debitJournalEntries()->first();
+        $credit = $transaction->creditJournalEntries()->first();
+
+        if ($credit?->subAccount?->account?->name !== self::ACCOUNTS_RECEIVABLE_ACCOUNT_NAME) {
+            return null;
+        }
+
+        return __('soleration.patterns.receivable_settlement', [
+            'amount' => $this->formatAmount($debit->gross_amount),
+            'location' => $debit->subAccount->displayName(),
+        ]);
+    }
+
+    /**
+     * 未払金・買掛金の支払: debit 未払金 or 買掛金 / credit 資金ありか。
+     * debit 側の SubAccount 名は使わず、固定文で「まだ支払っていなかった」と表現する。
+     */
+    private function translatePayableSettlement(Transaction $transaction): ?string
+    {
+        if (! $transaction->is_single_pair) {
+            return null;
+        }
+
+        $debit = $transaction->debitJournalEntries()->first();
+        $credit = $transaction->creditJournalEntries()->first();
+
+        if (! in_array($debit?->subAccount?->account?->name, self::UNPAID_CREDIT_ACCOUNT_NAMES, true)) {
+            return null;
+        }
+
+        return __('soleration.patterns.payable_settlement', [
+            'amount' => $this->formatAmount($credit->gross_amount),
+            'location' => $credit->subAccount->displayName(),
+        ]);
+    }
+
+    /**
+     * 資金移動: 収益・費用を含まない single pair。
+     * 口座間 (4a) / 個人→事業 (4b, credit 事業主借) / 事業→個人 (4c, debit 事業主貸) を統合。
+     * debit / credit の SubAccount 名をそのまま source / destination として出す。
+     */
+    private function translateFundTransfer(Transaction $transaction): ?string
+    {
+        if (! $transaction->is_single_pair) {
+            return null;
+        }
+
+        $debit = $transaction->debitJournalEntries()->first();
+        $credit = $transaction->creditJournalEntries()->first();
+
+        $debitType = $debit?->subAccount?->account?->type;
+        $creditType = $credit?->subAccount?->account?->type;
+
+        if ($debitType === Account::TYPE_REVENUE || $debitType === Account::TYPE_EXPENSE) {
+            return null;
+        }
+
+        if ($creditType === Account::TYPE_REVENUE || $creditType === Account::TYPE_EXPENSE) {
+            return null;
+        }
+
+        return __('soleration.patterns.fund_transfer', [
+            'source' => $credit->subAccount->displayName(),
+            'destination' => $debit->subAccount->displayName(),
+            'amount' => $this->formatAmount($debit->gross_amount),
         ]);
     }
 

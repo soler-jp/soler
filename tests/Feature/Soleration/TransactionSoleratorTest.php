@@ -213,29 +213,174 @@ class TransactionSoleratorTest extends TestCase
     }
 
     #[Test]
+    public function 売掛金の回収を回収文で翻訳する(): void
+    {
+        [$user, $unit, $fiscalYear] = $this->createInitializedUser();
+        $bank = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+        $receivable = $unit->getSubAccountByName('売掛金', '売掛金');
+
+        $transaction = $this->registerSettlement(
+            $fiscalYear,
+            $user,
+            debitSubAccount: $bank,
+            creditSubAccount: $receivable,
+            gross: 10000,
+        );
+
+        $result = app(TransactionSolerator::class)->solerate($transaction, $user);
+
+        $this->assertSame(
+            sprintf('まだ受け取ってなかった10,000円を%sで受け取りました。', $bank->displayName()),
+            $result->summary,
+        );
+    }
+
+    #[Test]
+    public function 未払金の支払を未払文で翻訳する(): void
+    {
+        [$user, $unit, $fiscalYear] = $this->createInitializedUser();
+        $payable = $unit->getSubAccountByName('未払金', '未払金');
+        $bank = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+
+        $transaction = $this->registerSettlement(
+            $fiscalYear,
+            $user,
+            debitSubAccount: $payable,
+            creditSubAccount: $bank,
+            gross: 1200,
+        );
+
+        $result = app(TransactionSolerator::class)->solerate($transaction, $user);
+
+        $this->assertSame(
+            sprintf('まだ支払っていなかった1,200円を%sから支払いました。', $bank->displayName()),
+            $result->summary,
+        );
+    }
+
+    #[Test]
+    public function 買掛金の支払も未払文で翻訳する(): void
+    {
+        [$user, $unit, $fiscalYear] = $this->createInitializedUser();
+        $payable = $unit->getSubAccountByName('買掛金', '買掛金');
+        $cash = $unit->getSubAccountByName('現金', '現金');
+
+        $transaction = $this->registerSettlement(
+            $fiscalYear,
+            $user,
+            debitSubAccount: $payable,
+            creditSubAccount: $cash,
+            gross: 50000,
+        );
+
+        $result = app(TransactionSolerator::class)->solerate($transaction, $user);
+
+        $this->assertSame(
+            'まだ支払っていなかった50,000円を現金から支払いました。',
+            $result->summary,
+        );
+    }
+
+    #[Test]
+    public function 口座から現金への引き出しを資金移動で翻訳する(): void
+    {
+        [$user, $unit, $fiscalYear] = $this->createInitializedUser();
+        $cash = $unit->getSubAccountByName('現金', '現金');
+        $bank = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+
+        $transaction = $this->registerSettlement(
+            $fiscalYear,
+            $user,
+            debitSubAccount: $cash,
+            creditSubAccount: $bank,
+            gross: 30000,
+        );
+
+        $result = app(TransactionSolerator::class)->solerate($transaction, $user);
+
+        $this->assertSame(
+            sprintf('%sから現金へ30,000円を移動しました。', $bank->displayName()),
+            $result->summary,
+        );
+    }
+
+    #[Test]
+    public function 個人から事業への資金投入を資金移動で翻訳する(): void
+    {
+        [$user, $unit, $fiscalYear] = $this->createInitializedUser();
+        $cash = $unit->getSubAccountByName('現金', '現金');
+        $ownerLoan = $unit->getSubAccountByName('事業主借', '事業主借');
+
+        $transaction = $this->registerSettlement(
+            $fiscalYear,
+            $user,
+            debitSubAccount: $cash,
+            creditSubAccount: $ownerLoan,
+            gross: 20000,
+        );
+
+        $result = app(TransactionSolerator::class)->solerate($transaction, $user);
+
+        $this->assertSame(
+            sprintf('%sから現金へ20,000円を移動しました。', $ownerLoan->displayName()),
+            $result->summary,
+        );
+    }
+
+    #[Test]
+    public function 事業から個人への引き出しを資金移動で翻訳する(): void
+    {
+        [$user, $unit, $fiscalYear] = $this->createInitializedUser();
+        $ownerDraw = $unit->getSubAccountByName('事業主貸', '事業主貸');
+        $bank = $unit->getSubAccountByName('その他の預金', 'その他の預金');
+
+        $transaction = $this->registerSettlement(
+            $fiscalYear,
+            $user,
+            debitSubAccount: $ownerDraw,
+            creditSubAccount: $bank,
+            gross: 15000,
+        );
+
+        $result = app(TransactionSolerator::class)->solerate($transaction, $user);
+
+        $this->assertSame(
+            sprintf('%sから%sへ15,000円を移動しました。', $bank->displayName(), $ownerDraw->displayName()),
+            $result->summary,
+        );
+    }
+
+    #[Test]
     public function 対応外の仕訳は汎用フォールバックを返す(): void
     {
         [$user, $unit, $fiscalYear] = $this->createInitializedUser();
 
-        // debit: 現金 / credit: その他の預金 は資金移動 (対応パターン外)。
+        // 家事按分 (経費+事業主貸/credit 現金) は複合仕訳で未対応 (PR5 の対象)。
+        $expense = $unit->getSubAccountByName('消耗品費', '消耗品費');
+        $ownerDraw = $unit->getSubAccountByName('事業主貸', '事業主貸');
         $cash = $unit->getSubAccountByName('現金', '現金');
-        $bank = $unit->getSubAccountByName('その他の預金', 'その他の預金');
 
         $transaction = app(TransactionRegistrar::class)->register($fiscalYear, [
             'date' => '2025-04-01',
-            'description' => '銀行から現金を引き出し',
+            'description' => '家事按分の経費',
             'created_by' => $user->id,
         ], [
             [
-                'sub_account_id' => $cash->id,
+                'sub_account_id' => $expense->id,
                 'type' => JournalEntry::TYPE_DEBIT,
-                'gross_amount' => 10000,
+                'gross_amount' => 400,
+                'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+            ],
+            [
+                'sub_account_id' => $ownerDraw->id,
+                'type' => JournalEntry::TYPE_DEBIT,
+                'gross_amount' => 600,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
             [
-                'sub_account_id' => $bank->id,
+                'sub_account_id' => $cash->id,
                 'type' => JournalEntry::TYPE_CREDIT,
-                'gross_amount' => 10000,
+                'gross_amount' => 1000,
                 'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
         ], $user);
@@ -243,7 +388,7 @@ class TransactionSoleratorTest extends TestCase
         $result = app(TransactionSolerator::class)->solerate($transaction, $user);
 
         $this->assertStringContainsString('2025-04-01', $result->summary);
-        $this->assertStringContainsString('10,000円', $result->summary);
+        $this->assertStringContainsString('1,000円', $result->summary);
         $this->assertStringContainsString('詳細は仕訳をご確認ください', $result->summary);
     }
 
@@ -336,6 +481,37 @@ class TransactionSoleratorTest extends TestCase
                 'type' => JournalEntry::TYPE_DEBIT,
                 'gross_amount' => $gross,
                 'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+            ],
+            [
+                'sub_account_id' => $creditSubAccount->id,
+                'type' => JournalEntry::TYPE_CREDIT,
+                'gross_amount' => $gross,
+                'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
+            ],
+        ], $user);
+    }
+
+    /**
+     * 収益・費用を含まない資金移動 / 債権債務決済のシンプルな仕訳を登録する。
+     * 全 entry を OUT_OF_SCOPE で計上する。
+     */
+    private function registerSettlement(
+        FiscalYear $fiscalYear,
+        User $user,
+        SubAccount $debitSubAccount,
+        SubAccount $creditSubAccount,
+        int $gross,
+    ): Transaction {
+        return app(TransactionRegistrar::class)->register($fiscalYear, [
+            'date' => '2025-04-01',
+            'description' => '決済・資金移動',
+            'created_by' => $user->id,
+        ], [
+            [
+                'sub_account_id' => $debitSubAccount->id,
+                'type' => JournalEntry::TYPE_DEBIT,
+                'gross_amount' => $gross,
+                'tax_type' => JournalEntry::TAX_TYPE_OUT_OF_SCOPE,
             ],
             [
                 'sub_account_id' => $creditSubAccount->id,

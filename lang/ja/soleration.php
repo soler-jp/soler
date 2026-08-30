@@ -4,11 +4,13 @@ return [
     /*
     | Transaction Soleration のパターンごとの翻訳文。
     | プレースホルダは以下を使う:
-    |   :amount   - 金額 (number_format 済み文字列, 税込)
-    |   :net      - 差引後の受取額
-    |   :withheld - 源泉徴収額
-    |   :location - お金のありか (SubAccount::displayName())
-    |   :item     - 経費・仕入の対象 (SubAccount::displayName())
+    |   :amount      - 金額 (number_format 済み文字列, 税込)
+    |   :net         - 差引後の受取額
+    |   :withheld    - 源泉徴収額
+    |   :location    - お金のありか (SubAccount::displayName())
+    |   :item        - 経費・仕入の対象 (SubAccount::displayName())
+    |   :source      - 資金の出所 (credit 側の SubAccount::displayName())
+    |   :destination - 資金の入り先 (debit 側の SubAccount::displayName())
     */
     'patterns' => [
         // credit 売上 / debit 単一の資金ありか (現金 / 口座 / 事業主借 など)
@@ -25,6 +27,16 @@ return [
 
         // debit 経費 or 仕入 / credit 未払金 or 買掛金
         'expense_on_credit' => ':amount円の:itemを計上しました。代金はまだ支払っていません。',
+
+        // debit 資金ありか / credit 売掛金
+        'receivable_settlement' => 'まだ受け取ってなかった:amount円を:locationで受け取りました。',
+
+        // debit 未払金 or 買掛金 / credit 資金ありか
+        'payable_settlement' => 'まだ支払っていなかった:amount円を:locationから支払いました。',
+
+        // 収益・費用・債権債務を含まない資金移動
+        // (口座間 / 個人→事業 (事業主借) / 事業→個人 (事業主貸) を統合)
+        'fund_transfer' => ':sourceから:destinationへ:amount円を移動しました。',
     ],
 
     // どのパターンにも当てはまらない場合の安全な文。
