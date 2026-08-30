@@ -77,7 +77,7 @@ class ProposalReview extends Component
             'paymentSourceOptions' => $this->paymentSourceOptions(),
             'standardSimpleTaxOptions' => $this->standardSimpleTaxOptions(),
             'expenseReviewSubAccountOptions' => $this->expenseReviewSubAccountOptions(),
-            'revenueReceiptOptions' => $this->revenueReceiptOptions(),
+            'revenueReceiptSubAccountGroups' => $this->revenueReceiptSubAccountGroups(),
             'revenueTaxOptions' => $this->revenueTaxOptions(),
             'revenueJournalContext' => $this->revenueJournalContext($subAccountMeta),
             'standardSimpleReviewContext' => $this->standardSimpleReviewContext($view, $subAccountMeta),
@@ -900,17 +900,17 @@ class ProposalReview extends Component
     }
 
     /**
-     * @return array<int, string>
+     * @return array{standard: array<int, SubAccount>, owner_draw: array<int, SubAccount>, special: array<int, SubAccount>}
      */
-    private function revenueReceiptOptions(): array
+    private function revenueReceiptSubAccountGroups(): array
     {
         $groups = $this->proposal->resolveBusinessUnit()->transactionEntryReceiptSubAccountGroups();
 
-        return $groups['standard']
-            ->concat($groups['owner_draw'])
-            ->concat($groups['special'])
-            ->mapWithKeys(fn (SubAccount $subAccount) => [$subAccount->id => $subAccount->displayName()])
-            ->all();
+        return [
+            'standard' => $groups['standard']->all(),
+            'owner_draw' => $groups['owner_draw']->all(),
+            'special' => $groups['special']->all(),
+        ];
     }
 
     /**

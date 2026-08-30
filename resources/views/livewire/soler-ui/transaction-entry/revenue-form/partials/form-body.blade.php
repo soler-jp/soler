@@ -2,12 +2,6 @@
     $taxOptions = collect(\App\Livewire\SolerUi\TransactionEntry\RevenueForm\Standard::TAX_OPTIONS)
         ->mapWithKeys(fn ($option) => [$option => __('transactions.revenue_form.tax_options.'.$option)])
         ->all();
-
-    $receiptOptions = collect($receiptStandardSubAccounts)
-        ->merge($receiptOwnerDrawSubAccounts)
-        ->merge($receiptSpecialSubAccounts)
-        ->mapWithKeys(fn ($subAccount) => [$subAccount->id => $subAccount->displayName()])
-        ->all();
 @endphp
 
 @if (session()->has('message'))
@@ -54,8 +48,10 @@
     <x-ui.field
         :label="__('transactions.revenue_form.sections.receipt_method')"
         :error="$errors->first('receipt_sub_account_id')">
-        <x-ui.option-group
-            :options="$receiptOptions"
+        <x-ui.receipt-selector
+            :standard="$receiptStandardSubAccounts"
+            :owner-draw="$receiptOwnerDrawSubAccounts"
+            :special="$receiptSpecialSubAccounts"
             :selected="$receipt_sub_account_id"
             wire-set="receipt_sub_account_id" />
     </x-ui.field>

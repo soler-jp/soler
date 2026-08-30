@@ -164,37 +164,12 @@
                                                 <label class="mb-1 block text-sm font-semibold text-content">
                                                     {{ __('recurring_income_realizations.fields.receipt_sub_account') }}
                                                 </label>
-                                                <div class="flex flex-wrap gap-2">
-                                                    @foreach ($receiptStandardSubAccounts as $subAccount)
-                                                        <x-ui.button
-                                                            type="button"
-                                                            variant="{{ data_get($inputs, $transaction->id . '.receipt_sub_account_id') === $subAccount->id ? 'primary' : 'secondary' }}"
-                                                            wire:click="$set('inputs.{{ $transaction->id }}.receipt_sub_account_id', {{ $subAccount->id }})"
-                                                        >
-                                                            {{ $subAccount->displayName() }}
-                                                        </x-ui.button>
-                                                    @endforeach
-
-                                                    @foreach ($receiptOwnerDrawSubAccounts as $subAccount)
-                                                        <x-ui.button
-                                                            type="button"
-                                                            variant="{{ data_get($inputs, $transaction->id . '.receipt_sub_account_id') === $subAccount->id ? 'primary' : 'secondary' }}"
-                                                            wire:click="$set('inputs.{{ $transaction->id }}.receipt_sub_account_id', {{ $subAccount->id }})"
-                                                        >
-                                                            {{ $subAccount->displayName() }}
-                                                        </x-ui.button>
-                                                    @endforeach
-
-                                                    @foreach ($receiptSpecialSubAccounts as $subAccount)
-                                                        <x-ui.button
-                                                            type="button"
-                                                            variant="{{ data_get($inputs, $transaction->id . '.receipt_sub_account_id') === $subAccount->id ? 'primary' : 'secondary' }}"
-                                                            wire:click="$set('inputs.{{ $transaction->id }}.receipt_sub_account_id', {{ $subAccount->id }})"
-                                                        >
-                                                            {{ $subAccount->displayName() }}
-                                                        </x-ui.button>
-                                                    @endforeach
-                                                </div>
+                                                <x-ui.receipt-selector
+                                                    :standard="$receiptStandardSubAccounts"
+                                                    :owner-draw="$receiptOwnerDrawSubAccounts"
+                                                    :special="$receiptSpecialSubAccounts"
+                                                    :selected="data_get($inputs, $transaction->id . '.receipt_sub_account_id')"
+                                                    wire-set="inputs.{{ $transaction->id }}.receipt_sub_account_id" />
                                                 @error("inputs.{$transaction->id}.receipt_sub_account_id")
                                                     <p class="mt-1 text-xs text-status-danger-fg">{{ $message }}</p>
                                                 @enderror

@@ -256,8 +256,10 @@
                     'min-w-0 flex-1',
                     'rounded-card border border-status-info-border bg-status-info/40 p-1' => $this->reviewJournalFieldIsChanged($debitJournalId, 'sub_account_id'),
                 ])>
-                    <x-ui.option-group
-                        :options="$revenueReceiptOptions"
+                    <x-ui.receipt-selector
+                        :standard="$revenueReceiptSubAccountGroups['standard']"
+                        :owner-draw="$revenueReceiptSubAccountGroups['owner_draw']"
+                        :special="$revenueReceiptSubAccountGroups['special']"
                         :selected="$journalForms[$debitJournalId]['sub_account_id']['value']"
                         wire-set="journalForms.{{ $debitJournalId }}.sub_account_id.value" />
                 </div>

@@ -5,11 +5,6 @@
 
     $intervalOptions = collect(__('recurring_income_form.options.interval'))->all();
 
-    $receiptOptions = collect($receiptStandardSubAccounts)
-        ->merge($receiptOwnerDrawSubAccounts)
-        ->mapWithKeys(fn ($subAccount) => [$subAccount->id => $subAccount->displayName()])
-        ->all();
-
     $taxOptions = collect(__('recurring_income_form.options.tax_option'))->all();
 
     $isTaxable = auth()->user()->selectedBusinessUnitOrFail()->currentFiscalYear?->is_taxable;
@@ -175,8 +170,9 @@
                                 {{ __('recurring_income_form.fields.debit_sub_account_id') }}
                             </label>
                             <div>
-                                <x-ui.option-group
-                                    :options="$receiptOptions"
+                                <x-ui.receipt-selector
+                                    :standard="$receiptStandardSubAccounts"
+                                    :owner-draw="$receiptOwnerDrawSubAccounts"
                                     :selected="$form['debit_sub_account_id']"
                                     wire-set="form.debit_sub_account_id" />
                                 @error('form.debit_sub_account_id')
