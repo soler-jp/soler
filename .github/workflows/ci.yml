@@ -125,7 +125,23 @@ jobs:
           node-version: '24'
           cache: 'npm'
 
-      - name: Install deps
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.composer/cache/files
+          key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
+      - name: Install Composer deps
+        # tailwind.config.js が vendor 配下の Blade を content 対象にしている。
+        # vendor が無いと本番環境と生成される CSS が一致せずビルドが漂うため必ず入れる。
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Install npm deps
         run: npm ci
 
       - name: Build assets
