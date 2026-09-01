@@ -55,5 +55,8 @@
             <livewire:soler-ui.transaction-entry.purchase-form.standard />
             <livewire:soler-ui.transaction-entry.transfer-form.standard />
         </div>
+
+        <livewire:soler-ui.transaction-entry.revenue-form.weekly />
+
     </x-ui.page>
 </x-app-layout>

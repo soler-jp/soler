@@ -71,6 +71,55 @@ return [
         ],
     ],
 
+    'weekly_revenue_form' => [
+        'title' => '一週間分売上一括入力',
+        'columns' => [
+            'date' => '日付',
+            'receipt' => '入金先',
+            'amount_8' => '税込8%',
+            'amount_10' => '税込10%',
+            'total' => '小計',
+            'note' => '摘要',
+            'actions' => '',
+        ],
+        'fields' => [
+            'week_start_date' => '週の開始日',
+            'default_receipt_sub_account_id' => 'デフォルト入金先',
+            'default_note' => 'デフォルト摘要',
+            'note' => '摘要',
+        ],
+        'placeholders' => [
+            'default_note' => '店頭売上 / ランチ営業売上 など',
+            'note' => 'この行だけ別の摘要にしたい場合に入力',
+        ],
+        'actions' => [
+            'previous_week' => '前週',
+            'next_week' => '翌週',
+            'add_row' => '行を追加',
+            'remove_row' => '削除',
+            'submit' => 'この週を登録する',
+        ],
+        'labels' => [
+            'day_total' => '日計',
+            'week_total' => '週計',
+        ],
+        'help' => [
+            'note_fallback' => '空欄のときはデフォルト摘要を使います。デフォルトも空欄なら「売上」で登録します。',
+        ],
+        'messages' => [
+            'registered' => ':count 件の売上を登録しました（合計 :amount 円）',
+        ],
+        'errors' => [
+            'registration_failed' => '週次売上の登録に失敗しました',
+            'week_out_of_fiscal_year' => 'この会計年度の範囲に収まる7日間を選んでください。',
+            'empty_week' => '登録する売上を1件以上入力してください。',
+            'revenue_account_missing' => 'この事業体には売上勘定科目が設定されていません。',
+        ],
+        'notices' => [
+            'taxable_only' => '課税売上のみを対象としています。非課税売上は標準の売上フォームでご確認ください。',
+        ],
+    ],
+
     'expense_form' => [
         'title' => '経費の入力',
         'sections' => [
