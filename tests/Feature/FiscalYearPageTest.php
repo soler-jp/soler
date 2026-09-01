@@ -34,10 +34,10 @@ class FiscalYearPageTest extends TestCase
         $response->assertSee('年度管理');
         $response->assertSee('2025年度');
         $response->assertSee('2024年度');
-        $response->assertSee('この年度を見る');
-        $response->assertSee('この年度を締める');
-        $response->assertSee('1年のまとめをする');
-        $response->assertSee('2026年度の繰越内容を確認');
+        $response->assertSee(__('fiscal_years.actions.view'));
+        $response->assertSee(__('fiscal_years.actions.close_year', ['year' => 2024]));
+        $response->assertSee(__('fiscal_years.actions.open_closing'));
+        $response->assertSee(__('fiscal_years.actions.preview_rollover', ['year' => 2026]));
     }
 
     #[Test]
@@ -55,12 +55,12 @@ class FiscalYearPageTest extends TestCase
 
         $response->assertOk();
         // 現在年度 (2025) には両方のボタンが出る
-        $response->assertSee('1年のまとめをする');
-        // 「この年度を締める」は1回しか表示されない (= 現在年度のみ)
+        $response->assertSee(__('fiscal_years.actions.open_closing'));
+        // 現在年度用の締めボタンは 1 回だけ表示される
         $this->assertSame(
             1,
-            substr_count($response->getContent(), 'この年度を締める'),
-            '「この年度を締める」は現在年度に対してのみ表示されること',
+            substr_count($response->getContent(), __('fiscal_years.actions.close_year', ['year' => 2025])),
+            '「この年度の会計を確定する」ボタンは現在年度に対してのみ表示されること',
         );
     }
 }

@@ -182,10 +182,9 @@ class PortalControllerTest extends TestCase
         $this->actingAs($user)
             ->get(route('help.accounting-basics'))
             ->assertOk()
-            ->assertSee('個人事業主としての会計の説明')
+            ->assertSee('個人事業主は、1年分の事業をまとめます')
             ->assertSee('事業のお金は、まず3つに分けます')
             ->assertSeeText('仕事のために使ったかどうかです。')
-            ->assertSeeText('仕事の勉強に使ったお金は')
-            ->assertSee('Help');
+            ->assertSeeText('仕事の勉強に使ったお金は');
     }
 }

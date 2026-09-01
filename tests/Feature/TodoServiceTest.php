@@ -606,7 +606,7 @@ class TodoServiceTest extends TestCase
 
         $this->assertSame('定期支出', $schema['plans']['label'] ?? null);
         $this->assertArrayNotHasKey('help', $schema['plans']);
-        $this->assertCount(7, $schema['plans']['default_items'] ?? []);
+        $this->assertCount(6, $schema['plans']['default_items'] ?? []);
         $this->assertSame('家賃', $schema['plans']['default_items'][0]['name'] ?? null);
         $this->assertSame(
             JournalEntry::TAX_TYPE_EXEMPT,

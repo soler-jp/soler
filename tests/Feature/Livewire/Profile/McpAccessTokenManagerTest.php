@@ -23,9 +23,11 @@ class McpAccessTokenManagerTest extends TestCase
         $unit->createFiscalYear(2027, $user);
         $this->actingAs($user);
 
+        $expiresAt = now()->addMonth()->toDateString();
+
         Livewire::test(McpAccessTokenManager::class)
             ->set('tokenName', 'Claude Desktop')
-            ->set('expiresAt', '2026-08-31')
+            ->set('expiresAt', $expiresAt)
             ->set('scopeYears', ['2025'])
             ->call('issueToken')
             ->assertSee(__('mcp.tokens.messages.issued'))
@@ -40,7 +42,7 @@ class McpAccessTokenManagerTest extends TestCase
         $this->assertSame('Claude Desktop', $token->name);
         $this->assertSame($unit->id, $token->business_unit_id);
         $this->assertSame([2025], $token->scope_years);
-        $this->assertSame('2026-08-31 23:59:59', $token->expires_at?->format('Y-m-d H:i:s'));
+        $this->assertSame($expiresAt.' 23:59:59', $token->expires_at?->format('Y-m-d H:i:s'));
     }
 
     #[Test]

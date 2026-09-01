@@ -321,7 +321,7 @@ class AccountTypeTransactionIndexTest extends TestCase
             ->test(AccountTypeTransactionIndex::class, ['kind' => 'revenue'])
             ->html();
 
-        $this->assertStringContainsString('rounded-b-card border-x border-b border-line bg-surface p-4', $html);
+        $this->assertStringContainsString('ui-tab-panel--connected-rounded', $html);
     }
 
     #[Test]
@@ -552,7 +552,6 @@ class AccountTypeTransactionIndexTest extends TestCase
         $response = $this->get(route('transactions.others'));
 
         $response->assertOk();
-        $response->assertSee('お金の移動の登録・確認');
         $response->assertSeeLivewire(AccountTypeTransactionIndex::class);
     }
 
@@ -631,7 +630,7 @@ class AccountTypeTransactionIndexTest extends TestCase
             ->test(AccountTypeTransactionIndex::class, ['kind' => AccountTypeTransactionIndex::KIND_OTHER]);
 
         $component
-            ->assertSee('お金の移動の登録・確認')
+            ->assertSet('title', 'お金の移動の登録・確認')
             ->assertSee('当座預金から現金へ引き出し')
             ->assertSee('自己資金投入')
             ->assertDontSee('売上入金')

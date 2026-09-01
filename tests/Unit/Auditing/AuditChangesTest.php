@@ -71,7 +71,9 @@ class AuditChangesTest extends TestCase
     {
         // shape 固定テスト。将来 shape を変える際は payloadVersion 増分と合わせる。
         $transaction = new Transaction;
-        $transaction->deactivated_at = new \DateTimeImmutable('2026-08-07T12:34:56+00:00');
+        // アプリのタイムゾーン (Asia/Tokyo) 前提の壁時計を持つ DateTime を入れて、
+        // datetime cast 経由でも壁時計と TZ が保存されるようにする。
+        $transaction->deactivated_at = new \DateTimeImmutable('2026-08-07T12:34:56', new \DateTimeZone(config('app.timezone')));
 
         $changes = AuditChanges::forTransactionDeactivated($transaction);
 
@@ -79,7 +81,7 @@ class AuditChangesTest extends TestCase
         $this->assertSame(
             [
                 'is_active' => [true, false],
-                'deactivated_at' => [null, '2026-08-07T12:34:56+00:00'],
+                'deactivated_at' => [null, '2026-08-07T12:34:56'.now()->parse('2026-08-07T12:34:56', config('app.timezone'))->format('P')],
             ],
             $changes->subject,
         );

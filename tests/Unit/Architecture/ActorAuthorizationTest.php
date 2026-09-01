@@ -96,6 +96,11 @@ class ActorAuthorizationTest extends TestCase
                 continue;
             }
 
+            // Exception クラスは値を運ぶだけで actor 認可の対象外なので除外する。
+            if ($reflection->isSubclassOf(\Throwable::class)) {
+                continue;
+            }
+
             yield $class;
         }
     }

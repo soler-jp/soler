@@ -31,7 +31,19 @@ class WeeklyTest extends TestCase
     }
 
     #[Test]
-    public function 売上一覧ページで週次一括入力コンポーネントを表示できる(): void
+    public function ダッシュボードで週次一括入力コンポーネントを表示できる(): void
+    {
+        $user = User::factory()->create();
+        $this->initializeUnit($user);
+
+        $this->actingAs($user)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertSeeLivewire(Weekly::class);
+    }
+
+    #[Test]
+    public function 売上一覧ページには週次一括入力コンポーネントを表示しない(): void
     {
         $user = User::factory()->create();
         $this->initializeUnit($user);
@@ -39,7 +51,7 @@ class WeeklyTest extends TestCase
         $this->actingAs($user)
             ->get(route('transactions.revenues'))
             ->assertOk()
-            ->assertSeeLivewire(Weekly::class);
+            ->assertDontSeeLivewire(Weekly::class);
     }
 
     #[Test]
