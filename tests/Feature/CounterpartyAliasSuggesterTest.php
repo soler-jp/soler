@@ -309,6 +309,150 @@ class CounterpartyAliasSuggesterTest extends TestCase
         $this->suggester->learn($line, $counterpartyB, $userA);
     }
 
+    #[Test]
+    public function list_options_は_parse_候補と_関連_cp_と_suggestion_を返す(): void
+    {
+        [$user, $unit] = $this->makeUserAndUnit();
+        $amazon = Counterparty::factory()->create(['business_unit_id' => $unit->id, 'name' => 'Amazon']);
+        Counterparty::factory()->create(['business_unit_id' => $unit->id, 'name' => 'マクドナルド']); // 無関係
+        $this->resolver->record($amazon, 'rakuten_csv_v1', 'AMAZON.CO.JP', null, $user);
+
+        $line = $this->makeLine($unit, 'rakuten_csv_v1', 'ＶＩＳＡ国内利用　VS AMAZON.CO.JP');
+
+        $options = $this->suggester->listOptions($line, $user, $unit->counterparties()->get());
+
+        $this->assertSame('rakuten_csv_v1', $options->source);
+        $this->assertSame('AMAZON.CO.JP', $options->normalizedKey);
+        $this->assertSame(['AMAZON.CO.JP'], $options->parseCandidates);
+        $this->assertSame([['id' => $amazon->id, 'name' => 'Amazon']], $options->relevantCounterparties);
+        $this->assertTrue($options->hasSuggestion());
+        $this->assertSame($amazon->id, $options->exactSuggestionCounterpartyId());
+    }
+
+    #[Test]
+    public function list_options_は_複合_merchant_で複数の_parse_候補を返す(): void
+    {
+        [$user, $unit] = $this->makeUserAndUnit();
+        $line = $this->makeLine($unit, 'saison_csv_v1', 'BRAND BLDG-A');
+
+        $options = $this->suggester->listOptions($line, $user, collect());
+
+        $this->assertSame(['BRAND', 'BLDG-A', 'BRAND BLDG-A'], $options->parseCandidates);
+    }
+
+    #[Test]
+    public function list_options_は_関連_cp_を_case_insensitive_で絞り込む(): void
+    {
+        [$user, $unit] = $this->makeUserAndUnit();
+        $matches = Counterparty::factory()->create(['business_unit_id' => $unit->id, 'name' => 'Amazon']);
+        $noMatch = Counterparty::factory()->create(['business_unit_id' => $unit->id, 'name' => 'マクドナルド']);
+        $line = $this->makeLine($unit, 'rakuten_csv_v1', 'ＶＩＳＡ国内利用　VS AMAZON.CO.JP');
+
+        $options = $this->suggester->listOptions($line, $user, $unit->counterparties()->get());
+
+        $ids = array_column($options->relevantCounterparties, 'id');
+        $this->assertContains($matches->id, $ids);
+        $this->assertNotContains($noMatch->id, $ids);
+    }
+
+    #[Test]
+    public function list_options_は_exact_suggestion_の_cp_を関連_cp_に必ず含める(): void
+    {
+        [$user, $unit] = $this->makeUserAndUnit();
+        // CP 名が normalized_key と一切マッチしないが、alias で紐付いている
+        $unrelatedName = Counterparty::factory()->create([
+            'business_unit_id' => $unit->id,
+            'name' => 'ジェネリック法人',
+        ]);
+        $this->resolver->record($unrelatedName, 'rakuten_csv_v1', 'AMAZON.CO.JP', null, $user);
+
+        $line = $this->makeLine($unit, 'rakuten_csv_v1', 'ＶＩＳＡ国内利用　VS AMAZON.CO.JP');
+
+        $options = $this->suggester->listOptions($line, $user, $unit->counterparties()->get());
+
+        $ids = array_column($options->relevantCounterparties, 'id');
+        $this->assertContains($unrelatedName->id, $ids);
+        $this->assertSame($unrelatedName->id, $options->exactSuggestionCounterpartyId());
+    }
+
+    #[Test]
+    public function list_options_は_actor_が_null_なら拒否する(): void
+    {
+        [, $unit] = $this->makeUserAndUnit();
+        $line = $this->makeLine($unit, 'rakuten_csv_v1', 'ＶＩＳＡ国内利用　VS AMAZON.CO.JP');
+
+        $this->expectException(AuthorizationException::class);
+        $this->suggester->listOptions($line, null, collect());
+    }
+
+    #[Test]
+    public function list_options_は_merchant_が空でも_source_を返す(): void
+    {
+        [$user, $unit] = $this->makeUserAndUnit();
+        $card = CreditCard::factory()->create(['business_unit_id' => $unit->id]);
+        $statement = CreditCardStatement::factory()->create(['credit_card_id' => $card->id]);
+        $batch = CreditCardImportBatch::factory()->create([
+            'credit_card_statement_id' => $statement->id,
+            'parser_key' => 'rakuten_csv_v1',
+        ]);
+        $line = CreditCardStatementLine::factory()->create([
+            'credit_card_statement_id' => $statement->id,
+            'credit_card_import_batch_id' => $batch->id,
+            'merchant_name' => null,
+        ]);
+
+        $options = $this->suggester->listOptions($line, $user, collect());
+
+        $this->assertSame('rakuten_csv_v1', $options->source);
+        $this->assertSame('', $options->normalizedKey);
+        $this->assertSame([], $options->parseCandidates);
+        $this->assertFalse($options->hasSuggestion());
+    }
+
+    #[Test]
+    public function extract_normalized_は_alias_テーブルに触らず_normalize_だけを返す(): void
+    {
+        [$user, $unit] = $this->makeUserAndUnit();
+        $line = $this->makeLine($unit, 'rakuten_csv_v1', 'ＶＩＳＡ国内利用　VS AMAZON.CO.JP');
+
+        $normalized = $this->suggester->extractNormalized($line, $user);
+
+        $this->assertSame('AMAZON.CO.JP', $normalized->normalizedKey);
+        $this->assertNotEmpty($normalized->strippedTokens);
+    }
+
+    #[Test]
+    public function extract_normalized_は_merchant_が空なら空_key_を返す(): void
+    {
+        [$user, $unit] = $this->makeUserAndUnit();
+        $card = CreditCard::factory()->create(['business_unit_id' => $unit->id]);
+        $statement = CreditCardStatement::factory()->create(['credit_card_id' => $card->id]);
+        $batch = CreditCardImportBatch::factory()->create([
+            'credit_card_statement_id' => $statement->id,
+            'parser_key' => 'rakuten_csv_v1',
+        ]);
+        $line = CreditCardStatementLine::factory()->create([
+            'credit_card_statement_id' => $statement->id,
+            'credit_card_import_batch_id' => $batch->id,
+            'merchant_name' => '   ',
+        ]);
+
+        $normalized = $this->suggester->extractNormalized($line, $user);
+
+        $this->assertSame('', $normalized->normalizedKey);
+        $this->assertSame([], $normalized->strippedTokens);
+    }
+
+    #[Test]
+    public function extract_normalized_は_actor_null_を拒否する(): void
+    {
+        [, $unit] = $this->makeUserAndUnit();
+        $line = $this->makeLine($unit, 'rakuten_csv_v1', 'ＶＩＳＡ国内利用　VS AMAZON.CO.JP');
+
+        $this->expectException(AuthorizationException::class);
+        $this->suggester->extractNormalized($line, null);
+    }
+
     /**
      * @return array{0: User, 1: BusinessUnit}
      */

@@ -3,13 +3,16 @@
 namespace App\Services;
 
 use App\Concerns\AuthorizesBusinessUnitAccess;
+use App\Data\CreditCardLineCounterpartyOptions;
 use App\Data\CreditCardStatementLineSuggestion;
+use App\Data\NormalizedMerchant;
 use App\Models\Counterparty;
 use App\Models\CounterpartyAlias;
 use App\Models\CreditCardStatementLine;
 use App\Models\User;
 use App\Services\CreditCardImport\MerchantNormalizers\MerchantNormalizerRegistry;
 use LogicException;
+use Throwable;
 
 /**
  * カード明細行と Counterparty を対応付けるサービス。
@@ -67,6 +70,29 @@ class CounterpartyAliasSuggester
     }
 
     /**
+     * 明細の raw merchant_name を正規化した結果だけを返す (alias テーブルには触らない)。
+     *
+     * suggest() が alias 一致検索まで含むのに対し、こちらは「候補文字列を作るための素材」
+     * だけを返すので、DB 側の alias テーブルが未整備でも(migration 未実行など)動く。
+     * UI で「学習候補は取れないが、normalize+split の候補ボタンだけは出したい」用途に使う。
+     *
+     * merchant_name が null/空なら normalizedKey='' の NormalizedMerchant を返す。
+     */
+    public function extractNormalized(CreditCardStatementLine $line, ?User $actor): NormalizedMerchant
+    {
+        $this->authorizeBusinessUnitAccess($line, $actor);
+
+        $source = $this->resolveSource($line);
+        $rawMerchant = (string) ($line->merchant_name ?? '');
+
+        if (trim($rawMerchant) === '') {
+            return new NormalizedMerchant(normalizedKey: '', strippedTokens: []);
+        }
+
+        return $this->normalizers->resolve($source)->normalize($rawMerchant);
+    }
+
+    /**
      * ユーザーが (line, counterparty) を確定した瞬間の学習エントリを alias に記録する。
      *
      * suggest() と同じ Normalizer/normalized_key で record() するので、次回同じ明細を
@@ -108,6 +134,180 @@ class CounterpartyAliasSuggester
             $rawMerchant,
             $actor,
         );
+    }
+
+    /**
+     * 明細行に対する「取引先選択 UI の描画データ」を一括で組み立てる。
+     *
+     * - parse候補: normalized_key を空白で split (単一トークンなら全体のみ)
+     * - 関連 CP: normalized_key の各トークンが CP 名と部分一致 (case-insensitive)
+     * - alias suggestion: alias テーブル参照。テーブル未整備でも fatal にせず null で返す
+     *
+     * suggestion が exact のときの CP は関連 CP に必ず含める
+     * (name が一切マッチしなくても学習済みなら候補として見せたい)。
+     *
+     * @param  iterable<Counterparty>  $businessUnitCounterparties  この事業体の全 CP
+     */
+    public function listOptions(
+        CreditCardStatementLine $line,
+        ?User $actor,
+        iterable $businessUnitCounterparties,
+    ): CreditCardLineCounterpartyOptions {
+        $this->authorizeBusinessUnitAccess($line, $actor);
+
+        $source = $this->resolveSource($line);
+        $rawMerchant = (string) ($line->merchant_name ?? '');
+
+        $allCounterparties = $this->toIdentifierArray($businessUnitCounterparties);
+
+        if (trim($rawMerchant) === '') {
+            return new CreditCardLineCounterpartyOptions(
+                source: $source,
+                normalizedKey: '',
+                parseCandidates: [],
+                relevantCounterparties: [],
+                allCounterparties: $allCounterparties,
+                suggestion: null,
+            );
+        }
+
+        $normalized = $this->normalizers->resolve($source)->normalize($rawMerchant);
+
+        $suggestion = null;
+        try {
+            $suggestion = $this->resolver->resolve(
+                $line->resolveBusinessUnit(),
+                $source,
+                $normalized->normalizedKey,
+                $actor,
+            );
+        } catch (Throwable) {
+            // alias テーブル未整備・一時的 DB エラー等。suggestion を諦めて他の候補は出す
+        }
+
+        $suggestionCpId = ($suggestion !== null && $suggestion->isExact())
+            ? (int) $suggestion->counterparty->id
+            : null;
+
+        $relevant = $this->filterRelevantCounterparties(
+            $normalized->normalizedKey,
+            $allCounterparties,
+            $suggestionCpId,
+        );
+
+        return new CreditCardLineCounterpartyOptions(
+            source: $source,
+            normalizedKey: $normalized->normalizedKey,
+            parseCandidates: $this->splitCandidates($normalized->normalizedKey),
+            relevantCounterparties: $relevant,
+            allCounterparties: $allCounterparties,
+            suggestion: $suggestion,
+        );
+    }
+
+    /**
+     * normalized_key を空白で分割 + 全体。単一トークンなら全体のみ。
+     *
+     * @return list<string>
+     */
+    private function splitCandidates(string $normalizedKey): array
+    {
+        $trimmed = trim($normalizedKey);
+
+        if ($trimmed === '') {
+            return [];
+        }
+
+        $tokens = array_values(array_filter(
+            preg_split('/\s+/u', $trimmed) ?: [],
+            fn (string $token): bool => $token !== '',
+        ));
+
+        $candidates = [];
+
+        if (count($tokens) > 1) {
+            foreach ($tokens as $token) {
+                $candidates[] = $token;
+            }
+        }
+
+        $candidates[] = $trimmed;
+
+        return array_values(array_unique($candidates));
+    }
+
+    /**
+     * normalized_key の各トークン (case-insensitive) が CP 名と部分一致するものを返す。
+     * exact suggestion の CP は無条件に含める。
+     *
+     * @param  list<array{id: int, name: string}>  $allCounterparties
+     * @return list<array{id: int, name: string}>
+     */
+    private function filterRelevantCounterparties(
+        string $normalizedKey,
+        array $allCounterparties,
+        ?int $mustIncludeCounterpartyId,
+    ): array {
+        $tokens = array_values(array_filter(
+            preg_split('/\s+/u', trim($normalizedKey)) ?: [],
+            fn (string $token): bool => $token !== '',
+        ));
+
+        $tokens[] = trim($normalizedKey);
+
+        $tokens = array_values(array_unique(array_map(
+            fn (string $t): string => mb_strtolower($t),
+            $tokens,
+        )));
+
+        $matched = [];
+        $matchedIds = [];
+
+        foreach ($allCounterparties as $cp) {
+            $cpNameLower = mb_strtolower($cp['name']);
+
+            $matches = false;
+
+            if ($mustIncludeCounterpartyId !== null && $cp['id'] === $mustIncludeCounterpartyId) {
+                $matches = true;
+            }
+
+            if (! $matches) {
+                foreach ($tokens as $token) {
+                    if ($token === '') {
+                        continue;
+                    }
+
+                    if (mb_strpos($cpNameLower, $token) !== false
+                        || mb_strpos($token, $cpNameLower) !== false) {
+                        $matches = true;
+                        break;
+                    }
+                }
+            }
+
+            if ($matches) {
+                $matched[] = $cp;
+                $matchedIds[] = $cp['id'];
+            }
+        }
+
+        return $matched;
+    }
+
+    /**
+     * @param  iterable<Counterparty>  $counterparties
+     * @return list<array{id: int, name: string}>
+     */
+    private function toIdentifierArray(iterable $counterparties): array
+    {
+        $out = [];
+
+        foreach ($counterparties as $cp) {
+            $out[] = ['id' => (int) $cp->id, 'name' => (string) $cp->name];
+        }
+
+        return $out;
     }
 
     /**
