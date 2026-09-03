@@ -4,19 +4,21 @@ namespace App\Services;
 
 use App\Concerns\AuthorizesBusinessUnitAccess;
 use App\Data\CreditCardStatementLineSuggestion;
+use App\Models\Counterparty;
+use App\Models\CounterpartyAlias;
 use App\Models\CreditCardStatementLine;
 use App\Models\User;
 use App\Services\CreditCardImport\MerchantNormalizers\MerchantNormalizerRegistry;
 use LogicException;
 
 /**
- * カード明細行から Counterparty の候補を提示するサービス。
+ * カード明細行と Counterparty を対応付けるサービス。
  *
- * 明細の raw merchant_name をカード会社別 Normalizer で正規化し、
- * CounterpartyAliasResolver に問い合わせて既存 alias 一致を確認する。
+ * - suggest(): 明細の raw merchant_name を正規化して既存 alias 一致を返す (read)
+ * - learn():  ユーザーが確定した (line, counterparty) の組を alias として学習する (write)
  *
- * 学習(alias 記録)は行わない。ユーザーが候補を確定した時点で呼び出し側が
- * CounterpartyAliasResolver::record() を呼ぶ (責務分離)。
+ * どちらも正規化パイプラインは同一 (Normalizer → normalized_key)。
+ * これにより「同じキーで問い合わせ、同じキーで記録する」対称性を担保する。
  */
 class CounterpartyAliasSuggester
 {
@@ -61,6 +63,50 @@ class CounterpartyAliasSuggester
             normalizedKey: $normalized->normalizedKey,
             strippedTokens: $normalized->strippedTokens,
             suggestion: $suggestion,
+        );
+    }
+
+    /**
+     * ユーザーが (line, counterparty) を確定した瞬間の学習エントリを alias に記録する。
+     *
+     * suggest() と同じ Normalizer/normalized_key で record() するので、次回同じ明細を
+     * 正規化した際にちゃんと exact 一致で返せる。
+     *
+     * 学習を「行わない」ケースは以下:
+     * - merchant_name が null/空: 空 key は Resolver.record() で拒否されるので、その前段で null を返す
+     * - normalizer が空 key を吐いた: 同上
+     *
+     * 呼び出し側 (Registrar 等) は、Transaction 確定後に counterparty_id が付いていれば
+     * この learn() を呼ぶだけでよい。戻り値の null は「学習対象外」を意味する (エラーではない)。
+     */
+    public function learn(
+        CreditCardStatementLine $line,
+        Counterparty $counterparty,
+        User $actor,
+    ): ?CounterpartyAlias {
+        $this->authorizeBusinessUnitAccess($line, $actor);
+        $this->authorizeBusinessUnitAccess($counterparty, $actor);
+
+        $source = $this->resolveSource($line);
+        $rawMerchant = (string) ($line->merchant_name ?? '');
+
+        if (trim($rawMerchant) === '') {
+            return null;
+        }
+
+        $normalizer = $this->normalizers->resolve($source);
+        $normalized = $normalizer->normalize($rawMerchant);
+
+        if ($normalized->normalizedKey === '') {
+            return null;
+        }
+
+        return $this->resolver->record(
+            $counterparty,
+            $source,
+            $normalized->normalizedKey,
+            $rawMerchant,
+            $actor,
         );
     }
 

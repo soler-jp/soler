@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Concerns\AuthorizesBusinessUnitAccess;
+use App\Models\Counterparty;
 use App\Models\CreditCard;
 use App\Models\CreditCardStatementLine;
 use App\Models\FiscalYear;
@@ -22,6 +23,7 @@ class CreditCardStatementLineRegistrar
     public function __construct(
         private readonly TransactionRegistrar $transactionRegistrar,
         private readonly RecurringExpenseRealizationService $recurringExpenseRealizationService,
+        private readonly CounterpartyAliasSuggester $aliasSuggester,
     ) {}
 
     public function register(CreditCardStatementLine $line, User $actor, array $attributes): Transaction
@@ -54,6 +56,8 @@ class CreditCardStatementLineRegistrar
                 'reviewed_at' => now(),
                 'memo' => $validated['memo'] ?? $lockedLine->memo,
             ])->save();
+
+            $this->learnCounterpartyAlias($lockedLine, $transaction, $actor);
 
             return $transaction->fresh(['journalEntries', 'creditCardStatementLines', 'fiscalYear', 'counterparty']);
         }, attempts: 5);
@@ -125,6 +129,8 @@ class CreditCardStatementLineRegistrar
                 'reviewed_at' => now(),
                 'memo' => $validated['memo'] ?? $lockedLine->memo,
             ])->save();
+
+            $this->learnCounterpartyAlias($lockedLine, $linkedTransaction, $actor);
 
             return $linkedTransaction->fresh(['journalEntries', 'creditCardStatementLines', 'fiscalYear', 'counterparty']);
         }, attempts: 5);
@@ -562,5 +568,30 @@ class CreditCardStatementLineRegistrar
         $normalized = trim((string) $value);
 
         return $normalized === '' ? null : $normalized;
+    }
+
+    /**
+     * 明細行に対して確定した Transaction が Counterparty を持っていれば、
+     * 次回同じ merchant が来たときに自動でサジェストされるよう alias を学習する。
+     *
+     * Counterparty が未設定の Transaction はスキップする (学習対象なし)。
+     * 学習呼び出しは DB transaction 内で行うため、失敗すれば登録全体が rollback される。
+     */
+    protected function learnCounterpartyAlias(
+        CreditCardStatementLine $line,
+        Transaction $transaction,
+        User $actor,
+    ): void {
+        if ($transaction->counterparty_id === null) {
+            return;
+        }
+
+        $counterparty = Counterparty::query()->find($transaction->counterparty_id);
+
+        if ($counterparty === null) {
+            return;
+        }
+
+        $this->aliasSuggester->learn($line, $counterparty, $actor);
     }
 }

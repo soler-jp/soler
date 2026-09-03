@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Auditing\AuditEvent;
 use App\Auditing\AuditTargetRole;
 use App\Models\AuditLog;
+use App\Models\Counterparty;
+use App\Models\CounterpartyAlias;
 use App\Models\CreditCard;
 use App\Models\CreditCardImportBatch;
 use App\Models\CreditCardStatement;
@@ -698,6 +700,77 @@ class CreditCardStatementLineRegistrarTest extends TestCase
 
         $credit = $confirmed->journalEntries->firstWhere('type', JournalEntry::TYPE_CREDIT);
         $this->assertSame($ownerDrawSubAccount->id, $credit?->sub_account_id);
+    }
+
+    #[Test]
+    public function 登録時に_counterparty_id_が付いていれば_alias_が学習される(): void
+    {
+        [$user, $line, $expenseSubAccount] = $this->createRegisterableLine([
+            'merchant_name' => 'ＶＩＳＡ国内利用　VS AMAZON.CO.JP',
+        ]);
+        $this->useRakutenParser($line);
+        $businessUnit = $line->statement->creditCard->businessUnit;
+        $counterparty = Counterparty::factory()->create([
+            'business_unit_id' => $businessUnit->id,
+            'name' => 'Amazon',
+        ]);
+
+        $line->registerTransaction([
+            'debit_sub_account_id' => $expenseSubAccount->id,
+            'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+            'counterparty_id' => $counterparty->id,
+        ], $user);
+
+        $alias = CounterpartyAlias::query()->firstWhere('counterparty_id', $counterparty->id);
+        $this->assertNotNull($alias);
+        $this->assertSame('rakuten_csv_v1', $alias->source);
+        $this->assertSame('AMAZON.CO.JP', $alias->normalized_key);
+        $this->assertSame($businessUnit->id, $alias->business_unit_id);
+    }
+
+    #[Test]
+    public function 登録時に_counterparty_name_で新規_cp_を作った場合も_alias_が学習される(): void
+    {
+        [$user, $line, $expenseSubAccount] = $this->createRegisterableLine([
+            'merchant_name' => 'ＶＩＳＡ国内利用　VS AMAZON.CO.JP',
+        ]);
+        $this->useRakutenParser($line);
+
+        $line->registerTransaction([
+            'debit_sub_account_id' => $expenseSubAccount->id,
+            'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+            'counterparty_name' => 'Amazon (初回)',
+        ], $user);
+
+        $this->assertSame(1, CounterpartyAlias::query()->count());
+        $alias = CounterpartyAlias::query()->first();
+        $this->assertSame('AMAZON.CO.JP', $alias->normalized_key);
+        $this->assertSame('Amazon (初回)', $alias->counterparty->name);
+    }
+
+    #[Test]
+    public function 登録時に_counterparty_を指定しないと_alias_は学習されない(): void
+    {
+        [$user, $line, $expenseSubAccount] = $this->createRegisterableLine([
+            'merchant_name' => 'ＶＩＳＡ国内利用　VS AMAZON.CO.JP',
+        ]);
+        $this->useRakutenParser($line);
+
+        $line->registerTransaction([
+            'debit_sub_account_id' => $expenseSubAccount->id,
+            'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+        ], $user);
+
+        $this->assertSame(0, CounterpartyAlias::query()->count());
+    }
+
+    /**
+     * createRegisterableLine() のデフォルト batch は parser_key='generic_csv_v1' なので、
+     * Rakuten の VISA プレフィックス剥がしを試したいテスト用にここで rakuten_csv_v1 に差し替える。
+     */
+    private function useRakutenParser(CreditCardStatementLine $line): void
+    {
+        $line->importBatch()->update(['parser_key' => 'rakuten_csv_v1']);
     }
 
     private function planCreditSubAccountFor($businessUnit): SubAccount

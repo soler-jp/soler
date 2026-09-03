@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Data\CounterpartyAliasSuggestion;
 use App\Models\BusinessUnit;
 use App\Models\Counterparty;
+use App\Models\CounterpartyAlias;
 use App\Models\CreditCard;
 use App\Models\CreditCardImportBatch;
 use App\Models\CreditCardStatement;
@@ -218,6 +219,94 @@ class CounterpartyAliasSuggesterTest extends TestCase
 
         $this->assertSame('', $result->normalizedKey);
         $this->assertFalse($result->hasSuggestion());
+    }
+
+    #[Test]
+    public function learn_は_alias_を新規記録する(): void
+    {
+        [$user, $unit] = $this->makeUserAndUnit();
+        $counterparty = Counterparty::factory()->create(['business_unit_id' => $unit->id, 'name' => 'Amazon']);
+        $line = $this->makeLine($unit, 'rakuten_csv_v1', 'ＶＩＳＡ国内利用　VS AMAZON.CO.JP');
+
+        $alias = $this->suggester->learn($line, $counterparty, $user);
+
+        $this->assertNotNull($alias);
+        $this->assertSame($counterparty->id, $alias->counterparty_id);
+        $this->assertSame('rakuten_csv_v1', $alias->source);
+        $this->assertSame('AMAZON.CO.JP', $alias->normalized_key);
+        $this->assertSame('ＶＩＳＡ国内利用　VS AMAZON.CO.JP', $alias->raw_pattern);
+
+        // 学習後は suggest() が exact でヒットする
+        $suggestion = $this->suggester->suggest($line, $user);
+        $this->assertTrue($suggestion->hasSuggestion());
+        $this->assertSame(CounterpartyAliasSuggestion::CONFIDENCE_EXACT, $suggestion->suggestion->confidence);
+    }
+
+    #[Test]
+    public function learn_は_同じキーの学習を上書きする(): void
+    {
+        [$user, $unit] = $this->makeUserAndUnit();
+        $first = Counterparty::factory()->create(['business_unit_id' => $unit->id]);
+        $second = Counterparty::factory()->create(['business_unit_id' => $unit->id]);
+        $line = $this->makeLine($unit, 'rakuten_csv_v1', 'ＶＩＳＡ国内利用　VS AMAZON.CO.JP');
+
+        $this->suggester->learn($line, $first, $user);
+        $updated = $this->suggester->learn($line, $second, $user);
+
+        $this->assertSame($second->id, $updated->counterparty_id);
+        $this->assertSame(1, CounterpartyAlias::query()->count());
+    }
+
+    #[Test]
+    public function learn_は_etc_明細を路線非依存で集約学習する(): void
+    {
+        [$user, $unit] = $this->makeUserAndUnit();
+        $counterparty = Counterparty::factory()->create(['business_unit_id' => $unit->id, 'name' => 'NEXCO']);
+        $lineA = $this->makeLine($unit, 'rakuten_csv_v1', 'ＥＴＣカード売上　ｻｸﾗｼ　ﾂﾊﾞｷﾏﾁ');
+
+        $this->suggester->learn($lineA, $counterparty, $user);
+
+        // 別区間の ETC 明細でも同じ alias にヒット
+        $lineB = $this->makeLine($unit, 'rakuten_csv_v1', 'ＥＴＣカード売上　ﾂﾊﾞｷﾏﾁ　ｻｸﾗｼ');
+        $suggestion = $this->suggester->suggest($lineB, $user);
+
+        $this->assertTrue($suggestion->hasSuggestion());
+        $this->assertTrue($counterparty->is($suggestion->suggestion->counterparty));
+    }
+
+    #[Test]
+    public function learn_は_merchant_null_なら_null_を返す(): void
+    {
+        [$user, $unit] = $this->makeUserAndUnit();
+        $counterparty = Counterparty::factory()->create(['business_unit_id' => $unit->id]);
+        $card = CreditCard::factory()->create(['business_unit_id' => $unit->id]);
+        $statement = CreditCardStatement::factory()->create(['credit_card_id' => $card->id]);
+        $batch = CreditCardImportBatch::factory()->create([
+            'credit_card_statement_id' => $statement->id,
+            'parser_key' => 'rakuten_csv_v1',
+        ]);
+        $line = CreditCardStatementLine::factory()->create([
+            'credit_card_statement_id' => $statement->id,
+            'credit_card_import_batch_id' => $batch->id,
+            'merchant_name' => null,
+        ]);
+
+        $result = $this->suggester->learn($line, $counterparty, $user);
+
+        $this->assertNull($result);
+        $this->assertSame(0, CounterpartyAlias::query()->count());
+    }
+
+    #[Test]
+    public function learn_は_他_business_unit_の_counterparty_を拒否する(): void
+    {
+        [$userA, $unitA] = $this->makeUserAndUnit('事業体A');
+        [, $unitB] = $this->makeUserAndUnit('事業体B');
+        $counterpartyB = Counterparty::factory()->create(['business_unit_id' => $unitB->id]);
+        $line = $this->makeLine($unitA, 'rakuten_csv_v1', 'ＶＩＳＡ国内利用　VS AMAZON.CO.JP');
+
+        $this->expectException(AuthorizationException::class);
+        $this->suggester->learn($line, $counterpartyB, $userA);
     }
 
     /**
