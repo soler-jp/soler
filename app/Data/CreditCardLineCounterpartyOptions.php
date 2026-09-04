@@ -48,4 +48,34 @@ final class CreditCardLineCounterpartyOptions
 
         return (int) $this->suggestion->counterparty->id;
     }
+
+    /**
+     * 既存 CP と case-insensitive で名前が一致する parse 候補を除外したリスト。
+     *
+     * 両者を並べると同じ文字列のボタンが 2 つ表示されて紛らわしいので、
+     * 既存 CP 側を優先して parse 候補側を落とす。
+     * (どちらを押しても TransactionRegistrar の firstOrCreate で同じ CP に落ちる = 実害はないが、
+     *  UI の重複を消すのが目的)
+     *
+     * dedup は「関連 CP」だけでなく「全 CP」に対しても行う(expand した瞬間に同名 CP が出現するのを防ぐ)。
+     *
+     * @return list<string>
+     */
+    public function dedupedParseCandidates(): array
+    {
+        $existingLower = [];
+        foreach ($this->allCounterparties as $cp) {
+            $existingLower[mb_strtolower($cp['name'])] = true;
+        }
+
+        $out = [];
+        foreach ($this->parseCandidates as $candidate) {
+            if (isset($existingLower[mb_strtolower($candidate)])) {
+                continue;
+            }
+            $out[] = $candidate;
+        }
+
+        return $out;
+    }
 }

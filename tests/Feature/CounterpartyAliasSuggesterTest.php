@@ -330,6 +330,49 @@ class CounterpartyAliasSuggesterTest extends TestCase
     }
 
     #[Test]
+    public function deduped_parse_candidates_は_既存_cp_と同名を除外する(): void
+    {
+        [$user, $unit] = $this->makeUserAndUnit();
+        // "ダイソー" は "DAISO" として parse される想定はないが、
+        // 既に存在する CP と parse 候補が同名になるケースを再現する。
+        // ここは normalize がそのまま素通りする Aeon 相当の source を使う。
+        Counterparty::factory()->create(['business_unit_id' => $unit->id, 'name' => 'AMAZON.CO.JP']);
+
+        $line = $this->makeLine($unit, 'rakuten_csv_v1', 'ＶＩＳＡ国内利用　VS AMAZON.CO.JP');
+
+        $options = $this->suggester->listOptions($line, $user, $unit->counterparties()->get());
+
+        $this->assertSame(['AMAZON.CO.JP'], $options->parseCandidates); // 生の parse 候補には残る
+        $this->assertSame([], $options->dedupedParseCandidates());       // dedup 後は既存 CP と重複なので消える
+    }
+
+    #[Test]
+    public function deduped_parse_candidates_は_case_insensitive_で重複判定する(): void
+    {
+        [$user, $unit] = $this->makeUserAndUnit();
+        Counterparty::factory()->create(['business_unit_id' => $unit->id, 'name' => 'amazon.co.jp']);
+
+        $line = $this->makeLine($unit, 'rakuten_csv_v1', 'ＶＩＳＡ国内利用　VS AMAZON.CO.JP');
+
+        $options = $this->suggester->listOptions($line, $user, $unit->counterparties()->get());
+
+        $this->assertSame([], $options->dedupedParseCandidates());
+    }
+
+    #[Test]
+    public function 一致しない_parse_候補は_dedup_で残る(): void
+    {
+        [$user, $unit] = $this->makeUserAndUnit();
+        Counterparty::factory()->create(['business_unit_id' => $unit->id, 'name' => '別の店']);
+
+        $line = $this->makeLine($unit, 'saison_csv_v1', 'BRAND BLDG-A');
+
+        $options = $this->suggester->listOptions($line, $user, $unit->counterparties()->get());
+
+        $this->assertSame(['BRAND', 'BLDG-A', 'BRAND BLDG-A'], $options->dedupedParseCandidates());
+    }
+
+    #[Test]
     public function list_options_は_複合_merchant_で複数の_parse_候補を返す(): void
     {
         [$user, $unit] = $this->makeUserAndUnit();

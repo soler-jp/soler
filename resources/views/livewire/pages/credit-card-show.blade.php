@@ -1,4 +1,9 @@
 <div>
+    <datalist id="counterparty-datalist">
+        @foreach ($counterpartyOptions as $cpOption)
+            <option value="{{ $cpOption['name'] }}"></option>
+        @endforeach
+    </datalist>
     <div class="space-y-6">
         @if (! $hasAnyStatements)
             <x-ui.card>
@@ -101,6 +106,10 @@
                                                 'memo' => '',
                                                 'tax_option' => \App\Livewire\Pages\CreditCardShow::TAX_OPTION_10,
                                                 'business_ratio' => 100,
+                                                'counterparty_id' => null,
+                                                'counterparty_candidate' => '',
+                                                'counterparty_name' => '',
+                                                'counterparty_none' => false,
                                             ];
                                             $selectedId = $form['debit_sub_account_id'] ?? null;
                                             $isExpanded = $expandedPickerLineId === $line['id'];
@@ -166,8 +175,96 @@
                                                         {{ __('credit_cards.show.register.out_of_range', ['year' => $activeYearNumber]) }}
                                                     </span>
                                                 @elseif ($line['is_unreviewed'])
-                                                    @php $selectedPlannedId = $form['recurring_planned_transaction_id'] ?? null; @endphp
+                                                    @php
+                                                        $selectedPlannedId = $form['recurring_planned_transaction_id'] ?? null;
+                                                        /** @var ?\App\Data\CreditCardLineCounterpartyOptions $cpOptions */
+                                                        $cpOptions = $line['counterparty_options'] ?? null;
+                                                        $selection = \App\Data\CounterpartySelection::fromForm($form);
+                                                        $exactSuggestionCpId = $cpOptions?->exactSuggestionCounterpartyId();
+                                                        $isCounterpartyExpanded = $expandedCounterpartyLineId === $line['id'];
+                                                        $existingCps = $cpOptions !== null
+                                                            ? ($isCounterpartyExpanded ? $cpOptions->allCounterparties : $cpOptions->relevantCounterparties)
+                                                            : [];
+                                                        $dedupedParseCandidates = $cpOptions?->dedupedParseCandidates() ?? [];
+                                                        $hasMoreExistingCps = $cpOptions !== null
+                                                            && count($cpOptions->allCounterparties) > count($cpOptions->relevantCounterparties);
+                                                    @endphp
                                                     <div class="space-y-2">
+
+                                                        {{-- 取引先: [指定しない] [parse候補 dedup] [既存CP] [expand] [自由入力] --}}
+                                                        @if ($cpOptions !== null)
+                                                            <div class="flex flex-wrap items-center gap-1.5">
+                                                                <span class="text-xs font-medium text-content-muted">{{ __('credit_cards.show.register.counterparty.label') }}</span>
+
+                                                                {{-- 指定しない --}}
+                                                                <button type="button"
+                                                                    wire:click="setCounterpartyNone({{ $line['id'] }})"
+                                                                    @class([
+                                                                        'inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-control border transition focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1',
+                                                                        'bg-surface-selected border-brand text-content font-semibold hover:bg-surface-muted' => $selection->noneChecked(),
+                                                                        'bg-surface text-content-muted border-line hover:bg-surface-muted hover:border-content-muted hover:text-content' => ! $selection->noneChecked(),
+                                                                    ])>
+                                                                    @if ($selection->noneChecked())
+                                                                        <span class="text-brand" aria-hidden="true">✓</span>
+                                                                    @endif
+                                                                    {{ __('credit_cards.show.register.counterparty.none_button') }}
+                                                                </button>
+
+                                                                {{-- parse候補 (既存 CP と同名は dedup 済み) --}}
+                                                                @foreach ($dedupedParseCandidates as $candidate)
+                                                                    @php $isChecked = $selection->parseCandidateChecked($candidate); @endphp
+                                                                    <button type="button"
+                                                                        wire:click="selectParseCandidate({{ $line['id'] }}, @js($candidate))"
+                                                                        @class([
+                                                                            'inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-control border transition focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1',
+                                                                            'bg-surface-selected border-brand text-content font-semibold hover:bg-surface-muted' => $isChecked,
+                                                                            'bg-surface text-content border-line font-medium hover:bg-surface-muted hover:border-content-muted hover:shadow-sm' => ! $isChecked,
+                                                                        ])>
+                                                                        @if ($isChecked)<span class="text-brand" aria-hidden="true">✓</span>@endif
+                                                                        {{ $candidate }}
+                                                                    </button>
+                                                                @endforeach
+
+                                                                {{-- expand toggle (位置固定: 常に CP 群の左) --}}
+                                                                @if ($hasMoreExistingCps)
+                                                                    <button type="button"
+                                                                        wire:click="toggleCounterpartyExpanded({{ $line['id'] }})"
+                                                                        class="px-2.5 py-1 text-xs font-medium rounded-control border border-line bg-surface text-content-muted hover:bg-surface-muted hover:border-content-muted hover:text-content focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1">
+                                                                        {{ $isCounterpartyExpanded ? __('credit_cards.show.register.counterparty.hide_all') : __('credit_cards.show.register.counterparty.show_all') }}
+                                                                    </button>
+                                                                @endif
+
+                                                                {{-- 既存CP (関連のみ, expand で全件) --}}
+                                                                @foreach ($existingCps as $cp)
+                                                                    @php
+                                                                        $isChecked = $selection->existingCounterpartyChecked((int) $cp['id'], $exactSuggestionCpId);
+                                                                        $isLearned = $exactSuggestionCpId === (int) $cp['id'];
+                                                                    @endphp
+                                                                    <button type="button"
+                                                                        wire:click="selectExistingCounterparty({{ $line['id'] }}, {{ $cp['id'] }})"
+                                                                        @class([
+                                                                            'inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-control border transition focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1',
+                                                                            'bg-surface-selected border-brand text-content font-semibold hover:bg-surface-muted' => $isChecked,
+                                                                            'bg-surface text-content border-line font-medium hover:bg-surface-muted hover:border-content-muted hover:shadow-sm' => ! $isChecked,
+                                                                        ])>
+                                                                        @if ($isChecked)<span class="text-brand" aria-hidden="true">✓</span>@endif
+                                                                        {{ $cp['name'] }}
+                                                                        @if ($isLearned)<span class="ml-0.5 text-[9px] text-content-muted">{{ __('credit_cards.show.register.counterparty.learned_badge') }}</span>@endif
+                                                                    </button>
+                                                                @endforeach
+
+                                                                {{-- 自由入力 (同じ行の最後、狭い画面では折り返す) --}}
+                                                                <input type="text"
+                                                                    wire:model.live.debounce.500ms="lineForms.{{ $line['id'] }}.counterparty_name"
+                                                                    list="counterparty-datalist"
+                                                                    placeholder="{{ __('credit_cards.show.register.counterparty.name_placeholder') }}"
+                                                                    class="flex-1 min-w-[10rem] rounded-control border border-line bg-surface px-2.5 py-1 text-xs text-content placeholder:text-content-muted hover:border-content-muted focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent" />
+                                                            </div>
+
+                                                            <div class="h-px bg-line/60"></div>
+                                                        @endif
+
+                                                        {{-- 勘定科目 (選択で登録ボタンが出る) --}}
                                                         <div class="flex flex-wrap items-center gap-1.5">
                                                             @foreach ($standardExpenseSubAccounts as $option)
                                                                 @php $isSelected = (int) $selectedId === (int) $option['id']; @endphp
@@ -291,6 +388,8 @@
                                                                 @endif
                                                             </div>
                                                         @endif
+
+                                                        <div class="h-px bg-line/60"></div>
 
                                                         <input type="text"
                                                             wire:model.defer="lineForms.{{ $line['id'] }}.memo"

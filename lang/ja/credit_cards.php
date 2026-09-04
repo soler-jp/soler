@@ -98,6 +98,14 @@ return [
                 'show_more' => 'すべて表示 ▼',
                 'hide_more' => '閉じる ▲',
             ],
+            'counterparty' => [
+                'label' => '取引先',
+                'none_button' => '指定しない',
+                'name_placeholder' => '取引先名を入力(または新規作成)',
+                'learned_badge' => '★',
+                'show_all' => '登録済みを表示 ▼',
+                'hide_all' => '閉じる ▲',
+            ],
         ],
     ],
     'ownership_types' => [

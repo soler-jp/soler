@@ -2,6 +2,9 @@
 
 namespace App\Livewire\Pages;
 
+use App\Data\CounterpartySelection;
+use App\Data\CreditCardLineCounterpartyOptions;
+use App\Models\Counterparty;
 use App\Models\CreditCard;
 use App\Models\CreditCardStatement;
 use App\Models\CreditCardStatementLine;
@@ -10,6 +13,8 @@ use App\Models\JournalEntry;
 use App\Models\RecurringTransactionPlan;
 use App\Models\SubAccount;
 use App\Models\Transaction;
+use App\Models\User;
+use App\Services\CounterpartyAliasSuggester;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Carbon;
@@ -26,13 +31,15 @@ class CreditCardShow extends Component
     public ?int $activeStatementId = null;
 
     /**
-     * @var array<int, array{debit_sub_account_id: ?int, recurring_planned_transaction_id: ?int, memo: string, tax_option: string, business_ratio: int}>
+     * @var array<int, array{debit_sub_account_id: ?int, recurring_planned_transaction_id: ?int, memo: string, tax_option: string, business_ratio: int, counterparty_id: ?int, counterparty_candidate: string, counterparty_name: string, counterparty_none: bool}>
      */
     public array $lineForms = [];
 
     public ?int $expandedPickerLineId = null;
 
     public ?int $expandedRecurringLineId = null;
+
+    public ?int $expandedCounterpartyLineId = null;
 
     public bool $showTaxColumn = false;
 
@@ -140,6 +147,81 @@ class CreditCardShow extends Component
         $this->expandedPickerLineId = $this->expandedPickerLineId === $lineId ? null : $lineId;
     }
 
+    /**
+     * 既存 CP ボタン (radio) を選択。他 3 フィールドをクリアする。
+     */
+    public function selectExistingCounterparty(int $lineId, int $counterpartyId): void
+    {
+        $this->ensureLineForm($lineId);
+        $this->lineForms[$lineId]['counterparty_id'] = $counterpartyId;
+        $this->lineForms[$lineId]['counterparty_candidate'] = '';
+        $this->lineForms[$lineId]['counterparty_name'] = '';
+        $this->lineForms[$lineId]['counterparty_none'] = false;
+        $this->resetCounterpartyErrors($lineId);
+    }
+
+    /**
+     * parse 候補ボタン (radio) を選択。他 3 フィールドをクリアする。
+     */
+    public function selectParseCandidate(int $lineId, string $name): void
+    {
+        $this->ensureLineForm($lineId);
+        $this->lineForms[$lineId]['counterparty_id'] = null;
+        $this->lineForms[$lineId]['counterparty_candidate'] = $name;
+        $this->lineForms[$lineId]['counterparty_name'] = '';
+        $this->lineForms[$lineId]['counterparty_none'] = false;
+        $this->resetCounterpartyErrors($lineId);
+    }
+
+    /**
+     * 「指定しない」ボタン (radio) を選択。CP 系フィールドを全部クリアして none=true にする。
+     */
+    public function setCounterpartyNone(int $lineId): void
+    {
+        $this->ensureLineForm($lineId);
+        $this->lineForms[$lineId]['counterparty_id'] = null;
+        $this->lineForms[$lineId]['counterparty_candidate'] = '';
+        $this->lineForms[$lineId]['counterparty_name'] = '';
+        $this->lineForms[$lineId]['counterparty_none'] = true;
+        $this->resetCounterpartyErrors($lineId);
+    }
+
+    /**
+     * 既存 CP 一覧の expand toggle。
+     */
+    public function toggleCounterpartyExpanded(int $lineId): void
+    {
+        $this->expandedCounterpartyLineId = $this->expandedCounterpartyLineId === $lineId ? null : $lineId;
+    }
+
+    /**
+     * 自由入力欄に typing された瞬間、他 3 フィールドをクリアする (radio 排他)。
+     * Livewire の updated lifecycle から呼ばれる。
+     */
+    public function updated(string $property, mixed $value): void
+    {
+        if (preg_match('/^lineForms\.(\d+)\.counterparty_name$/', $property, $matches) !== 1) {
+            return;
+        }
+
+        $lineId = (int) $matches[1];
+        if (! isset($this->lineForms[$lineId])) {
+            return;
+        }
+
+        $this->lineForms[$lineId]['counterparty_id'] = null;
+        $this->lineForms[$lineId]['counterparty_candidate'] = '';
+        $this->lineForms[$lineId]['counterparty_none'] = false;
+    }
+
+    private function resetCounterpartyErrors(int $lineId): void
+    {
+        $this->resetErrorBag('lineForms.'.$lineId.'.counterparty_id');
+        $this->resetErrorBag('lineForms.'.$lineId.'.counterparty_candidate');
+        $this->resetErrorBag('lineForms.'.$lineId.'.counterparty_name');
+        $this->resetErrorBag('lineForms.'.$lineId.'.counterparty_none');
+    }
+
     public function toggleRecurringExpanded(int $lineId): void
     {
         $this->expandedRecurringLineId = $this->expandedRecurringLineId === $lineId ? null : $lineId;
@@ -206,6 +288,8 @@ class CreditCardShow extends Component
                 $registerAttrs['business_ratio'] = $businessRatioOverride;
             }
 
+            $this->applyCounterpartyToRegisterAttrs($line, $form, $registerAttrs);
+
             try {
                 $line->registerTransactionAsRecurring($plannedTransaction, $registerAttrs, auth()->user());
             } catch (ValidationException $e) {
@@ -246,6 +330,8 @@ class CreditCardShow extends Component
         if ($businessRatioOverride !== null) {
             $registerAttrs['business_ratio'] = $businessRatioOverride;
         }
+
+        $this->applyCounterpartyToRegisterAttrs($line, $form, $registerAttrs);
 
         try {
             $line->registerTransaction($registerAttrs, auth()->user());
@@ -348,7 +434,26 @@ class CreditCardShow extends Component
             'standardExpenseSubAccounts' => $standardOptions,
             'expandedExpenseSubAccounts' => $this->buildPickerOptions($expenseGroups['expanded']),
             'isTaxable' => $this->currentFiscalYearIsTaxable(),
+            'counterpartyOptions' => $this->counterpartyOptions(),
         ]);
+    }
+
+    /**
+     * 現在の事業体の CP 一覧 (datalist / typeahead 用)。id と表示名だけ抜く。
+     *
+     * @return array<int, array{id: int, name: string}>
+     */
+    private function counterpartyOptions(): array
+    {
+        return auth()->user()->selectedBusinessUnitOrFail()
+            ->counterparties()
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->map(fn (Counterparty $counterparty): array => [
+                'id' => (int) $counterparty->id,
+                'name' => (string) $counterparty->name,
+            ])
+            ->all();
     }
 
     /**
@@ -488,6 +593,10 @@ class CreditCardShow extends Component
                 'memo' => '',
                 'tax_option' => self::TAX_OPTION_10,
                 'business_ratio' => 100,
+                'counterparty_id' => null,
+                'counterparty_candidate' => '',
+                'counterparty_name' => '',
+                'counterparty_none' => false,
             ];
 
             return;
@@ -499,7 +608,51 @@ class CreditCardShow extends Component
             'memo' => '',
             'tax_option' => self::TAX_OPTION_10,
             'business_ratio' => 100,
+            'counterparty_id' => null,
+            'counterparty_candidate' => '',
+            'counterparty_name' => '',
+            'counterparty_none' => false,
         ], $this->lineForms[$lineId]);
+    }
+
+    /**
+     * form の 4 フィールドを CounterpartySelection に変換し、priority に従って
+     * registerAttrs へ反映する。学習済み exact 一致がある行では、ユーザーが radio を
+     * 何も触っていないとき fallback として exact の CP を採用する。
+     *
+     * @param  array<string, mixed>  $form
+     * @param  array<string, mixed>  $registerAttrs
+     */
+    private function applyCounterpartyToRegisterAttrs(
+        CreditCardStatementLine $line,
+        array $form,
+        array &$registerAttrs,
+    ): void {
+        $selection = CounterpartySelection::fromForm($form);
+        $exactSuggestionCpId = $this->exactSuggestionCounterpartyIdFor($line);
+
+        foreach ($selection->toRegisterAttrs($exactSuggestionCpId) as $key => $value) {
+            $registerAttrs[$key] = $value;
+        }
+    }
+
+    /**
+     * 明細行に対して alias exact 一致がある場合の CP id (登録時 fallback 用)。
+     * suggest() が失敗しても致命エラーにせず null を返す。
+     */
+    private function exactSuggestionCounterpartyIdFor(CreditCardStatementLine $line): ?int
+    {
+        try {
+            $result = app(CounterpartyAliasSuggester::class)->suggest($line, auth()->user());
+        } catch (\Throwable) {
+            return null;
+        }
+
+        if (! $result->hasSuggestion() || ! $result->suggestion->isExact()) {
+            return null;
+        }
+
+        return (int) $result->suggestion->counterparty->id;
     }
 
     private function mapDebitTaxType(CreditCardStatementLine $line, string $option): string
@@ -551,7 +704,7 @@ class CreditCardShow extends Component
 
     /**
      * @param  Collection<int, RecurringTransactionPlan>  $plansWithPlanned
-     * @return array<int, array{id: int, key: string, used_on: string, description: string, amount: string, status: string, status_label: string, is_unreviewed: bool, is_registered: bool, registered_account_label: ?string, memo: ?string, is_out_of_range: bool, recurring_options: array{default: array<int, array{id: int, plan_id: int, plan_name: string, period_label: string, planned_date: string, matches_card: bool}>, extra: array<int, array{id: int, plan_id: int, plan_name: string, period_label: string, planned_date: string, matches_card: bool}>}}>
+     * @return array<int, array{id: int, key: string, used_on: string, description: string, amount: string, status: string, status_label: string, is_unreviewed: bool, is_registered: bool, registered_account_label: ?string, memo: ?string, is_out_of_range: bool, recurring_options: array{default: array<int, array{id: int, plan_id: int, plan_name: string, period_label: string, planned_date: string, matches_card: bool}>, extra: array<int, array{id: int, plan_id: int, plan_name: string, period_label: string, planned_date: string, matches_card: bool}>}, counterparty_options: ?CreditCardLineCounterpartyOptions}>
      */
     private function statementLines(
         CreditCardStatement $statement,
@@ -599,18 +752,28 @@ class CreditCardShow extends Component
                 });
 
         $plansCollection = $plansWithPlanned ?? collect();
+        $suggester = app(CounterpartyAliasSuggester::class);
+        $actor = auth()->user();
+        $businessUnitCounterparties = auth()->user()->selectedBusinessUnitOrFail()
+            ->counterparties()->orderBy('name')->get();
 
         return $lines
-            ->map(function (CreditCardStatementLine $line) use ($registeredAccountLabels, $activeYearStart, $activeYearEnd, $creditSubAccountId, $plansCollection): array {
+            ->map(function (CreditCardStatementLine $line) use ($registeredAccountLabels, $activeYearStart, $activeYearEnd, $creditSubAccountId, $plansCollection, $suggester, $actor, $businessUnitCounterparties): array {
                 $usedOn = $line->used_on ? CarbonImmutable::parse($line->used_on) : null;
                 $isOutOfRange = $usedOn !== null
                     && $activeYearStart !== null
                     && $activeYearEnd !== null
                     && ! $usedOn->betweenIncluded($activeYearStart, $activeYearEnd);
 
-                $recurringOptions = $line->status === CreditCardStatementLine::STATUS_UNREVIEWED && ! $isOutOfRange
+                $isUnreviewed = $line->status === CreditCardStatementLine::STATUS_UNREVIEWED;
+
+                $recurringOptions = $isUnreviewed && ! $isOutOfRange
                     ? $this->buildRecurringOptionsFor($line, $creditSubAccountId, $plansCollection)
                     : ['default' => [], 'extra' => []];
+
+                $counterpartyOptions = $isUnreviewed && ! $isOutOfRange
+                    ? $this->buildCounterpartyOptions($line, $suggester, $actor, $businessUnitCounterparties)
+                    : null;
 
                 return [
                     'id' => $line->id,
@@ -620,7 +783,7 @@ class CreditCardShow extends Component
                     'amount' => number_format($line->amount),
                     'status' => $line->status,
                     'status_label' => __('credit_cards.line_statuses.'.$line->status),
-                    'is_unreviewed' => $line->status === CreditCardStatementLine::STATUS_UNREVIEWED,
+                    'is_unreviewed' => $isUnreviewed,
                     'is_registered' => $line->status === CreditCardStatementLine::STATUS_REGISTERED,
                     'registered_account_label' => $line->transaction_id !== null
                         ? ($registeredAccountLabels[$line->transaction_id] ?? null)
@@ -628,9 +791,31 @@ class CreditCardShow extends Component
                     'memo' => $line->memo,
                     'is_out_of_range' => $isOutOfRange,
                     'recurring_options' => $recurringOptions,
+                    'counterparty_options' => $counterpartyOptions,
                 ];
             })
             ->all();
+    }
+
+    /**
+     * Suggester::listOptions() を呼んで DTO を返す。source 解決失敗などで例外が
+     * 出るケース(データ不整合)は null に落として UI では取引先セクション自体を隠す。
+     */
+    private function buildCounterpartyOptions(
+        CreditCardStatementLine $line,
+        CounterpartyAliasSuggester $suggester,
+        ?User $actor,
+        iterable $businessUnitCounterparties,
+    ): ?CreditCardLineCounterpartyOptions {
+        if ($actor === null) {
+            return null;
+        }
+
+        try {
+            return $suggester->listOptions($line, $actor, $businessUnitCounterparties);
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**

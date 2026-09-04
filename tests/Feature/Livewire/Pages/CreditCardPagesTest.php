@@ -2,8 +2,11 @@
 
 namespace Tests\Feature\Livewire\Pages;
 
+use App\Data\CreditCardLineCounterpartyOptions;
 use App\Livewire\Pages\CreditCardIndex;
 use App\Livewire\Pages\CreditCardShow;
+use App\Models\Counterparty;
+use App\Models\CounterpartyAlias;
 use App\Models\CreditCard;
 use App\Models\CreditCardImportBatch;
 use App\Models\CreditCardStatement;
@@ -11,8 +14,10 @@ use App\Models\CreditCardStatementLine;
 use App\Models\FiscalYear;
 use App\Models\JournalEntry;
 use App\Models\RecurringTransactionPlan;
+use App\Models\SubAccount;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\CounterpartyAliasResolver;
 use App\Services\CreditCardImport\CreditCardImportService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -1005,5 +1010,238 @@ class CreditCardPagesTest extends TestCase
         $line->refresh();
         $this->assertSame(CreditCardStatementLine::STATUS_UNREVIEWED, $line->status);
         $this->assertNull($line->transaction_id);
+    }
+
+    #[Test]
+    public function 既存_cp_ボタンを選んで登録する(): void
+    {
+        [$user, $creditCard, $statement, $line, $expenseSubAccount] = $this->createRegisterablePageContext();
+        $counterparty = Counterparty::factory()->create(['business_unit_id' => $creditCard->businessUnit->id, 'name' => 'Amazon']);
+
+        Livewire::actingAs($user)
+            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->call('selectStatement', $statement->id)
+            ->call('selectExistingCounterparty', $line->id, $counterparty->id)
+            ->assertSet('lineForms.'.$line->id.'.counterparty_id', $counterparty->id)
+            ->assertSet('lineForms.'.$line->id.'.counterparty_candidate', '')
+            ->assertSet('lineForms.'.$line->id.'.counterparty_name', '')
+            ->assertSet('lineForms.'.$line->id.'.counterparty_none', false)
+            ->call('selectDebitSubAccount', $line->id, $expenseSubAccount->id)
+            ->call('registerLine', $line->id)
+            ->assertHasNoErrors();
+
+        $transaction = Transaction::find($line->fresh()->transaction_id);
+        $this->assertSame($counterparty->id, $transaction->counterparty_id);
+    }
+
+    #[Test]
+    public function parse候補ボタンを選ぶと_candidate_フィールドが埋まり_他はクリアされる(): void
+    {
+        [$user, $creditCard, $statement, $line, $expenseSubAccount] = $this->createRegisterablePageContext();
+        $existing = Counterparty::factory()->create(['business_unit_id' => $creditCard->businessUnit->id]);
+
+        Livewire::actingAs($user)
+            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->call('selectStatement', $statement->id)
+            ->call('selectExistingCounterparty', $line->id, $existing->id)
+            ->call('selectParseCandidate', $line->id, 'AMAZON.CO.JP')
+            ->assertSet('lineForms.'.$line->id.'.counterparty_id', null)
+            ->assertSet('lineForms.'.$line->id.'.counterparty_candidate', 'AMAZON.CO.JP')
+            ->assertSet('lineForms.'.$line->id.'.counterparty_name', '')
+            ->assertSet('lineForms.'.$line->id.'.counterparty_none', false)
+            ->call('selectDebitSubAccount', $line->id, $expenseSubAccount->id)
+            ->call('registerLine', $line->id)
+            ->assertHasNoErrors();
+
+        $transaction = Transaction::find($line->fresh()->transaction_id);
+        $this->assertSame('AMAZON.CO.JP', $transaction->counterparty->name);
+    }
+
+    #[Test]
+    public function 自由入力で新規_cp_を作って登録する(): void
+    {
+        [$user, $creditCard, $statement, $line, $expenseSubAccount] = $this->createRegisterablePageContext();
+
+        Livewire::actingAs($user)
+            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->call('selectStatement', $statement->id)
+            ->set('lineForms.'.$line->id.'.counterparty_name', 'Amazon (新規)')
+            ->call('selectDebitSubAccount', $line->id, $expenseSubAccount->id)
+            ->call('registerLine', $line->id)
+            ->assertHasNoErrors();
+
+        $transaction = Transaction::find($line->fresh()->transaction_id);
+        $this->assertNotNull($transaction->counterparty_id);
+        $this->assertSame('Amazon (新規)', $transaction->counterparty->name);
+        $this->assertSame(1, CounterpartyAlias::query()->count());
+    }
+
+    #[Test]
+    public function 自由入力を触ると_他_3_フィールドがクリアされる_radio_排他(): void
+    {
+        [$user, $creditCard, $statement, $line] = $this->createRegisterablePageContext();
+        $existing = Counterparty::factory()->create(['business_unit_id' => $creditCard->businessUnit->id]);
+
+        Livewire::actingAs($user)
+            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->call('selectStatement', $statement->id)
+            ->call('selectExistingCounterparty', $line->id, $existing->id)
+            ->assertSet('lineForms.'.$line->id.'.counterparty_id', $existing->id)
+            ->set('lineForms.'.$line->id.'.counterparty_name', 'Amazon')
+            ->assertSet('lineForms.'.$line->id.'.counterparty_id', null)
+            ->assertSet('lineForms.'.$line->id.'.counterparty_candidate', '')
+            ->assertSet('lineForms.'.$line->id.'.counterparty_none', false)
+            ->assertSet('lineForms.'.$line->id.'.counterparty_name', 'Amazon');
+    }
+
+    #[Test]
+    public function 指定しないボタンで_cp_なし登録できる(): void
+    {
+        [$user, $creditCard, $statement, $line, $expenseSubAccount] = $this->createRegisterablePageContext();
+
+        Livewire::actingAs($user)
+            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->call('selectStatement', $statement->id)
+            ->call('setCounterpartyNone', $line->id)
+            ->assertSet('lineForms.'.$line->id.'.counterparty_none', true)
+            ->call('selectDebitSubAccount', $line->id, $expenseSubAccount->id)
+            ->call('registerLine', $line->id)
+            ->assertHasNoErrors();
+
+        $transaction = Transaction::find($line->fresh()->transaction_id);
+        $this->assertNull($transaction->counterparty_id);
+    }
+
+    #[Test]
+    public function 学習_exact_一致がある行では_ユーザーが触らなければ_その_cp_で登録される(): void
+    {
+        [$user, $creditCard, $statement, $line, $expenseSubAccount] = $this->createRegisterablePageContext();
+        $counterparty = Counterparty::factory()->create(['business_unit_id' => $creditCard->businessUnit->id, 'name' => 'Amazon']);
+        app(CounterpartyAliasResolver::class)->record(
+            $counterparty,
+            'rakuten_csv_v1',
+            'AMAZON.CO.JP',
+            null,
+            $user,
+        );
+
+        // Radio フィールドを一切触らずに登録 → exact fallback が効く
+        Livewire::actingAs($user)
+            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->call('selectStatement', $statement->id)
+            ->call('selectDebitSubAccount', $line->id, $expenseSubAccount->id)
+            ->call('registerLine', $line->id)
+            ->assertHasNoErrors();
+
+        $transaction = Transaction::find($line->fresh()->transaction_id);
+        $this->assertSame($counterparty->id, $transaction->counterparty_id);
+    }
+
+    #[Test]
+    public function 学習_exact_があっても_指定しない_を選べば_cp_なし(): void
+    {
+        [$user, $creditCard, $statement, $line, $expenseSubAccount] = $this->createRegisterablePageContext();
+        $counterparty = Counterparty::factory()->create(['business_unit_id' => $creditCard->businessUnit->id]);
+        app(CounterpartyAliasResolver::class)->record($counterparty, 'rakuten_csv_v1', 'AMAZON.CO.JP', null, $user);
+
+        Livewire::actingAs($user)
+            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->call('selectStatement', $statement->id)
+            ->call('setCounterpartyNone', $line->id)
+            ->call('selectDebitSubAccount', $line->id, $expenseSubAccount->id)
+            ->call('registerLine', $line->id);
+
+        $transaction = Transaction::find($line->fresh()->transaction_id);
+        $this->assertNull($transaction->counterparty_id);
+    }
+
+    #[Test]
+    public function toggle_counterparty_expanded_で_expand_id_が_toggle_される(): void
+    {
+        [$user, $creditCard, $statement, $line] = $this->createRegisterablePageContext();
+
+        Livewire::actingAs($user)
+            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->call('selectStatement', $statement->id)
+            ->call('toggleCounterpartyExpanded', $line->id)
+            ->assertSet('expandedCounterpartyLineId', $line->id)
+            ->call('toggleCounterpartyExpanded', $line->id)
+            ->assertSet('expandedCounterpartyLineId', null);
+    }
+
+    #[Test]
+    public function 明細ページの_list_options_dt_o_が_lines_配列に載る(): void
+    {
+        [$user, $creditCard, $statement, $line] = $this->createRegisterablePageContext();
+        $amazon = Counterparty::factory()->create(['business_unit_id' => $creditCard->businessUnit->id, 'name' => 'Amazon']);
+        Counterparty::factory()->create(['business_unit_id' => $creditCard->businessUnit->id, 'name' => 'マクドナルド']);
+
+        $component = Livewire::actingAs($user)
+            ->test(CreditCardShow::class, ['creditCard' => $creditCard])
+            ->call('selectStatement', $statement->id);
+
+        $lines = $component->viewData('lines');
+        $row = collect($lines)->firstWhere('id', $line->id);
+        $this->assertNotNull($row);
+
+        /** @var CreditCardLineCounterpartyOptions $opts */
+        $opts = $row['counterparty_options'];
+        $this->assertInstanceOf(CreditCardLineCounterpartyOptions::class, $opts);
+        $this->assertSame('AMAZON.CO.JP', $opts->normalizedKey);
+        $this->assertSame(['AMAZON.CO.JP'], $opts->parseCandidates);
+        $ids = array_column($opts->relevantCounterparties, 'id');
+        $this->assertContains($amazon->id, $ids);
+        // マクドナルドはトークン一致しないので relevant には出ない
+        $this->assertCount(1, $opts->relevantCounterparties);
+    }
+
+    /**
+     * 明細ページ用の最小コンテキスト(既存の詳細ページテストと同じ土台)を作る。
+     * merchant_name は Rakuten の VISA プレフィックス付きにしておくと、Suggester の
+     * normalizedKey が 'AMAZON.CO.JP' に落ちるので学習と exact 一致の検証がしやすい。
+     *
+     * @return array{0: User, 1: CreditCard, 2: CreditCardStatement, 3: CreditCardStatementLine, 4: SubAccount}
+     */
+    private function createRegisterablePageContext(): array
+    {
+        $user = User::factory()->create();
+        $unit = $user->createBusinessUnitWithDefaults(['name' => 'カード取引先UIテスト']);
+        $unit->createFiscalYear(2025, $user);
+        $unit->createFiscalYear(2026, $user);
+
+        $cardSubAccount = $unit->getAccountByName('未払金')->subAccounts()->firstOrFail();
+
+        $creditCard = CreditCard::factory()->create([
+            'business_unit_id' => $unit->id,
+            'ownership_type' => CreditCard::OWNERSHIP_TYPE_BUSINESS,
+            'liability_sub_account_id' => $cardSubAccount->id,
+        ]);
+
+        $statement = CreditCardStatement::factory()->create([
+            'credit_card_id' => $creditCard->id,
+            'statement_year' => 2025,
+            'statement_month' => 6,
+        ]);
+
+        $batch = CreditCardImportBatch::factory()->create([
+            'credit_card_statement_id' => $statement->id,
+            'uploaded_by' => $user->id,
+            'parser_key' => 'rakuten_csv_v1',
+        ]);
+
+        $line = CreditCardStatementLine::factory()->create([
+            'credit_card_statement_id' => $statement->id,
+            'credit_card_import_batch_id' => $batch->id,
+            'used_on' => '2025-06-15',
+            'merchant_name' => 'ＶＩＳＡ国内利用　VS AMAZON.CO.JP',
+            'description' => 'AMAZON MARKETPLACE',
+            'amount' => 3_300,
+            'status' => CreditCardStatementLine::STATUS_UNREVIEWED,
+            'is_active' => true,
+        ]);
+
+        $expenseSubAccount = $unit->getAccountByName('消耗品費')->subAccounts()->firstOrFail();
+
+        return [$user, $creditCard, $statement, $line, $expenseSubAccount];
     }
 }
