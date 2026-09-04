@@ -139,7 +139,7 @@ class CounterpartyAliasSuggester
     /**
      * 明細行に対する「取引先選択 UI の描画データ」を一括で組み立てる。
      *
-     * - parse候補: normalized_key を空白で split (単一トークンなら全体のみ)
+     * - parse候補: normalized_key を空白・スラッシュ・括弧で split (単一トークンなら全体のみ)
      * - 関連 CP: normalized_key の各トークンが CP 名と部分一致 (case-insensitive)
      * - alias suggestion: alias テーブル参照。テーブル未整備でも fatal にせず null で返す
      *
@@ -219,7 +219,7 @@ class CounterpartyAliasSuggester
         }
 
         $tokens = array_values(array_filter(
-            preg_split('/\s+/u', $trimmed) ?: [],
+            preg_split('/[\s\/／()（）]+/u', $trimmed) ?: [],
             fn (string $token): bool => $token !== '',
         ));
 
@@ -249,7 +249,7 @@ class CounterpartyAliasSuggester
         ?int $mustIncludeCounterpartyId,
     ): array {
         $tokens = array_values(array_filter(
-            preg_split('/\s+/u', trim($normalizedKey)) ?: [],
+            preg_split('/[\s\/／()（）]+/u', trim($normalizedKey)) ?: [],
             fn (string $token): bool => $token !== '',
         ));
 

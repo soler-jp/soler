@@ -222,6 +222,21 @@ class CounterpartyAliasSuggesterTest extends TestCase
     }
 
     #[Test]
+    public function parse_候補は_スラッシュと括弧も区切り文字として扱う(): void
+    {
+        [$user, $unit] = $this->makeUserAndUnit();
+        $line = $this->makeLine($unit, 'saison_csv_v1', 'システムリヨウリヨウ（エルタツクス）');
+
+        $options = $this->suggester->listOptions($line, $user, []);
+
+        $this->assertSame([
+            'システムリヨウリヨウ',
+            'エルタツクス',
+            'システムリヨウリヨウ(エルタツクス)',
+        ], $options->parseCandidates);
+    }
+
+    #[Test]
     public function learn_は_alias_を新規記録する(): void
     {
         [$user, $unit] = $this->makeUserAndUnit();

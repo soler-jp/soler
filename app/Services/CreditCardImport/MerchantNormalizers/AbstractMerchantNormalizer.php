@@ -26,6 +26,7 @@ abstract class AbstractMerchantNormalizer
 
         $stripped = [];
         $working = $this->applyCommonPreNormalization($rawMerchantName);
+        $working = $this->stripPaymentMethodTokens($working, $stripped);
         $working = $this->stripSourceSpecificTokens($working, $stripped);
         $working = $this->applyCommonPostNormalization($working);
 
@@ -70,6 +71,27 @@ abstract class AbstractMerchantNormalizer
     protected function collapseWhitespace(string $value): string
     {
         return trim((string) preg_replace('/\s+/u', ' ', $value));
+    }
+
+    /**
+     * カード明細に付加される決済手段ラベルを除去する。
+     * QP は先頭、NFC は末尾に現れることがあり、店舗名の identity には含めない。
+     *
+     * @param  list<string>  $stripped
+     */
+    protected function stripPaymentMethodTokens(string $value, array &$stripped): string
+    {
+        if (preg_match('/^QP\s*[\/／]\s*/u', $value, $matches) === 1) {
+            $stripped[] = trim($matches[0]);
+            $value = (string) preg_replace('/^QP\s*[\/／]\s*/u', '', $value, 1);
+        }
+
+        if (preg_match('/\s*[\/／]\s*NFC$/u', $value, $matches) === 1) {
+            $stripped[] = trim($matches[0]);
+            $value = (string) preg_replace('/\s*[\/／]\s*NFC$/u', '', $value, 1);
+        }
+
+        return $value;
     }
 
     /**

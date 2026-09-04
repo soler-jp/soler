@@ -98,6 +98,24 @@ class RakutenMerchantNormalizerTest extends TestCase
     }
 
     #[Test]
+    #[DataProvider('paymentMethodSamples')]
+    public function 決済方法の表記を正規化から除外する(string $raw, string $expected): void
+    {
+        $this->assertSame($expected, $this->normalizer->normalize($raw)->normalizedKey);
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string}>
+     */
+    public static function paymentMethodSamples(): array
+    {
+        return [
+            'NFC suffix' => ['aaa商店／ＮＦＣ', 'aaa商店'],
+            'QP prefix' => ['ＱＰ／コンビニエンスストア', 'コンビニエンスストア'],
+        ];
+    }
+
+    #[Test]
     public function etc_明細の路線情報は_stripped_tokens_に残る(): void
     {
         $normalized = $this->normalizer->normalize('ＥＴＣカード売上　ﾂﾊﾞｷﾏﾁ       ｻｸﾗｼ');
