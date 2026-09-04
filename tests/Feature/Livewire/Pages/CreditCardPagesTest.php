@@ -694,6 +694,7 @@ class CreditCardPagesTest extends TestCase
             ->assertHasErrors('lineForms.'.$line->id.'.debit_sub_account_id')
             ->call('selectDebitSubAccount', $line->id, $expenseSubAccount->id)
             ->call('registerLine', $line->id)
+            ->assertSee('Amazon')
             ->assertHasNoErrors();
 
         $line->refresh();

@@ -59,6 +59,7 @@ return [
             'used_on' => '利用日',
             'merchant_name' => '利用先',
             'description' => '摘要',
+            'payment_destination' => '支払先',
             'amount' => '金額',
             'status' => '状態',
             'tax' => '消費税',

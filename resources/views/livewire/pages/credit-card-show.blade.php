@@ -96,6 +96,7 @@
                                             </div>
                                         </th>
                                         <th class="w-full px-3 py-3 text-left font-semibold">{{ __('credit_cards.show.table.account') }}</th>
+                                        <th class="w-px whitespace-nowrap px-3 py-3 text-left font-semibold">{{ __('credit_cards.show.table.payment_destination') }}</th>
                                     </tr>
                                 </thead>
                                 <tbody class="divide-y divide-line">
@@ -125,7 +126,6 @@
                                             <td class="px-3 py-3 align-top">
                                                 <div class="w-[27rem] break-all">{{ $line['description'] }}</div>
                                             </td>
-
                                             {{-- 金額 (+ 消費税 + 家事按分 の縦積み) --}}
                                             <td class="w-px whitespace-nowrap px-3 py-3 text-right align-top">
                                                 <div class="flex flex-col items-end gap-1">
@@ -169,7 +169,7 @@
                                             </td>
 
                                             {{-- 勘定科目 / メモ or ステータス --}}
-                                            <td class="w-full px-3 py-3 align-top">
+                                            <td @if (! $line['is_registered']) colspan="2" @endif class="w-full px-3 py-3 align-top">
                                                 @if ($line['is_out_of_range'])
                                                     <span class="text-xs text-content-muted italic">
                                                         {{ __('credit_cards.show.register.out_of_range', ['year' => $activeYearNumber]) }}
@@ -430,11 +430,20 @@
                                                     </span>
                                                 @endif
                                             </td>
+                                            @if ($line['is_registered'])
+                                                <td class="w-px min-w-[10rem] px-3 py-3 align-top">
+                                                    @if ($line['counterparty_name'])
+                                                        <span class="whitespace-nowrap">{{ $line['counterparty_name'] }}</span>
+                                                    @else
+                                                        <span class="text-content-muted">—</span>
+                                                    @endif
+                                                </td>
+                                            @endif
 
                                         </tr>
                                     @empty
                                         <tr>
-                                            <td colspan="4" class="px-4 py-8 text-center text-sm text-content-muted">
+                                            <td colspan="5" class="px-4 py-8 text-center text-sm text-content-muted">
                                                 {{ __('credit_cards.show.no_lines') }}
                                             </td>
                                         </tr>

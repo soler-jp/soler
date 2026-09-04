@@ -704,7 +704,7 @@ class CreditCardShow extends Component
 
     /**
      * @param  Collection<int, RecurringTransactionPlan>  $plansWithPlanned
-     * @return array<int, array{id: int, key: string, used_on: string, description: string, amount: string, status: string, status_label: string, is_unreviewed: bool, is_registered: bool, registered_account_label: ?string, memo: ?string, is_out_of_range: bool, recurring_options: array{default: array<int, array{id: int, plan_id: int, plan_name: string, period_label: string, planned_date: string, matches_card: bool}>, extra: array<int, array{id: int, plan_id: int, plan_name: string, period_label: string, planned_date: string, matches_card: bool}>}, counterparty_options: ?CreditCardLineCounterpartyOptions}>
+     * @return array<int, array{id: int, key: string, used_on: string, description: string, amount: string, status: string, status_label: string, is_unreviewed: bool, is_registered: bool, registered_account_label: ?string, counterparty_name: ?string, memo: ?string, is_out_of_range: bool, recurring_options: array{default: array<int, array{id: int, plan_id: int, plan_name: string, period_label: string, planned_date: string, matches_card: bool}>, extra: array<int, array{id: int, plan_id: int, plan_name: string, period_label: string, planned_date: string, matches_card: bool}>}, counterparty_options: ?CreditCardLineCounterpartyOptions}>
      */
     private function statementLines(
         CreditCardStatement $statement,
@@ -727,10 +727,10 @@ class CreditCardShow extends Component
             ->unique()
             ->values();
 
-        $registeredAccountLabels = $transactionIds->isEmpty()
+        $registeredTransactionDetails = $transactionIds->isEmpty()
             ? collect()
             : Transaction::query()
-                ->with(['journalEntries.subAccount.account'])
+                ->with(['journalEntries.subAccount.account', 'counterparty'])
                 ->whereIn('id', $transactionIds)
                 ->get()
                 ->mapWithKeys(function (Transaction $transaction): array {
@@ -739,7 +739,10 @@ class CreditCardShow extends Component
                     $subAccount = $debitEntry?->subAccount;
 
                     if (! $subAccount instanceof SubAccount) {
-                        return [$transaction->id => null];
+                        return [$transaction->id => [
+                            'account_label' => null,
+                            'counterparty_name' => $transaction->counterparty?->name,
+                        ]];
                     }
 
                     $accountName = $subAccount->account?->name;
@@ -748,7 +751,10 @@ class CreditCardShow extends Component
                         ? $subName
                         : $accountName.' / '.$subName;
 
-                    return [$transaction->id => $label];
+                    return [$transaction->id => [
+                        'account_label' => $label,
+                        'counterparty_name' => $transaction->counterparty?->name,
+                    ]];
                 });
 
         $plansCollection = $plansWithPlanned ?? collect();
@@ -758,7 +764,7 @@ class CreditCardShow extends Component
             ->counterparties()->orderBy('name')->get();
 
         return $lines
-            ->map(function (CreditCardStatementLine $line) use ($registeredAccountLabels, $activeYearStart, $activeYearEnd, $creditSubAccountId, $plansCollection, $suggester, $actor, $businessUnitCounterparties): array {
+            ->map(function (CreditCardStatementLine $line) use ($registeredTransactionDetails, $activeYearStart, $activeYearEnd, $creditSubAccountId, $plansCollection, $suggester, $actor, $businessUnitCounterparties): array {
                 $usedOn = $line->used_on ? CarbonImmutable::parse($line->used_on) : null;
                 $isOutOfRange = $usedOn !== null
                     && $activeYearStart !== null
@@ -786,7 +792,10 @@ class CreditCardShow extends Component
                     'is_unreviewed' => $isUnreviewed,
                     'is_registered' => $line->status === CreditCardStatementLine::STATUS_REGISTERED,
                     'registered_account_label' => $line->transaction_id !== null
-                        ? ($registeredAccountLabels[$line->transaction_id] ?? null)
+                        ? ($registeredTransactionDetails[$line->transaction_id]['account_label'] ?? null)
+                        : null,
+                    'counterparty_name' => $line->transaction_id !== null
+                        ? ($registeredTransactionDetails[$line->transaction_id]['counterparty_name'] ?? null)
                         : null,
                     'memo' => $line->memo,
                     'is_out_of_range' => $isOutOfRange,
