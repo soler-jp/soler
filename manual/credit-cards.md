@@ -144,8 +144,99 @@ $transaction = $statementLine->registerTransaction([
     'debit_sub_account_id' => $expenseSubAccount->id,
     'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
     'description' => 'Amazonで文房具購入',
+    'counterparty_id' => $counterparty->id,
 ], auth()->user());
 ```
+
+### 取引先の指定方法
+
+カード明細から経費を登録するときの支払先は、`CreditCardStatementLine::registerTransaction()` に次のいずれかを渡します。
+
+- `counterparty_id`
+  - 既存の `Counterparty` を指定する
+- `counterparty_name`
+  - 取引先名を指定する。事業体内に同名の取引先がなければ作成される
+- どちらも指定しない
+  - 取引先なしで登録する
+
+`counterparty_id` と `counterparty_name` は同時に指定できません。`counterparty_id` は、明細が属する事業体の取引先である必要があります。
+
+```php
+use App\Models\JournalEntry;
+
+$transaction = $statementLine->registerTransaction([
+    'debit_sub_account_id' => $expenseSubAccount->id,
+    'tax_type' => JournalEntry::TAX_TYPE_TAXABLE_PURCHASES_10,
+    'counterparty_name' => '文房具店',
+], auth()->user());
+```
+
+### 取引先候補を画面や独自 UI で表示する
+
+`CounterpartyAliasSuggester::listOptions()` は、明細の `merchant_name` を正規化し、次の情報を返します。
+
+- `normalizedKey`
+  - parser に対応した正規化後のキー
+- `parseCandidates`
+  - 正規化キーを分割した取引先名候補
+- `relevantCounterparties`
+  - 明細の候補と部分一致する、事業体内の既存取引先
+- `allCounterparties`
+  - 展開表示用の事業体内の全取引先
+- `suggestion`
+  - 過去に学習した `CounterpartyAlias` の候補
+
+`listOptions()` の第3引数には、必ず対象事業体の取引先だけを渡します。`suggestion` が `exact` の場合は、`exactSuggestionCounterpartyId()` で登録に使える取引先 ID を取得できます。
+
+```php
+use App\Services\CounterpartyAliasSuggester;
+
+$businessUnit = $statementLine->resolveBusinessUnit();
+$counterparties = $businessUnit->counterparties()
+    ->orderBy('name')
+    ->get();
+
+$options = app(CounterpartyAliasSuggester::class)->listOptions(
+    $statementLine,
+    auth()->user(),
+    $counterparties,
+);
+
+$counterpartyId = $options->exactSuggestionCounterpartyId();
+```
+
+候補だけを検索したい場合は `suggest()` を使います。`merchant_name` が空の場合は候補なしになります。正規化結果だけが必要で、alias テーブルを参照したくない場合は `extractNormalized()` を使います。
+
+```php
+$suggestion = app(CounterpartyAliasSuggester::class)->suggest(
+    $statementLine,
+    auth()->user(),
+);
+
+if ($suggestion->hasSuggestion()) {
+    $counterparty = $suggestion->suggestion->counterparty;
+}
+```
+
+### 取引先エイリアスの自動学習
+
+明細から `counterparty_id` を指定して取引を登録すると、登録成功後に `CounterpartyAlias` が自動学習されます。次回、同じカード会社・同じ正規化キーの明細を登録すると、取引先候補として返されます。
+
+自動学習を手動で行う場合の入口は `CounterpartyAliasSuggester::learn()` です。明細の `merchant_name` が空、または正規化キーが空の場合は `null` が返り、学習されません。
+
+```php
+use App\Services\CounterpartyAliasSuggester;
+
+$alias = app(CounterpartyAliasSuggester::class)->learn(
+    $statementLine,
+    $counterparty,
+    auth()->user(),
+);
+```
+
+`CounterpartyAlias` は、`business_unit_id`・parser の `source`・`normalized_key` の組み合わせで管理されます。`CounterpartyAliasResolver::resolve()` はまず同じ source の完全一致を探し、なければ同一事業体内の source 違いを確認します。複数の取引先に一致して曖昧な場合は自動採用せず、`null` を返します。
+
+取引先候補の読み書きはいずれも actor を渡して実行してください。actor は対象事業体へのアクセス確認にも使われます。
 
 ### 何がどこで行われるか
 
