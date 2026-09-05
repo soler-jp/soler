@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -38,6 +39,23 @@ class Counterparty extends Model implements ResolvesBusinessUnit
     public const MUTABLE_QUALIFICATION_STATUSES = [
         self::QUALIFICATION_STATUS_QUALIFIED,
         self::QUALIFICATION_STATUS_NON_QUALIFIED,
+    ];
+
+    // 全期間の Transaction 件数から導出する取引相手の取引傾向。
+    // 判定は revenue 件数 vs (expense + purchase) 件数。
+    public const TRANSACTION_TENDENCY_MAINLY_REVENUE = 'mainly_revenue';
+
+    public const TRANSACTION_TENDENCY_MAINLY_PAYOUT = 'mainly_payout';
+
+    public const TRANSACTION_TENDENCY_MIXED = 'mixed';
+
+    public const TRANSACTION_TENDENCY_UNUSED = 'unused';
+
+    public const TRANSACTION_TENDENCIES = [
+        self::TRANSACTION_TENDENCY_MAINLY_REVENUE,
+        self::TRANSACTION_TENDENCY_MAINLY_PAYOUT,
+        self::TRANSACTION_TENDENCY_MIXED,
+        self::TRANSACTION_TENDENCY_UNUSED,
     ];
 
     protected $fillable = [
@@ -96,6 +114,93 @@ class Counterparty extends Model implements ResolvesBusinessUnit
     public function recurringTransactionPlans(): HasMany
     {
         return $this->hasMany(RecurringTransactionPlan::class);
+    }
+
+    /**
+     * 全期間の Transaction 件数から取引相手の取引傾向を返す。
+     * これは Counterparty 自身に固定された属性ではなく、実際の取引実績からの推定値である点に注意。
+     *
+     * 判定対象は「有効かつ本日以前の日付」の Transaction に限る（無効化されたもの、
+     * 未来日の予定取引は主用途の実績としては数えない）。
+     * Transaction::kind は JournalEntry 由来のアクセサなので PHP 側で数える。
+     */
+    public function getTransactionTendencyAttribute(): string
+    {
+        $today = now()->toDateString();
+
+        if ($this->relationLoaded('transactions')) {
+            $transactions = $this->transactions;
+            // 深部関連が抜けていると kind 参照で N+1 が発生するため補填する。
+            // すべてロード済みなら loadMissing は no-op。
+            $transactions->loadMissing('journalEntries.subAccount.account');
+        } else {
+            $transactions = $this->transactions()
+                ->active()
+                ->where('date', '<=', $today)
+                ->with('journalEntries.subAccount.account')
+                ->get();
+        }
+
+        $revenue = 0;
+        $payout = 0;
+
+        foreach ($transactions as $transaction) {
+            // eager load 済み経路は caller のフィルタ有無に依存しないよう PHP 側でも再フィルタする。
+            if (! $transaction->is_active) {
+                continue;
+            }
+            if ($transaction->date->format('Y-m-d') > $today) {
+                continue;
+            }
+
+            $kind = $transaction->kind;
+
+            if ($kind === Transaction::KIND_REVENUE) {
+                $revenue++;
+            } elseif ($kind === Transaction::KIND_EXPENSE || $kind === Transaction::KIND_PURCHASE) {
+                $payout++;
+            }
+            // KIND_TRANSFER (振替) は取引相手の主用途判定の対象外として意図的にスキップする。
+            // 新規 kind を追加した際は、このロジックが暗黙に「対象外」扱いする点に留意すること。
+        }
+
+        if ($revenue === 0 && $payout === 0) {
+            return self::TRANSACTION_TENDENCY_UNUSED;
+        }
+
+        if ($revenue === $payout) {
+            return self::TRANSACTION_TENDENCY_MIXED;
+        }
+
+        return $payout > $revenue
+            ? self::TRANSACTION_TENDENCY_MAINLY_PAYOUT
+            : self::TRANSACTION_TENDENCY_MAINLY_REVENUE;
+    }
+
+    /**
+     * 指定 BusinessUnit の取引相手を transaction_tendency ごとにグループ化して返す。
+     * TRANSACTION_TENDENCIES の全キーを含み、該当なしのキーは空 Collection を返す。
+     *
+     * @return Collection<string, Collection<int, self>>
+     */
+    public static function groupedByTransactionTendencyFor(BusinessUnit $businessUnit): Collection
+    {
+        $today = now()->toDateString();
+
+        $counterparties = $businessUnit->counterparties()
+            ->with(['transactions' => fn ($query) => $query
+                ->active()
+                ->where('date', '<=', $today)
+                ->with('journalEntries.subAccount.account'),
+            ])
+            ->orderBy('name')
+            ->get()
+            ->groupBy(fn (self $counterparty): string => $counterparty->transaction_tendency);
+
+        $defaults = collect(self::TRANSACTION_TENDENCIES)
+            ->mapWithKeys(fn (string $role): array => [$role => collect()]);
+
+        return $defaults->merge($counterparties);
     }
 
     /**
