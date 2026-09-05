@@ -394,6 +394,11 @@ class BusinessUnit extends Model implements ResolvesBusinessUnit
         return $this->hasMany(Counterparty::class);
     }
 
+    public function projects(): HasMany
+    {
+        return $this->hasMany(Project::class);
+    }
+
     public function initialSetupData(): HasOne
     {
         return $this->hasOne(InitialSetupData::class);

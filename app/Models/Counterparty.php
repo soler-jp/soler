@@ -88,6 +88,11 @@ class Counterparty extends Model implements ResolvesBusinessUnit
         return $this->hasMany(Transaction::class);
     }
 
+    public function projects(): HasMany
+    {
+        return $this->hasMany(Project::class);
+    }
+
     public function recurringTransactionPlans(): HasMany
     {
         return $this->hasMany(RecurringTransactionPlan::class);
