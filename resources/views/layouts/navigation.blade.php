@@ -20,6 +20,7 @@
             'items' => [
                 ['label' => __('navigation.fixed_assets'), 'route' => 'fixed-assets.index'],
                 ['label' => __('navigation.counterparties'), 'route' => 'counterparties.index'],
+                ['label' => __('navigation.projects'), 'route' => 'projects.index'],
                 ['label' => __('navigation.credit_cards'), 'route' => 'credit-cards.index', 'active' => 'credit-cards.*'],
                 ['label' => __('navigation.payment_locations'), 'route' => 'payment-locations.index'],
             ],

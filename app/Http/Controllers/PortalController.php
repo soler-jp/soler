@@ -129,6 +129,20 @@ class PortalController extends Controller
         return view('counterparties.index');
     }
 
+    public function projects(Request $request)
+    {
+        $unit = $request->user()->selectedBusinessUnit;
+        if ($unit === null) {
+            return redirect()->route('initialize');
+        }
+        abort_unless($unit->canAccess($request->user()), 403);
+        if (! $unit->currentFiscalYear) {
+            return redirect()->route('initialize');
+        }
+
+        return view('projects.index');
+    }
+
     public function creditCards(Request $request)
     {
         $user = $request->user();

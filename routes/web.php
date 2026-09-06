@@ -37,6 +37,7 @@ Route::middleware(['auth', 'sandbox.active'])->group(function () {
 
     Route::get('/counterparties', [PortalController::class, 'counterparties'])
         ->name('counterparties.index');
+    Route::get('/projects', [PortalController::class, 'projects'])->name('projects.index');
     Route::get('/credit-cards', [PortalController::class, 'creditCards'])
         ->name('credit-cards.index');
     Route::get('/proposals', ProposalWorkflow::class)
