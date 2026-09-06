@@ -110,7 +110,7 @@ class RakutenMerchantNormalizerTest extends TestCase
     public static function paymentMethodSamples(): array
     {
         return [
-            'NFC suffix' => ['aaa商店／ＮＦＣ', 'aaa商店'],
+            'NFC suffix' => ['aaa商店／ＮＦＣ', 'AAA商店'],
             'QP prefix' => ['ＱＰ／コンビニエンスストア', 'コンビニエンスストア'],
         ];
     }
