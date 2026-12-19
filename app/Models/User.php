@@ -82,6 +82,11 @@ class User extends Authenticatable
         return $this->hasMany(SandboxSession::class);
     }
 
+    public function passwordlessLoginLinks(): HasMany
+    {
+        return $this->hasMany(PasswordlessLoginLink::class);
+    }
+
     /**
      * @return HasMany<McpAccessToken, $this>
      */

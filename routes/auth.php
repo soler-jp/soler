@@ -6,6 +6,7 @@ use App\Http\Controllers\Auth\EmailVerificationNotificationController;
 use App\Http\Controllers\Auth\EmailVerificationPromptController;
 use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordController;
+use App\Http\Controllers\Auth\PasswordlessLoginController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
 use App\Http\Controllers\Auth\RegisteredUserController;
 use App\Http\Controllers\Auth\VerifyEmailController;
@@ -20,6 +21,10 @@ Route::middleware('guest')->group(function () {
 */
     Route::get('login', [AuthenticatedSessionController::class, 'create'])
         ->name('login');
+
+    Route::get('login/link/{token}', [PasswordlessLoginController::class, 'consume'])
+        ->middleware('throttle:10,1')
+        ->name('passwordless.login');
 
     Route::post('login', [AuthenticatedSessionController::class, 'store']);
 
