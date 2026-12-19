@@ -17,6 +17,11 @@ class Users extends Component
 
     public string $submitError = '';
 
+    public function mount(): void
+    {
+        abort_unless(auth()->user()?->is_admin, 403);
+    }
+
     public function createUser(): void
     {
 

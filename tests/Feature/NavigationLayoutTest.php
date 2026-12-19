@@ -31,7 +31,7 @@ class NavigationLayoutTest extends TestCase
         $response->assertSee('青色申告決算書PDF');
         $response->assertSee('Help');
         $response->assertSee('brand/logo-mark-light.png');
-        $response->assertDontSee('ユーザー管理');
+        $response->assertDontSee(__('navigation.user_management'));
     }
 
     #[Test]
@@ -44,7 +44,7 @@ class NavigationLayoutTest extends TestCase
         $response = $this->actingAs($admin)->get(route('help.accounting-basics'));
 
         $response->assertOk();
-        $response->assertSee('ユーザー管理');
+        $response->assertSee(__('navigation.user_management'));
     }
 
     #[Test]

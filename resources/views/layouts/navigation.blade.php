@@ -52,7 +52,7 @@
     $adminItems = [];
 
     if (Auth::user()?->is_admin) {
-        $adminItems[] = ['label' => 'ユーザー管理', 'route' => 'admin.users'];
+        $adminItems[] = ['label' => __('navigation.user_management'), 'route' => 'admin.users'];
     }
 @endphp
 

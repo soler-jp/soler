@@ -107,4 +107,14 @@ class UsersTest extends TestCase
 
         $response->assertForbidden(); // 403を期待
     }
+
+    #[Test]
+    public function 管理者でないユーザーはユーザー一覧の_livewireコンポーネントも起動できない(): void
+    {
+        $user = User::factory()->create(['is_admin' => false]);
+        $this->actingAs($user);
+
+        Livewire::test('admin.users')
+            ->assertForbidden();
+    }
 }
